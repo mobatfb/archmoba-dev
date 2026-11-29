@@ -1,3 +1,7 @@
+# COLIBRÍ v0.27 — vidrio azul del flotante
+
+El colibrí PNG transparente gira dentro de una esfera fija de vidrio azul con el mismo gradiente, borde cian y opacidad del fondo que los accesos añadidos. Se mantiene el brillo del ave al 100%, con margen de 8 dp para que pueda girar sin invadir el borde. No cambia el tamaño del botón, el icono de instalación ni el menú interactivo de v0.26.
+
 # COLIBRÍ v0.26 — panel interactivo de accesos
 
 - Mantener pulsado el colibrí, un acceso o tocar + abre una única pantalla de administración con buscador, lista de accesos seleccionados y aplicaciones disponibles.

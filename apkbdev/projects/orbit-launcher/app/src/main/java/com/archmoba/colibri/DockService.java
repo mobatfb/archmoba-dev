@@ -262,9 +262,19 @@ public final class DockService extends Service {
         bird.setImageResource(R.drawable.colibri_floating);
         bird.setScaleType(ImageView.ScaleType.FIT_CENTER);
         bird.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        handle.setBackgroundColor(Color.TRANSPARENT);
-        handle.addView(bird, new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        // Mismo círculo de vidrio semitransparente que los accesos.
+        // La opacidad se aplica solo al fondo: el PNG conserva su brillo.
+        GradientDrawable glass = OrbitUtil.bubble(this, false);
+        glass.setAlpha(Math.round(255 * 0.55f));
+        handle.setBackground(glass);
+        handle.setOutlineProvider(android.view.ViewOutlineProvider.BACKGROUND);
+        handle.setClipToOutline(true);
+        FrameLayout.LayoutParams birdParams = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT,
+                Gravity.CENTER);
+        int birdInset = OrbitUtil.dp(this, 8);
+        birdParams.setMargins(birdInset, birdInset, birdInset, birdInset);
+        handle.addView(bird, birdParams);
         rotateTargets.add(bird);
         handle.setContentDescription(expanded ? "Plegar aplicaciones" : "Desplegar aplicaciones");
         handle.setOnClickListener(v -> {
