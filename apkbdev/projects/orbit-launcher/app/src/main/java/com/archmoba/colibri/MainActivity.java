@@ -169,17 +169,26 @@ public final class MainActivity extends Activity {
     void showPersistenceSettings() {
         android.app.NotificationManager nm = (android.app.NotificationManager) getSystemService(NOTIFICATION_SERVICE);
         boolean notices = nm != null && nm.areNotificationsEnabled();
+        String[] options = {
+                batteryExempt() ? "Batería Android: excluida ✓ (ajustes)" : "Excluir optimización de batería",
+                notices ? "Notificación del servicio: permitida ✓" : "Permitir notificaciones del servicio",
+                "Ajustes de aplicación / segundo plano",
+                "Diagnóstico local"
+        };
         new AlertDialog.Builder(this)
                 .setTitle("Permanencia del flotante")
-                .setMessage("Optimización de Android: " + (batteryExempt() ? "Excluida ✓" : "Activa")
-                        + "\nNotificación del servicio: " + (notices ? "Permitida" : "No permitida")
-                        + "\n\nEn Infinix/XOS revisa también Phone Master, inicio automático y actividad en segundo plano. La exclusión de Android no elimina todas las restricciones del fabricante."
-                        + "\n\nSi desaparece el flotante, abre COLIBRÍ de nuevo y copia el diagnóstico desde aquí.")
-                .setPositiveButton(batteryExempt() ? "Ajustes de app" : "Excluir batería", (d, which) -> {
-                    if (batteryExempt()) openAppInfo();
-                    else requestBatteryExemption();
+                .setItems(options, (d, which) -> {
+                    if (which == 0) {
+                        if (batteryExempt()) openAppInfo();
+                        else requestBatteryExemption();
+                    } else if (which == 1) {
+                        try {
+                            startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                    .putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName()));
+                        } catch (RuntimeException ignored) { openAppInfo(); }
+                    } else if (which == 2) openAppInfo();
+                    else showDiagnostics();
                 })
-                .setNeutralButton("Diagnóstico", (d, which) -> showDiagnostics())
                 .setNegativeButton("Cerrar", null)
                 .show();
     }

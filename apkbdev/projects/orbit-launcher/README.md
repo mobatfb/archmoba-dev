@@ -1,3 +1,12 @@
+# COLIBRÍ v0.30 — ventana persistente durante el bloqueo
+
+- A diferencia de v0.29, no se retira la ventana TYPE_APPLICATION_OVERLAY al apagar la pantalla. Se pliega la lista, se conserva el botón y su token de ventana, y se detienen los sensores.
+- No se solicitan privilegios para mostrar sobre el bloqueo ni se abren aplicaciones mientras el dispositivo está bloqueado. La visibilidad de la ventana sobre la pantalla de bloqueo depende de Android/XOS; verificar en el dispositivo.
+- Al desbloquear se reutiliza la ventana y se reanuda la rotación. Solo se reconstruye cuando se perdió la ventana, cambió la geometría o sigue oculta. Si la ejecución se retrasa, conservar el botón reduce la dependencia del broadcast de desbloqueo.
+- El diagnóstico registra PID, estado del bloqueo, visibilidad y pérdida externa de ventana. La opción Batería incluye acceso directo al permiso de notificaciones, ajustes de aplicación y diagnóstico.
+- Sin wakelocks, sin alarmas exactas, sin permisos de accesibilidad adicionales. No se promete eludir la suspensión del fabricante.
+- Se conserva el diseño y la configuración existente.
+
 # COLIBRÍ v0.29 — permanencia y diagnóstico
 
 - Se conserva un chequeo interno pendiente aunque la pantalla esté apagada. Handler no mantiene despierto el procesador; al reanudar la ejecución se comprueba el estado del bloqueo. Se mantiene el sensor apagado mientras no se usa.
