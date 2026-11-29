@@ -1,3 +1,11 @@
+# COLIBRÍ v0.32 — sondeo asíncrono y diagnóstico de latencia
+
+- Los sondeos periódicos de energía, bloqueo y permiso de superposición se trasladan a un HandlerThread; no bloquean el hilo de entrada táctil. Se evita acumular sondeos y se descartan respuestas obsoletas.
+- Se mide el tiempo transcurrido al entrar en dispatchTouchEvent **antes** de consultar el bloqueo, y se mide por separado esa consulta. También se registra el tiempo de sondeo, la entrega a la UI y la diferencia entre elapsedRealtime y uptime durante el bloqueo.
+- El servicio solicita la presentación inmediata de su notificación en Android 12+. El usuario puede habilitarla en el menú Batería; no es requisito de Android para iniciar el servicio.
+- Batería → Prueba de respuesta: wake lock parcial opcional, iniciado únicamente por el usuario, con límite de 120 s y liberación al detectar desbloqueo o al detener el servicio. Mantiene la CPU activa, no la pantalla; consume más energía durante el ensayo. En modo normal no se usa wake lock.
+- Se conservan la ventana persistente, las comprobaciones de bloqueo y el diseño. Esta versión busca distinguir la latencia de entrega de entrada, de consulta del sistema y de reposo energético. No se garantiza eliminar la suspensión impuesta por un fabricante.
+
 # COLIBRÍ v0.31 — respuesta rápida después del desbloqueo
 
 - Conserva la ventana persistente de v0.30. El primer ACTION_DOWN autorizado no reconstruye la ventana ni reinicia sensores antes de entregar el gesto.

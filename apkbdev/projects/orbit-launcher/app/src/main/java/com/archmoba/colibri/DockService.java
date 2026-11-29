@@ -19,6 +19,7 @@ import android.os.SystemClock;
 import android.os.Build;
 import android.os.IBinder;
 import android.os.Handler;
+import android.os.HandlerThread;
 import android.os.Looper;
 import android.os.PowerManager;
 import android.app.KeyguardManager;
@@ -81,6 +82,13 @@ public final class DockService extends Service {
     private static final long LOCKED_HEALTH_INTERVAL_MS = 750L;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private int wakeChecks;
+    private HandlerThread stateThread;
+    private Handler stateHandler;
+    private boolean probeInFlight, probeAgain;
+    private long stateEpoch;
+    private PowerManager.WakeLock diagnosticWakeLock;
+    private boolean testSawScreenOff;
+    private long screenOffElapsed = -1L, screenOffUptime = -1L;
 
     // El receptor de recuperación se ejecuta en el mismo hilo principal.
     static boolean recoverExisting() {
@@ -103,10 +111,57 @@ public final class DockService extends Service {
                 + "; mostrado " + (window != null && window.isShown());
     }
 
+    static boolean startWakeTest() {
+        DockService running = instance;
+        if (running == null || running.stopped || running.powerManager == null) return false;
+        return running.armWakeTest();
+    }
+
+    static String wakeTestStatus() {
+        DockService running = instance;
+        return running != null && running.diagnosticWakeLock != null
+                && running.diagnosticWakeLock.isHeld() ? "Activa (máximo 120 s)" : "Inactiva";
+    }
+
+    private boolean armWakeTest() {
+        releaseWakeTest(null);
+        try {
+            diagnosticWakeLock = powerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,
+                    getPackageName() + ":diagnostic_wake_test");
+            diagnosticWakeLock.setReferenceCounted(false);
+            testSawScreenOff = false;
+            diagnosticWakeLock.acquire(120000L);
+            RuntimeDiagnostics.event(this, "Prueba CPU iniciada; límite 120 s, sin encender pantalla");
+            return true;
+        } catch (RuntimeException error) {
+            releaseWakeTest(null);
+            RuntimeDiagnostics.event(this, "Prueba CPU no disponible: " + error.getClass().getSimpleName());
+            return false;
+        }
+    }
+
+    private void releaseWakeTest(String why) {
+        if (diagnosticWakeLock != null) {
+            boolean held = diagnosticWakeLock.isHeld();
+            try { if (held) diagnosticWakeLock.release(); }
+            catch (RuntimeException ignored) {}
+            diagnosticWakeLock = null;
+            if (why != null) RuntimeDiagnostics.event(this, "Prueba CPU finalizada: " + why
+                    + (held ? " (liberada)" : " (ya vencida)"));
+        }
+        testSawScreenOff = false;
+    }
+
     /** Mantener el mismo token de ventana durante el bloqueo: no crear una
      * superposición nueva hasta que sea necesario. La interfaz de bloqueo
      * del sistema tiene prioridad; nunca se solicita mostrar sobre ella. */
     private void suspendDock() {
+        if (!sleeping || screenOffElapsed < 0L) {
+            screenOffElapsed = SystemClock.elapsedRealtime();
+            screenOffUptime = SystemClock.uptimeMillis();
+            stateEpoch++;
+        }
+        if (diagnosticWakeLock != null) testSawScreenOff = true;
         sleeping = true;
         expanded = false;
         touchInProgress = false;
@@ -141,8 +196,19 @@ public final class DockService extends Service {
     private void markAwake() {
         if (!sleeping) return;
         sleeping = false;
+        stateEpoch++;
         wakeChecks = 0;
         lastWakeUptime = SystemClock.uptimeMillis();
+        if (screenOffElapsed >= 0L) {
+            long total = SystemClock.elapsedRealtime() - screenOffElapsed;
+            long active = lastWakeUptime - screenOffUptime;
+            RuntimeDiagnostics.event(this, "Intervalo de bloqueo: total " + total
+                    + " ms; uptime " + active + " ms; suspensión CPU aprox "
+                    + Math.max(0L, total-active) + " ms; prueba CPU "
+                    + (diagnosticWakeLock != null && diagnosticWakeLock.isHeld() ? "activa" : "no activa"));
+            screenOffElapsed = -1L;
+        }
+        if (testSawScreenOff) releaseWakeTest("desbloqueo");
         firstTouchUptime = -1L;
         wakeMaintenancePending = true;
         mainHandler.removeCallbacks(checkUnlock);
@@ -187,6 +253,10 @@ public final class DockService extends Service {
 
     private void restoreWhenUnlocked() {
         if (!isDeviceUnlocked()) return;
+        restoreKnownUnlocked();
+    }
+
+    private void restoreKnownUnlocked() {
         markAwake();
         if (!touchInProgress && (geometryDirty || dock == null || !dock.isAttachedToWindow())) {
             renderDock();
@@ -196,7 +266,7 @@ public final class DockService extends Service {
     }
 
     private void signalWake(String source) {
-        if (stopped || !isScreenInteractive()) return;
+        if (stopped) return;
         if (sleeping) {
             RuntimeDiagnostics.event(this, source + ": señal de recuperación");
             scheduleUnlockCheck();
@@ -221,35 +291,71 @@ public final class DockService extends Service {
         }
     };
 
-    private final Runnable healthCheck = new Runnable() {
-        @Override public void run() {
-            if (stopped) return;
-            if (!android.provider.Settings.canDrawOverlays(DockService.this)) {
-                RecoveryReceiver.disable(DockService.this);
-                stopped = true;
-                stopSelf();
-                return;
-            }
-            if (isDeviceUnlocked()) {
-                restoreWhenUnlocked();
-            } else if (!sleeping || expanded) {
-                suspendDock();
-            }
-            scheduleHealthCheck(sleeping ? LOCKED_HEALTH_INTERVAL_MS
-                    : dock == null ? RETRY_INTERVAL_MS : HEALTH_INTERVAL_MS);
+    /**
+     * Las consultas de PowerManager, KeyguardManager y AppOps son llamadas
+     * al sistema. El sondeo de mantenimiento no puede bloquear el hilo táctil.
+     * Un único sondeo pendiente y una época descartan respuestas anteriores.
+     */
+    private void requestStateProbe() {
+        if (stopped || stateHandler == null) return;
+        if (probeInFlight) {
+            probeAgain = true;
+            return;
         }
-    };
+        probeInFlight = true;
+        final long epoch = stateEpoch;
+        final long queued = SystemClock.uptimeMillis();
+        final boolean sent = stateHandler.post(() -> {
+            final long began = SystemClock.uptimeMillis();
+            boolean screen = false, unlocked = false, allowed = true, valid = false;
+            try {
+                screen = isScreenInteractive();
+                unlocked = screen && (keyguardManager == null || !keyguardManager.isKeyguardLocked());
+                allowed = android.provider.Settings.canDrawOverlays(DockService.this);
+                valid = true;
+            } catch (RuntimeException error) {
+                RuntimeDiagnostics.event(DockService.this, "Error consulta de estado: " + error.getClass().getSimpleName());
+            }
+            final long finished = SystemClock.uptimeMillis();
+            final boolean ready = valid, visibleScreen = screen, open = unlocked, permission = allowed;
+            mainHandler.post(() -> {
+                probeInFlight = false;
+                boolean repeat = probeAgain;
+                probeAgain = false;
+                if (stopped) return;
+                long delivered = SystemClock.uptimeMillis() - finished;
+                if (finished-began >= 250L || began-queued >= 500L || delivered >= 500L) {
+                    RuntimeDiagnostics.event(DockService.this, "Sondeo: espera worker " + (began-queued)
+                            + " ms; consulta sistema " + (finished-began) + " ms; entrega a UI " + delivered + " ms");
+                }
+                if (epoch == stateEpoch && ready) {
+                    if (!permission) {
+                        RecoveryReceiver.disable(DockService.this);
+                        stopped = true;
+                        stopSelf();
+                        return;
+                    }
+                    if (open) {
+                        restoreKnownUnlocked();
+                    } else if (!sleeping || expanded) {
+                        suspendDock();
+                    }
+                    if (!visibleScreen && diagnosticWakeLock != null) testSawScreenOff = true;
+                }
+                if (repeat || epoch != stateEpoch) {
+                    scheduleHealthCheck(100L);
+                } else {
+                    scheduleHealthCheck(sleeping
+                            ? (visibleScreen ? 250L : LOCKED_HEALTH_INTERVAL_MS)
+                            : dock == null ? RETRY_INTERVAL_MS : HEALTH_INTERVAL_MS);
+                }
+            });
+        });
+        if (!sent) probeInFlight = false;
+    }
 
-    private final Runnable checkUnlock = new Runnable() {
-        @Override public void run() {
-            if (stopped || !isScreenInteractive()) return;
-            if (isDeviceUnlocked()) {
-                healthCheck.run();
-            } else if (++wakeChecks < 200) {
-                mainHandler.postDelayed(this, 150L);
-            }
-        }
-    };
+    private final Runnable healthCheck = this::requestStateProbe;
+    private final Runnable checkUnlock = this::requestStateProbe;
     private final Map<String, View> badgeViews = new HashMap<>();
 
     /**
@@ -262,7 +368,8 @@ public final class DockService extends Service {
             String action = intent.getAction();
             if (Intent.ACTION_SCREEN_OFF.equals(action)) {
                 RuntimeDiagnostics.event(DockService.this, "SCREEN_OFF: conservar ventana; detener sensor");
-                if (!isDeviceUnlocked()) suspendDock();
+                // La señal de apagado pliega sin esperar una consulta Binder.
+                suspendDock();
                 // Handler usa uptime y no despierta al equipo: queda pendiente al despertar.
                 scheduleHealthCheck(LOCKED_HEALTH_INTERVAL_MS);
                 RecoveryReceiver.schedule(DockService.this, true);
@@ -289,6 +396,9 @@ public final class DockService extends Service {
         keyguardManager = (KeyguardManager) getSystemService(KEYGUARD_SERVICE);
         displayManager = (DisplayManager) getSystemService(DISPLAY_SERVICE);
         motion = new DockMotion(this);
+        stateThread = new HandlerThread("ColibriState", android.os.Process.THREAD_PRIORITY_DEFAULT);
+        stateThread.start();
+        stateHandler = new Handler(stateThread.getLooper());
 
         IntentFilter screenEvents = new IntentFilter();
         screenEvents.addAction(Intent.ACTION_SCREEN_OFF);
@@ -380,6 +490,8 @@ public final class DockService extends Service {
         Notification.Builder builder = Build.VERSION.SDK_INT >= 26
                 ? new Notification.Builder(this, "orbit_right_dock")
                 : new Notification.Builder(this);
+        if (Build.VERSION.SDK_INT >= 31)
+            builder.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE);
         Notification notification = builder
                 .setSmallIcon(android.R.drawable.ic_menu_add)
                 .setContentTitle("COLIBRÍ")
@@ -442,7 +554,14 @@ public final class DockService extends Service {
             @Override public boolean dispatchTouchEvent(MotionEvent event) {
                 final int action = event.getActionMasked();
                 if (action == MotionEvent.ACTION_DOWN) {
+                    final long entered = SystemClock.uptimeMillis();
+                    final long inputDelay = Math.max(0L, entered-event.getEventTime());
                     acceptedGesture = isDeviceUnlocked();
+                    final long lockQuery = SystemClock.uptimeMillis()-entered;
+                    if (sleeping || inputDelay >= 250L || lockQuery >= 100L) {
+                        RuntimeDiagnostics.event(DockService.this, "Entrada táctil: entrega " + inputDelay
+                                + " ms; comprobación bloqueo " + lockQuery + " ms; autorizado=" + acceptedGesture);
+                    }
                     if (!acceptedGesture) {
                         RuntimeDiagnostics.event(DockService.this, "Toque recibido con bloqueo activo; descartado");
                         return true;
@@ -454,8 +573,8 @@ public final class DockService extends Service {
                     if (firstTouchUptime < 0L && lastWakeUptime >= 0L) {
                         firstTouchUptime = SystemClock.uptimeMillis();
                         RuntimeDiagnostics.event(DockService.this, "Primer toque: "
-                                + (firstTouchUptime-lastWakeUptime) + " ms desde detección; entrega "
-                                + Math.max(0L, firstTouchUptime-event.getEventTime()) + " ms");
+                                + (firstTouchUptime-lastWakeUptime) + " ms desde detección; entrega real "
+                                + inputDelay + " ms; verificación " + lockQuery + " ms");
                     }
                     scheduleHealthCheck(HEALTH_INTERVAL_MS);
                 }
@@ -824,6 +943,10 @@ public final class DockService extends Service {
         if (instance == this) instance = null;
         if (!stopped && RecoveryReceiver.enabled(this)) RecoveryReceiver.schedule(this, true);
         stopped = true;
+        releaseWakeTest("servicio detenido");
+        if (stateHandler != null) stateHandler.removeCallbacksAndMessages(null);
+        if (stateThread != null) stateThread.quitSafely();
+        stateHandler = null;
         mainHandler.removeCallbacksAndMessages(null);
         removeDock();
         if (screenReceiverRegistered) {

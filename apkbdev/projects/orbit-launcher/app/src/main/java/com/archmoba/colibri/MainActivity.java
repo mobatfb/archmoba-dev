@@ -173,7 +173,8 @@ public final class MainActivity extends Activity {
                 batteryExempt() ? "Batería Android: excluida ✓ (ajustes)" : "Excluir optimización de batería",
                 notices ? "Notificación del servicio: permitida ✓" : "Permitir notificaciones del servicio",
                 "Ajustes de aplicación / segundo plano",
-                "Diagnóstico local"
+                "Diagnóstico local",
+                "Prueba de respuesta (CPU activa 2 min)"
         };
         new AlertDialog.Builder(this)
                 .setTitle("Permanencia del flotante")
@@ -187,9 +188,26 @@ public final class MainActivity extends Activity {
                                     .putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName()));
                         } catch (RuntimeException ignored) { openAppInfo(); }
                     } else if (which == 2) openAppInfo();
-                    else showDiagnostics();
+                    else if (which == 3) showDiagnostics();
+                    else showWakeTest();
                 })
                 .setNegativeButton("Cerrar", null)
+                .show();
+    }
+
+    private void showWakeTest() {
+        new AlertDialog.Builder(this)
+                .setTitle("Prueba temporal de respuesta")
+                .setMessage("Mantiene la CPU activa durante un máximo de 120 segundos, sin encender la pantalla ni desactivar el bloqueo. Aumenta el consumo solo durante esta prueba y termina al detectar el desbloqueo o agotar el tiempo. No es un modo permanente.\n\nCierra el menú, bloquea el móvil 45–60 segundos y toca el colibrí al desbloquear. Luego copia el diagnóstico.")
+                .setPositiveButton("Iniciar prueba", (dialog, which) -> {
+                    if (DockService.startWakeTest()) {
+                        Toast.makeText(this, "Prueba iniciada. Bloquea ahora el teléfono.", Toast.LENGTH_LONG).show();
+                        closePanel();
+                    } else {
+                        Toast.makeText(this, "Activa el flotante y vuelve a intentar", Toast.LENGTH_LONG).show();
+                    }
+                })
+                .setNegativeButton("Cancelar", null)
                 .show();
     }
 
