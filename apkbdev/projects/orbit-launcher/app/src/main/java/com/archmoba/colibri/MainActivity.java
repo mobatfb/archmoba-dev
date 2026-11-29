@@ -17,6 +17,7 @@ public final class MainActivity extends Activity {
     private static final int REQUEST_NOTIFICATIONS = 102;
     private static final int REQUEST_EXPORT = 103;
     private static final int REQUEST_IMPORT = 104;
+    private static final int REQUEST_SERVICE_NOTIFICATIONS = 105;
     private boolean pendingDocument;
     private SettingsPanel panel;
 
@@ -103,8 +104,53 @@ public final class MainActivity extends Activity {
             showColibriSettings(getIntent().getStringExtra("package"), "");
         } else {
             command(DockService.ACTION_REFRESH);
-            finish();
+            if (!offerServiceNotification()) finish();
         }
+    }
+
+    private boolean offerServiceNotification() {
+        if (Build.VERSION.SDK_INT < 33 || checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
+                == android.content.pm.PackageManager.PERMISSION_GRANTED
+                || getPreferences(MODE_PRIVATE).getBoolean("service_notification_offered", false)) return false;
+        getPreferences(MODE_PRIVATE).edit().putBoolean("service_notification_offered", true).apply();
+        requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},
+                REQUEST_SERVICE_NOTIFICATIONS);
+        return true;
+    }
+
+    @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(requestCode, permissions, results);
+        if (requestCode == REQUEST_SERVICE_NOTIFICATIONS && panel == null) finish();
+    }
+
+    void showPersistenceSettings() {
+        android.os.PowerManager pm = (android.os.PowerManager) getSystemService(POWER_SERVICE);
+        boolean exempt = pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
+        android.app.NotificationManager nm = (android.app.NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+        boolean notices = nm != null && nm.areNotificationsEnabled();
+        new AlertDialog.Builder(this)
+                .setTitle("Permanencia del flotante")
+                .setMessage("Optimización de batería: " + (exempt ? "Sin restricciones del sistema" : "Activa o administrada por Android")
+                        + "\nNotificación del servicio: " + (notices ? "Permitida" : "No permitida")
+                        + "\n\nPara evitar cierres del fabricante, permite la ejecución en segundo plano y selecciona batería sin restricciones para COLIBRÍ. El flotante se oculta en la pantalla bloqueada y trata de regresar al desbloquear. No se puede garantizar la recuperación tras una detención forzada.")
+                .setPositiveButton("Batería", (d, which) -> {
+                    try { startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)); }
+                    catch (Exception error) { openAppInfo(); }
+                })
+                .setNeutralButton("Notificación", (d, which) -> {
+                    try {
+                        startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                .putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName()));
+                    } catch (Exception error) { openAppInfo(); }
+                })
+                .setNegativeButton("Cerrar", null)
+                .show();
+    }
+
+    private void openAppInfo() {
+        try { startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.parse("package:" + getPackageName()))); }
+        catch (Exception ignored) {}
     }
 
     private void command(String action) {

@@ -1,3 +1,11 @@
+# COLIBRÍ v0.28 — recuperación después del bloqueo
+
+- El servicio recuerda si el usuario lo activó y recupera el flotante tras el desbloqueo o la pérdida temporal del proceso. Se reconstruye la ventana al recibir USER_PRESENT; la comprobación rápida de desbloqueo se mantiene hasta 60 s mientras la pantalla está encendida.
+- Una alarma inexacta ELAPSED_REALTIME no despertadora sirve como respaldo independiente del proceso: se solicita a los 3 min durante bloqueo y a los 15 min mientras está activo. Android puede aplazarla; no necesita alarmas exactas ni wakelock. En reposo se retiran la ventana y los sensores.
+- Se intenta restablecer el servicio al reiniciar o actualizar el teléfono si el usuario lo había activado y no lo detuvo. La opción Detener de la notificación desactiva y cancela la recuperación. Se consulta ApplicationExitInfo para respetar detenciones explícitas del usuario.
+- El menú incluye Batería y accesos a los ajustes de notificación del servicio. Android 13+ puede solicitar permiso de notificaciones al abrir el lanzador. El usuario decide si excluye la app de optimización de batería. No se promete recuperar después de forzar detención ni frente a bloqueos específicos del fabricante.
+- Se conservan el diseño, el menú interactivo, el movimiento libre y el respaldo de v0.27.
+
 # COLIBRÍ v0.27 — vidrio azul del flotante
 
 El colibrí PNG transparente gira dentro de una esfera fija de vidrio azul con el mismo gradiente, borde cian y opacidad del fondo que los accesos añadidos. Se mantiene el brillo del ave al 100%, con margen de 8 dp para que pueda girar sin invadir el borde. No cambia el tamaño del botón, el icono de instalación ni el menú interactivo de v0.26.

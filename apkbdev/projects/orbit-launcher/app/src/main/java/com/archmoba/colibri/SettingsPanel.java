@@ -92,6 +92,12 @@ final class SettingsPanel extends LinearLayout {
         TextView done = button("Listo", true);
         done.setContentDescription("Cerrar configuración");
         done.setOnClickListener(v -> { hideKeyboard(); host.closePanel(); });
+        TextView battery = button("Batería", false);
+        battery.setContentDescription("Ajustes de permanencia y batería");
+        battery.setOnClickListener(v -> { hideKeyboard(); host.showPersistenceSettings(); });
+        LayoutParams batteryParams = new LayoutParams(dp(72), dp(44));
+        batteryParams.rightMargin = dp(6);
+        header.addView(battery, batteryParams);
         header.addView(done, new LayoutParams(dp(72), dp(44)));
         addView(header, new LayoutParams(-1, -2));
 

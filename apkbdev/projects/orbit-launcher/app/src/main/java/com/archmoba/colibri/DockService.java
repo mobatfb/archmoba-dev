@@ -46,6 +46,8 @@ public final class DockService extends Service {
     static final String ACTION_REFRESH = "com.archmoba.colibri.REFRESH";
     static final String ACTION_HIDE = "com.archmoba.colibri.HIDE";
     static final String ACTION_STOP = "com.archmoba.colibri.STOP";
+    static final String ACTION_RECOVER = "com.archmoba.colibri.RECOVER_SERVICE";
+    private static DockService instance;
 
     private WindowManager manager;
     private LinearLayout dock;
@@ -60,36 +62,63 @@ public final class DockService extends Service {
     private static final long RETRY_INTERVAL_MS = 3000L;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private int wakeChecks;
+
+    // El receptor de recuperación se ejecuta en el mismo hilo principal.
+    static boolean recoverExisting() {
+        DockService running = instance;
+        if (running == null || running.stopped) return false;
+        running.healthCheck.run();
+        return true;
+    }
+
+    private void suspendDock() {
+        sleeping = true;
+        expanded = false;
+        mainHandler.removeCallbacks(checkUnlock);
+        mainHandler.removeCallbacks(healthCheck);
+        if (dock != null) removeDock();
+    }
+
+    private void restoreWhenUnlocked() {
+        boolean wasSleeping = sleeping;
+        sleeping = false;
+        wakeChecks = 0;
+        if (wasSleeping) {
+            // Un fallo de consulta de avisos no debe impedir recuperar el botón.
+            try { OrbitNotificationListener.scanOnUnlock(this); }
+            catch (RuntimeException error) {
+                Log.w("ColibriDock", "No se pudieron actualizar avisos", error);
+            }
+        }
+        if (wasSleeping || dock == null || !dock.isAttachedToWindow()) renderDock();
+    }
+
     private final Runnable healthCheck = new Runnable() {
         @Override public void run() {
-            if (stopped || !isScreenInteractive()) return;
+            if (stopped) return;
             if (!android.provider.Settings.canDrawOverlays(DockService.this)) {
+                RecoveryReceiver.disable(DockService.this);
                 stopped = true;
                 stopSelf();
                 return;
             }
             if (isDeviceUnlocked()) {
-                boolean wasSleeping = sleeping;
-                sleeping = false;
-                if (wasSleeping) OrbitNotificationListener.scanOnUnlock(DockService.this);
-                if (dock == null || !dock.isAttachedToWindow()) renderDock();
-            } else if (!sleeping || dock != null) {
+                restoreWhenUnlocked();
+            } else {
                 sleeping = true;
                 expanded = false;
-                removeDock();
+                if (dock != null) removeDock();
             }
             scheduleHealthCheck(!sleeping && dock == null ? RETRY_INTERVAL_MS : HEALTH_INTERVAL_MS);
         }
     };
+
     private final Runnable checkUnlock = new Runnable() {
         @Override public void run() {
-            if (stopped || !sleeping) return;
+            if (stopped || !isScreenInteractive()) return;
             if (isDeviceUnlocked()) {
-                wakeChecks = 0;
-                sleeping = false;
-                OrbitNotificationListener.scanOnUnlock(DockService.this);
-                renderDock();
-            } else if (++wakeChecks < 20 && isScreenInteractive()) {
+                healthCheck.run();
+            } else if (++wakeChecks < 120) {
                 mainHandler.postDelayed(this, 500L);
             }
         }
@@ -109,15 +138,16 @@ public final class DockService extends Service {
                 return;
             }
             if (Intent.ACTION_SCREEN_OFF.equals(action)) {
+                suspendDock();
+                // Alarma no despertadora, independiente de la memoria del proceso.
+                RecoveryReceiver.schedule(DockService.this, true);
+            } else if (Intent.ACTION_USER_PRESENT.equals(action)) {
+                // Reconstrucción también si el sistema ocultó la ventana anterior.
                 sleeping = true;
                 expanded = false;
-                mainHandler.removeCallbacks(checkUnlock);
-                mainHandler.removeCallbacks(healthCheck);
-                removeDock();
-            } else if (Intent.ACTION_SCREEN_ON.equals(action)
-                    || Intent.ACTION_USER_PRESENT.equals(action)) {
-                if (sleeping) scheduleUnlockCheck();
-                else if (dock == null && isDeviceUnlocked()) renderDock();
+                scheduleUnlockCheck();
+            } else if (Intent.ACTION_SCREEN_ON.equals(action)) {
+                scheduleUnlockCheck();
                 scheduleHealthCheck(HEALTH_INTERVAL_MS);
             }
         }
@@ -144,29 +174,48 @@ public final class DockService extends Service {
 
         sleeping = !isDeviceUnlocked();
         startNotification();
+        instance = this;
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
-        String action = intent == null ? ACTION_REFRESH : intent.getAction();
+        String action = intent == null ? ACTION_RECOVER : intent.getAction();
         if (ACTION_STOP.equals(action)) {
+            RecoveryReceiver.disable(this);
+            stopped = true;
+            stopForeground(STOP_FOREGROUND_REMOVE);
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+        if (!android.provider.Settings.canDrawOverlays(this)) {
+            RecoveryReceiver.disable(this);
             stopped = true;
             stopSelf();
             return START_NOT_STICKY;
         }
-        if (Build.VERSION.SDK_INT >= 23
-                && !android.provider.Settings.canDrawOverlays(this)) {
-            stopSelf();
-            return START_NOT_STICKY;
+        boolean automatic = ACTION_RECOVER.equals(action) || action == null;
+        if (automatic) {
+            if (!RecoveryReceiver.enabled(this) || RecoveryReceiver.userStopped(this)) {
+                RecoveryReceiver.disable(this);
+                stopped = true;
+                stopSelf();
+                return START_NOT_STICKY;
+            }
+        } else {
+            RecoveryReceiver.enable(this);
         }
-        // Plegar para mostrar los diálogos, sin eliminar el acceso permanente.
+        stopped = false;
         if (ACTION_HIDE.equals(action)) expanded = false;
-        sleeping = !isDeviceUnlocked();
-        if (!sleeping) renderDock();
-        else {
-            expanded = false;
-            removeDock();
+        if (isDeviceUnlocked()) {
+            if (automatic) restoreWhenUnlocked();
+            else {
+                sleeping = false;
+                renderDock();
+            }
+        } else {
+            suspendDock();
             if (isScreenInteractive()) scheduleUnlockCheck();
         }
+        RecoveryReceiver.schedule(this, !isDeviceUnlocked());
         scheduleHealthCheck(!sleeping && dock == null ? RETRY_INTERVAL_MS : HEALTH_INTERVAL_MS);
         return START_STICKY;
     }
@@ -195,7 +244,7 @@ public final class DockService extends Service {
                 .setContentText("Colibrí flotante activo · toca para abrir los accesos")
                 .setContentIntent(openAction)
                 .addAction(android.R.drawable.ic_menu_close_clear_cancel,
-                        "Cerrar", stopAction)
+                        "Detener", stopAction)
                 .setOngoing(true)
                 .build();
         startForeground(2001, notification);
@@ -537,10 +586,12 @@ public final class DockService extends Service {
     @Override public void onTaskRemoved(Intent rootIntent) {
         // Quitar la actividad de recientes no equivale a detener el servicio.
         scheduleHealthCheck(1000L);
+        RecoveryReceiver.schedule(this, true);
         super.onTaskRemoved(rootIntent);
     }
 
     @Override public void onDestroy() {
+        if (instance == this) instance = null;
         stopped = true;
         mainHandler.removeCallbacksAndMessages(null);
         removeDock();
