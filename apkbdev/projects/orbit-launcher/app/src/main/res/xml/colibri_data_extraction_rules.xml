@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<data-extraction-rules>
+    <cloud-backup>
+        <include domain="sharedpref" path="orbit_dock_preferences.xml"/>
+        <include domain="sharedpref" path="orbit_panel_position.xml"/>
+    </cloud-backup>
+    <device-transfer>
+        <include domain="sharedpref" path="orbit_dock_preferences.xml"/>
+        <include domain="sharedpref" path="orbit_panel_position.xml"/>
+    </device-transfer>
+</data-extraction-rules>

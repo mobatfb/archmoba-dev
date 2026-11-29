@@ -1,3 +1,10 @@
+# COLIBRÍ v0.24 — posición libre y respaldo de preferencias
+
+- El icono oficial conserva su imagen y tamaño de 56 dp, con el mismo borde circular cian de los accesos.
+- Arrastre horizontal, vertical y diagonal por toda el área utilizable; guarda coordenadas relativas para cambios de orientación. Si está desplegado, se pliega durante el gesto y vuelve a desplegarse al terminar.
+- Android Auto Backup incluye solo preferencias de accesos y posición. Su restauración depende del dispositivo, la cuenta, la firma y el respaldo del sistema. No conserva caché ni permisos.
+- Pulsación prolongada sobre el colibrí: añadir app, guardar y vincular un archivo COLIBRI-config.json, restaurar un archivo o configurar avisos. Guardar el respaldo en Descargas permite conservarlo al desinstalar. El archivo vinculado se actualiza al cambiar accesos/orden/posición si el proveedor concede permiso persistente de escritura. Tras reinstalar, restaurar manualmente el archivo si Android no recupera la configuración; volver a conceder permisos de superposición y notificaciones. Solo guarda identificadores de apps y posición, no APKs, mensajes ni credenciales.
+
 # COLIBRÍ v0.23 — icono flotante circular
 
 El botón flotante oficial de 56 dp ahora tiene un contorno circular real. Conserva la imagen original, con un pequeño margen para proteger las alas y el pico, y todas las mejoras de plegado y recuperación de v0.22.

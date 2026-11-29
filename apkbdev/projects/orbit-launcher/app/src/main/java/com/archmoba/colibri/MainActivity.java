@@ -33,12 +33,17 @@ import java.util.Locale;
 public final class MainActivity extends Activity {
     private static final int REQUEST_OVERLAY = 101;
     private static final int REQUEST_NOTIFICATIONS = 102;
+    private static final int REQUEST_EXPORT = 103;
+    private static final int REQUEST_IMPORT = 104;
+    private boolean pendingDocument;
     private boolean restored;
 
     @Override public void onCreate(Bundle savedState) {
         super.onCreate(savedState);
         getWindow().setStatusBarColor(Color.TRANSPARENT);
         getWindow().setNavigationBarColor(Color.TRANSPARENT);
+        pendingDocument = savedState != null && savedState.getBoolean("pending_document");
+        if (pendingDocument) return;
         if (Build.VERSION.SDK_INT >= 23 && !Settings.canDrawOverlays(this)) {
             new AlertDialog.Builder(this)
                     .setTitle("Permitir botón flotante")
@@ -57,9 +62,26 @@ public final class MainActivity extends Activity {
         }
     }
 
+    @Override protected void onSaveInstanceState(Bundle state) {
+        state.putBoolean("pending_document", pendingDocument);
+        super.onSaveInstanceState(state);
+    }
+
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode == REQUEST_NOTIFICATIONS) {
+        if (requestCode == REQUEST_EXPORT || requestCode == REQUEST_IMPORT) {
+            pendingDocument = false;
+            if (resultCode != RESULT_OK || data == null || data.getData() == null) {
+                restoreAndFinish();
+                return;
+            }
+            boolean importing = requestCode == REQUEST_IMPORT;
+            ColibriBackup.transfer(this, data.getData(), data.getFlags(), importing,
+                    (success, message) -> {
+                        Toast.makeText(this, message, Toast.LENGTH_LONG).show();
+                        if (!isFinishing() && !isDestroyed()) restoreAndFinish();
+                    });
+        } else if (requestCode == REQUEST_NOTIFICATIONS) {
             restoreAndFinish();
         } else if (requestCode == REQUEST_OVERLAY) {
             if (Settings.canDrawOverlays(this)) handleAction();
@@ -73,7 +95,10 @@ public final class MainActivity extends Activity {
 
     private void handleAction() {
         String action = getIntent().getAction();
-        if (DockService.ACTION_ADD.equals(action)) {
+        if (DockService.ACTION_SETTINGS.equals(action)) {
+            command(DockService.ACTION_HIDE);
+            showColibriSettings();
+        } else if (DockService.ACTION_ADD.equals(action)) {
             command(DockService.ACTION_HIDE);
             showPicker();
         } else if (DockService.ACTION_MANAGE.equals(action)) {
@@ -108,6 +133,49 @@ public final class MainActivity extends Activity {
         restored = true;
         command(DockService.ACTION_REFRESH);
         finish();
+    }
+
+    private void showColibriSettings() {
+        final boolean[] opening = {false};
+        String[] options = {
+            "Añadir aplicación",
+            "Guardar y vincular respaldo",
+            "Restaurar respaldo guardado",
+            "Configurar notificaciones automáticas"
+        };
+        new AlertDialog.Builder(this)
+                .setTitle("COLIBRÍ · Configuración")
+                .setItems(options, (dialog, which) -> {
+                    opening[0] = true;
+                    if (which == 0) showPicker();
+                    else if (which == 1) chooseBackup(false);
+                    else if (which == 2) chooseBackup(true);
+                    else showNotificationSettings();
+                })
+                .setNegativeButton("Cerrar", null)
+                .setOnDismissListener(dialog -> {
+                    if (!opening[0]) restoreAndFinish();
+                })
+                .show();
+    }
+
+    private void chooseBackup(boolean importing) {
+        Intent document = new Intent(importing ? Intent.ACTION_OPEN_DOCUMENT
+                : Intent.ACTION_CREATE_DOCUMENT);
+        document.addCategory(Intent.CATEGORY_OPENABLE);
+        document.setType(importing ? "*/*" : "application/json");
+        document.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        if (!importing) document.putExtra(Intent.EXTRA_TITLE, "COLIBRI-config.json");
+        try {
+            pendingDocument = true;
+            startActivityForResult(document, importing ? REQUEST_IMPORT : REQUEST_EXPORT);
+        } catch (Exception error) {
+            pendingDocument = false;
+            Toast.makeText(this, "No se pudo abrir el selector de archivos", Toast.LENGTH_LONG).show();
+            restoreAndFinish();
+        }
     }
 
     private void showPicker() {

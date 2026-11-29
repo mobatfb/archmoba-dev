@@ -40,6 +40,7 @@ import java.util.HashMap;
 /** COLIBRÍ: botón flotante plegable y servicio de primer plano. */
 public final class DockService extends Service {
     static final String ACTION_ADD = "com.archmoba.colibri.ADD";
+    static final String ACTION_SETTINGS = "com.archmoba.colibri.SETTINGS";
     static final String ACTION_REMOVE = "com.archmoba.colibri.REMOVE";
     static final String ACTION_MANAGE = "com.archmoba.colibri.MANAGE";
     static final String ACTION_REFRESH = "com.archmoba.colibri.REFRESH";
@@ -52,8 +53,8 @@ public final class DockService extends Service {
     private DockMotion motion;
     private boolean screenReceiverRegistered;
     private boolean sleeping;
-    private static final String POSITION_PREFS = "orbit_panel_position";
-    private static final String OFFSET_KEY = "vertical_offset_dp";
+    private static final String POSITION_PREFS = DockPosition.PREFS;
+    private static final String OFFSET_KEY = DockPosition.LEGACY_Y;
     private boolean expanded;
     private static final long HEALTH_INTERVAL_MS = 15000L;
     private static final long RETRY_INTERVAL_MS = 3000L;
@@ -249,7 +250,7 @@ public final class DockService extends Service {
         final int width = OrbitUtil.dp(this, 56);
         final int bubbleSize = OrbitUtil.dp(this, 56);
         final int gap = OrbitUtil.dp(this, 4);
-        final int margin = OrbitUtil.dp(this, 6);
+        final int margin = 0; // Toda la superficie utilizable, incluidos sus bordes.
         final List<View> rotateTargets = new ArrayList<>();
         LinearLayout icons = new LinearLayout(this);
         icons.setOrientation(LinearLayout.VERTICAL);
@@ -258,14 +259,11 @@ public final class DockService extends Service {
         ImageView handle = new ImageView(this);
         handle.setImageResource(R.drawable.colibri_icon);
         handle.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        // Contorno circular real, no un cuadrado con esquinas redondeadas.
-        GradientDrawable colibriCircle = new GradientDrawable();
-        colibriCircle.setShape(GradientDrawable.OVAL);
-        colibriCircle.setColor(Color.rgb(3, 11, 26));
-        handle.setBackground(colibriCircle);
+        // Mismo vidrio y borde cian de los accesos añadidos.
+        handle.setBackground(OrbitUtil.bubble(this, false));
         handle.setOutlineProvider(android.view.ViewOutlineProvider.BACKGROUND);
         handle.setClipToOutline(true);
-        int colibriInset = OrbitUtil.dp(this, 3);
+        int colibriInset = OrbitUtil.dp(this, 6);
         handle.setPadding(colibriInset, colibriInset, colibriInset, colibriInset);
         handle.setContentDescription(expanded ? "Plegar aplicaciones" : "Desplegar aplicaciones");
         handle.setElevation(OrbitUtil.dp(this, 5));
@@ -274,7 +272,7 @@ public final class DockService extends Service {
             renderDock();
         });
         handle.setOnLongClickListener(v -> {
-            openPicker(ACTION_ADD, null);
+            openPicker(ACTION_SETTINGS, null);
             return true;
         });
         LinearLayout.LayoutParams handleParams = new LinearLayout.LayoutParams(bubbleSize, bubbleSize);
@@ -283,12 +281,19 @@ public final class DockService extends Service {
         DisplayMetrics bounds = new DisplayMetrics();
         manager.getDefaultDisplay().getMetrics(bounds);
         final int screenHeight = bounds.heightPixels;
-        final int baseAnchor = (screenHeight - bubbleSize) / 2 - step;
+        final int screenWidth = bounds.widthPixels;
+        final int maxX = Math.max(margin, screenWidth - bubbleSize - margin);
+        final int maxAnchorY = Math.max(margin, screenHeight - bubbleSize - margin);
         final android.content.SharedPreferences positionPrefs =
                 getSharedPreferences(POSITION_PREFS, MODE_PRIVATE);
-        final int savedPx = OrbitUtil.dp(this, positionPrefs.getInt(OFFSET_KEY, 0));
-        final int anchorTop = Math.max(margin, Math.min(
-                Math.max(margin, screenHeight - bubbleSize - margin), baseAnchor + savedPx));
+        final int legacyTop = (screenHeight - bubbleSize) / 2 - step
+                + Math.round(positionPrefs.getInt(OFFSET_KEY, 0)
+                    * getResources().getDisplayMetrics().density);
+        final int anchorLeft = DockPosition.pixel(
+                positionPrefs.getFloat(DockPosition.X, 1f), margin, maxX);
+        final int anchorTop = DockPosition.pixel(
+                positionPrefs.getFloat(DockPosition.Y,
+                    DockPosition.fraction(legacyTop, margin, maxAnchorY)), margin, maxAnchorY);
         final int above = Math.max(0, anchorTop - margin - gap);
         final int below = Math.max(0, screenHeight - anchorTop - bubbleSize - margin - gap);
         final boolean panelAbove = above > below;
@@ -386,7 +391,6 @@ public final class DockService extends Service {
 
         final int panelExtent = panelHeight > 0 ? panelHeight + gap : 0;
         final int anchorOffset = panelAbove ? panelExtent : 0;
-        final int rootHeight = bubbleSize + panelExtent;
         if (panelAbove && panelHeight > 0) {
             LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(width, panelHeight);
             pp.bottomMargin = gap;
@@ -405,49 +409,60 @@ public final class DockService extends Service {
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                         | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
                 PixelFormat.TRANSLUCENT);
-        params.gravity = Gravity.RIGHT | Gravity.TOP;
-        params.x = 0;
+        params.gravity = Gravity.LEFT | Gravity.TOP;
+        params.x = anchorLeft;
         params.y = anchorTop - anchorOffset;
-        final int maxY = Math.max(margin, screenHeight - rootHeight - margin);
         final int touchSlop = ViewConfiguration.get(this).getScaledTouchSlop();
-        final float[] startRawY = {0f};
-        final int[] startY = {params.y};
-        final boolean[] moving = {false};
+        final float[] rawX = {0f}, rawY = {0f};
+        final int[] startX = {0}, startY = {0};
+        final boolean[] moving = {false}, reopen = {false};
         handle.setOnTouchListener((v, event) -> {
             if (dock != root) return false;
             switch (event.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
-                    startRawY[0] = event.getRawY();
-                    startY[0] = params.y;
+                    rawX[0] = event.getRawX();
+                    rawY[0] = event.getRawY();
+                    startX[0] = params.x;
+                    startY[0] = params.y + anchorOffset;
                     moving[0] = false;
-                    // Dejar que ImageView gestione toque y pulsación larga.
+                    reopen[0] = expanded;
                     return false;
                 case MotionEvent.ACTION_MOVE:
-                    int difference = Math.round(event.getRawY() - startRawY[0]);
-                    if (!moving[0] && Math.abs(difference) > touchSlop) {
+                    int dx = Math.round(event.getRawX() - rawX[0]);
+                    int dy = Math.round(event.getRawY() - rawY[0]);
+                    if (!moving[0] && Math.hypot(dx, dy) > touchSlop) {
                         moving[0] = true;
                         v.cancelLongPress();
                         v.setPressed(false);
+                        // Plegar durante el gesto sin retirar el botón que lo recibe.
+                        if (panel.getParent() == root) root.removeView(panel);
+                        badgeViews.clear();
+                        motion.stop();
+                        expanded = false;
+                        handle.setContentDescription("Desplegar aplicaciones");
                     }
                     if (!moving[0]) return false;
-                    int requested = Math.max(margin, Math.min(maxY, startY[0] + difference));
-                    if (requested != params.y) {
-                        params.y = requested;
-                        try {
-                            manager.updateViewLayout(root, params);
-                        } catch (RuntimeException error) {
-                            Log.w("ColibriDock", "Se perdió la ventana durante el arrastre", error);
-                            mainHandler.post(() -> { if (dock == root) renderDock(); });
-                        }
+                    params.x = DockPosition.clamp(startX[0] + dx, margin, maxX);
+                    params.y = DockPosition.clamp(startY[0] + dy, margin, maxAnchorY);
+                    try {
+                        manager.updateViewLayout(root, params);
+                    } catch (RuntimeException error) {
+                        Log.w("ColibriDock", "Se perdió la ventana durante el arrastre", error);
+                        mainHandler.post(() -> { if (dock == root) renderDock(); });
                     }
                     return true;
                 case MotionEvent.ACTION_UP:
                 case MotionEvent.ACTION_CANCEL:
                     if (moving[0]) {
-                        int offsetDp = Math.round((params.y + anchorOffset - baseAnchor)
-                                / getResources().getDisplayMetrics().density);
-                        positionPrefs.edit().putInt(OFFSET_KEY, offsetDp).apply();
+                        positionPrefs.edit()
+                                .putFloat(DockPosition.X, DockPosition.fraction(params.x, margin, maxX))
+                                .putFloat(DockPosition.Y, DockPosition.fraction(params.y, margin, maxAnchorY))
+                                .apply();
+                        ColibriBackup.changed(DockService.this);
                         v.setPressed(false);
+                        expanded = reopen[0];
+                        moving[0] = false;
+                        renderDock();
                         return true;
                     }
                     return false;

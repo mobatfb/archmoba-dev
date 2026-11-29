@@ -17,8 +17,8 @@ import java.util.Set;
  * Primera instalacion: lista vacia; solo aparece el boton "+".
  */
 final class AppStore {
-    private static final String PREFS = "orbit_dock_preferences";
-    private static final String KEY = "selected_packages";
+    static final String PREFS = "orbit_dock_preferences";
+    static final String KEY = "selected_packages";
     private static final String BADGES = "green_badges";
 
     static List<String> selected(Context context) {
@@ -115,6 +115,7 @@ final class AppStore {
         SharedPreferences preferences = context.getSharedPreferences(
                 PREFS, Context.MODE_PRIVATE);
         preferences.edit().putString(KEY, array.toString()).apply();
+        ColibriBackup.changed(context);
     }
 
     private AppStore() {}

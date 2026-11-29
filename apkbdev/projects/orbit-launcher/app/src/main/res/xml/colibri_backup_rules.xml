@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <include domain="sharedpref" path="orbit_dock_preferences.xml"/>
+    <include domain="sharedpref" path="orbit_panel_position.xml"/>
+</full-backup-content>
