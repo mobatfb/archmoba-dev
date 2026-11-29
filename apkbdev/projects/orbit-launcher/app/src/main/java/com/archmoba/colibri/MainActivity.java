@@ -18,6 +18,7 @@ public final class MainActivity extends Activity {
     private static final int REQUEST_EXPORT = 103;
     private static final int REQUEST_IMPORT = 104;
     private static final int REQUEST_SERVICE_NOTIFICATIONS = 105;
+    private static final int REQUEST_BATTERY_EXEMPTION = 106;
     private boolean pendingDocument;
     private SettingsPanel panel;
 
@@ -85,6 +86,9 @@ public final class MainActivity extends Activity {
                         }
                         if (success && Settings.canDrawOverlays(this)) command(DockService.ACTION_HIDE);
                     });
+        } else if (requestCode == REQUEST_BATTERY_EXEMPTION) {
+            RuntimeDiagnostics.event(this, "Ajustes de batería devueltos; exención=" + batteryExempt());
+            if (panel == null) finish();
         } else if (requestCode == REQUEST_NOTIFICATIONS) {
             if (panel != null) panel.refreshNotifications();
         } else if (requestCode == REQUEST_OVERLAY) {
@@ -104,7 +108,7 @@ public final class MainActivity extends Activity {
             showColibriSettings(getIntent().getStringExtra("package"), "");
         } else {
             command(DockService.ACTION_REFRESH);
-            if (!offerServiceNotification()) finish();
+            if (!offerServiceNotification() && !offerBatteryExemption()) finish();
         }
     }
 
@@ -120,29 +124,80 @@ public final class MainActivity extends Activity {
 
     @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
         super.onRequestPermissionsResult(requestCode, permissions, results);
-        if (requestCode == REQUEST_SERVICE_NOTIFICATIONS && panel == null) finish();
+        if (requestCode == REQUEST_SERVICE_NOTIFICATIONS && panel == null
+                && !offerBatteryExemption()) finish();
+    }
+
+    private boolean batteryExempt() {
+        android.os.PowerManager pm = (android.os.PowerManager) getSystemService(POWER_SERVICE);
+        return pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
+    }
+
+    private boolean offerBatteryExemption() {
+        if (batteryExempt() || getPreferences(MODE_PRIVATE)
+                .getBoolean("battery_offer_v29", false)) return false;
+        getPreferences(MODE_PRIVATE).edit().putBoolean("battery_offer_v29", true).apply();
+        new AlertDialog.Builder(this)
+                .setTitle("Mantener COLIBRÍ activo")
+                .setMessage("El flotante necesita seguir disponible en segundo plano. Puedes permitir que Android no optimice su batería. Esto puede aumentar el consumo; es opcional y reversible. Algunos teléfonos también requieren permitir el inicio automático y proteger COLIBRÍ en el administrador de energía del fabricante.")
+                .setPositiveButton("Permitir", (d, which) -> requestBatteryExemption())
+                .setNegativeButton("Ahora no", (d, which) -> finish())
+                .setOnCancelListener(d -> finish())
+                .show();
+        return true;
+    }
+
+    private void requestBatteryExemption() {
+        if (batteryExempt()) {
+            Toast.makeText(this, "COLIBRÍ ya está excluido de la optimización de Android", Toast.LENGTH_SHORT).show();
+            if (panel == null) finish();
+            return;
+        }
+        try {
+            startActivityForResult(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                    Uri.parse("package:" + getPackageName())), REQUEST_BATTERY_EXEMPTION);
+        } catch (RuntimeException error) {
+            try { startActivityForResult(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
+                    REQUEST_BATTERY_EXEMPTION); }
+            catch (RuntimeException ignored) {
+                openAppInfo();
+                if (panel == null) finish();
+            }
+        }
     }
 
     void showPersistenceSettings() {
-        android.os.PowerManager pm = (android.os.PowerManager) getSystemService(POWER_SERVICE);
-        boolean exempt = pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
         android.app.NotificationManager nm = (android.app.NotificationManager) getSystemService(NOTIFICATION_SERVICE);
         boolean notices = nm != null && nm.areNotificationsEnabled();
         new AlertDialog.Builder(this)
                 .setTitle("Permanencia del flotante")
-                .setMessage("Optimización de batería: " + (exempt ? "Sin restricciones del sistema" : "Activa o administrada por Android")
+                .setMessage("Optimización de Android: " + (batteryExempt() ? "Excluida ✓" : "Activa")
                         + "\nNotificación del servicio: " + (notices ? "Permitida" : "No permitida")
-                        + "\n\nPara evitar cierres del fabricante, permite la ejecución en segundo plano y selecciona batería sin restricciones para COLIBRÍ. El flotante se oculta en la pantalla bloqueada y trata de regresar al desbloquear. No se puede garantizar la recuperación tras una detención forzada.")
-                .setPositiveButton("Batería", (d, which) -> {
-                    try { startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)); }
-                    catch (Exception error) { openAppInfo(); }
+                        + "\n\nEn Infinix/XOS revisa también Phone Master, inicio automático y actividad en segundo plano. La exclusión de Android no elimina todas las restricciones del fabricante."
+                        + "\n\nSi desaparece el flotante, abre COLIBRÍ de nuevo y copia el diagnóstico desde aquí.")
+                .setPositiveButton(batteryExempt() ? "Ajustes de app" : "Excluir batería", (d, which) -> {
+                    if (batteryExempt()) openAppInfo();
+                    else requestBatteryExemption();
                 })
-                .setNeutralButton("Notificación", (d, which) -> {
-                    try {
-                        startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                                .putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName()));
-                    } catch (Exception error) { openAppInfo(); }
+                .setNeutralButton("Diagnóstico", (d, which) -> showDiagnostics())
+                .setNegativeButton("Cerrar", null)
+                .show();
+    }
+
+    private void showDiagnostics() {
+        final String report = RuntimeDiagnostics.report(this);
+        new AlertDialog.Builder(this)
+                .setTitle("Diagnóstico local · COLIBRÍ")
+                .setMessage(report)
+                .setPositiveButton("Copiar", (d, which) -> {
+                    android.content.ClipboardManager clipboard = (android.content.ClipboardManager)
+                            getSystemService(CLIPBOARD_SERVICE);
+                    if (clipboard != null) {
+                        clipboard.setPrimaryClip(android.content.ClipData.newPlainText("COLIBRI diagnóstico", report));
+                        Toast.makeText(this, "Diagnóstico copiado. Puedes pegarlo en el chat.", Toast.LENGTH_LONG).show();
+                    }
                 })
+                .setNeutralButton("Ajustes de app", (d, which) -> openAppInfo())
                 .setNegativeButton("Cerrar", null)
                 .show();
     }

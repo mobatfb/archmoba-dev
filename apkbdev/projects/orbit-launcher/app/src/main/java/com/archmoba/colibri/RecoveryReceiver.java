@@ -25,7 +25,7 @@ public final class RecoveryReceiver extends BroadcastReceiver {
     private static final String USER_START = "last_user_start";
     private static final String ACTION_ALARM = "com.archmoba.colibri.RECOVERY_ALARM";
     private static final int REQUEST = 2801;
-    private static final long LOCKED_DELAY = 3 * 60 * 1000L;
+    private static final long LOCKED_DELAY = 60 * 1000L;
     private static final long ACTIVE_DELAY = 15 * 60 * 1000L;
 
     private static SharedPreferences prefs(Context c) {
@@ -36,7 +36,7 @@ public final class RecoveryReceiver extends BroadcastReceiver {
 
     static void enable(Context c) {
         prefs(c).edit().putBoolean(ACTIVE, true)
-                .putLong(USER_START, System.currentTimeMillis()).apply();
+                .putLong(USER_START, System.currentTimeMillis()).commit();
     }
 
     static void disable(Context c) {
@@ -80,7 +80,13 @@ public final class RecoveryReceiver extends BroadcastReceiver {
                 if (!c.getPackageName().equals(exit.getProcessName())) continue;
                 // Solo el cierre más reciente del proceso y posterior a una activación.
                 if (exit.getTimestamp() < lastStart) return false;
-                return exit.getReason() == ApplicationExitInfo.REASON_USER_REQUESTED;
+                if (exit.getReason() != ApplicationExitInfo.REASON_USER_REQUESTED) return false;
+                // Antes de Android 14 también se emplea USER_REQUESTED al actualizar la app.
+                // Excluir solamente una actualización inequívoca, no un cierre voluntario.
+                String description = String.valueOf(exit.getDescription()).toLowerCase(java.util.Locale.ROOT);
+                if (description.contains("package update") || description.contains("package replaced")) return false;
+                RuntimeDiagnostics.event(c, "Android registró USER_REQUESTED: " + RuntimeDiagnostics.limit(description));
+                return true;
             }
         } catch (RuntimeException error) {
             Log.w("ColibriRecovery", "Historial de cierres no disponible", error);
@@ -94,6 +100,7 @@ public final class RecoveryReceiver extends BroadcastReceiver {
         if (!ACTION_ALARM.equals(action) && !Intent.ACTION_BOOT_COMPLETED.equals(action)
                 && !Intent.ACTION_MY_PACKAGE_REPLACED.equals(action)) return;
         if (!enabled(context)) return;
+        RuntimeDiagnostics.event(context, "Respaldo recibido: " + action);
         if (!Settings.canDrawOverlays(context)) {
             disable(context);
             return;
@@ -115,6 +122,7 @@ public final class RecoveryReceiver extends BroadcastReceiver {
             context.startForegroundService(new Intent(context, DockService.class)
                     .setAction(DockService.ACTION_RECOVER));
         } catch (RuntimeException error) {
+            RuntimeDiagnostics.event(context, "Android denegó reinicio: " + error.getClass().getSimpleName());
             Log.w("ColibriRecovery", "Android no permitió recuperar el servicio", error);
         }
     }

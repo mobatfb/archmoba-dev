@@ -1,3 +1,11 @@
+# COLIBRÍ v0.29 — permanencia y diagnóstico
+
+- Se conserva un chequeo interno pendiente aunque la pantalla esté apagada. Handler no mantiene despierto el procesador; al reanudar la ejecución se comprueba el estado del bloqueo. Se mantiene el sensor apagado mientras no se usa.
+- Respaldo no despertador solicitado desde un minuto después del bloqueo; Android puede retrasarlo. Recuperación adicional cuando el servicio se destruye inesperadamente. No se ignora una detención explícita del usuario.
+- Solicitud opcional de exclusión de la optimización de batería por medio del diálogo oficial de Android, con autorización expresa. El menú Batería permite abrir ajustes específicos de COLIBRÍ. Las restricciones de Infinix/XOS se gestionan manualmente.
+- Batería → Diagnóstico → Copiar: historial local acotado de bloqueos, desbloqueos, creación/destrucción del servicio, recuperación de ventana y causas registradas por ApplicationExitInfo (Android 11+). No se envía información automáticamente.
+- El resultado requiere comprobarse en un dispositivo real.
+
 # COLIBRÍ v0.28 — recuperación después del bloqueo
 
 - El servicio recuerda si el usuario lo activó y recupera el flotante tras el desbloqueo o la pérdida temporal del proceso. Se reconstruye la ventana al recibir USER_PRESENT; la comprobación rápida de desbloqueo se mantiene hasta 60 s mientras la pantalla está encendida.

@@ -60,6 +60,7 @@ public final class DockService extends Service {
     private boolean expanded;
     private static final long HEALTH_INTERVAL_MS = 15000L;
     private static final long RETRY_INTERVAL_MS = 3000L;
+    private static final long LOCKED_HEALTH_INTERVAL_MS = 30000L;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private int wakeChecks;
 
@@ -69,6 +70,14 @@ public final class DockService extends Service {
         if (running == null || running.stopped) return false;
         running.healthCheck.run();
         return true;
+    }
+
+    static String status() {
+        DockService running = instance;
+        if (running == null || running.stopped) return "Servicio no activo";
+        return "Servicio activo; pantalla " + (running.isScreenInteractive() ? "encendida" : "apagada")
+                + "; bloqueo " + (running.sleeping ? "sí" : "no")
+                + "; flotante " + (running.dock != null && running.dock.isAttachedToWindow() ? "adjunto" : "ausente");
     }
 
     private void suspendDock() {
@@ -84,6 +93,7 @@ public final class DockService extends Service {
         sleeping = false;
         wakeChecks = 0;
         if (wasSleeping) {
+            RuntimeDiagnostics.event(this, "Desbloqueo confirmado; recuperar ventana");
             // Un fallo de consulta de avisos no debe impedir recuperar el botón.
             try { OrbitNotificationListener.scanOnUnlock(this); }
             catch (RuntimeException error) {
@@ -109,7 +119,8 @@ public final class DockService extends Service {
                 expanded = false;
                 if (dock != null) removeDock();
             }
-            scheduleHealthCheck(!sleeping && dock == null ? RETRY_INTERVAL_MS : HEALTH_INTERVAL_MS);
+            scheduleHealthCheck(sleeping ? LOCKED_HEALTH_INTERVAL_MS
+                    : dock == null ? RETRY_INTERVAL_MS : HEALTH_INTERVAL_MS);
         }
     };
 
@@ -138,23 +149,28 @@ public final class DockService extends Service {
                 return;
             }
             if (Intent.ACTION_SCREEN_OFF.equals(action)) {
+                RuntimeDiagnostics.event(DockService.this, "SCREEN_OFF: ocultar flotante y detener sensor");
                 suspendDock();
-                // Alarma no despertadora, independiente de la memoria del proceso.
+                // Handler usa uptime y no despierta al equipo: queda pendiente al despertar.
+                scheduleHealthCheck(1000L);
                 RecoveryReceiver.schedule(DockService.this, true);
             } else if (Intent.ACTION_USER_PRESENT.equals(action)) {
+                RuntimeDiagnostics.event(DockService.this, "USER_PRESENT: solicitar recuperación");
                 // Reconstrucción también si el sistema ocultó la ventana anterior.
                 sleeping = true;
                 expanded = false;
                 scheduleUnlockCheck();
             } else if (Intent.ACTION_SCREEN_ON.equals(action)) {
+                RuntimeDiagnostics.event(DockService.this, "SCREEN_ON");
                 scheduleUnlockCheck();
-                scheduleHealthCheck(HEALTH_INTERVAL_MS);
+                scheduleHealthCheck(1000L);
             }
         }
     };
 
     @Override public void onCreate() {
         super.onCreate();
+        RuntimeDiagnostics.event(this, "Servicio creado (PID " + android.os.Process.myPid() + ")");
         manager = (WindowManager) getSystemService(WINDOW_SERVICE);
         motion = new DockMotion(this);
 
@@ -179,6 +195,7 @@ public final class DockService extends Service {
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         String action = intent == null ? ACTION_RECOVER : intent.getAction();
+        RuntimeDiagnostics.event(this, "Inicio: " + (intent == null ? "START_STICKY" : String.valueOf(action)));
         if (ACTION_STOP.equals(action)) {
             RecoveryReceiver.disable(this);
             stopped = true;
@@ -195,6 +212,7 @@ public final class DockService extends Service {
         boolean automatic = ACTION_RECOVER.equals(action) || action == null;
         if (automatic) {
             if (!RecoveryReceiver.enabled(this) || RecoveryReceiver.userStopped(this)) {
+                RuntimeDiagnostics.event(this, "Reinicio automático no autorizado o detención registrada por Android");
                 RecoveryReceiver.disable(this);
                 stopped = true;
                 stopSelf();
@@ -216,7 +234,7 @@ public final class DockService extends Service {
             if (isScreenInteractive()) scheduleUnlockCheck();
         }
         RecoveryReceiver.schedule(this, !isDeviceUnlocked());
-        scheduleHealthCheck(!sleeping && dock == null ? RETRY_INTERVAL_MS : HEALTH_INTERVAL_MS);
+        scheduleHealthCheck(sleeping ? 1000L : dock == null ? RETRY_INTERVAL_MS : HEALTH_INTERVAL_MS);
         return START_STICKY;
     }
 
@@ -268,7 +286,7 @@ public final class DockService extends Service {
 
     private void scheduleHealthCheck(long delay) {
         mainHandler.removeCallbacks(healthCheck);
-        if (!stopped && isScreenInteractive()) mainHandler.postDelayed(healthCheck, delay);
+        if (!stopped) mainHandler.postDelayed(healthCheck, delay);
     }
 
     private void renderDock() {
@@ -277,7 +295,9 @@ public final class DockService extends Service {
         if (!android.provider.Settings.canDrawOverlays(this)) return;
         try {
             buildDock();
+            RuntimeDiagnostics.event(this, "Ventana flotante adjunta");
         } catch (RuntimeException error) {
+            RuntimeDiagnostics.event(this, "Error de ventana: " + error.getClass().getSimpleName());
             Log.w("ColibriDock", "No se pudo mostrar el dock; se reintentará", error);
             removeDock();
             scheduleHealthCheck(RETRY_INTERVAL_MS);
@@ -584,6 +604,7 @@ public final class DockService extends Service {
     }
 
     @Override public void onTaskRemoved(Intent rootIntent) {
+        RuntimeDiagnostics.event(this, "Actividad retirada de recientes");
         // Quitar la actividad de recientes no equivale a detener el servicio.
         scheduleHealthCheck(1000L);
         RecoveryReceiver.schedule(this, true);
@@ -591,7 +612,9 @@ public final class DockService extends Service {
     }
 
     @Override public void onDestroy() {
+        RuntimeDiagnostics.event(this, "Servicio destruido; activo solicitado=" + RecoveryReceiver.enabled(this));
         if (instance == this) instance = null;
+        if (!stopped && RecoveryReceiver.enabled(this)) RecoveryReceiver.schedule(this, true);
         stopped = true;
         mainHandler.removeCallbacksAndMessages(null);
         removeDock();
