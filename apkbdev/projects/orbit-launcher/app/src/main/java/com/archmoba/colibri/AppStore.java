@@ -61,6 +61,18 @@ final class AppStore {
         return true;
     }
 
+    /** Mover un acceso a una posición exacta, conservando los demás. */
+    static boolean moveTo(Context context, String pkg, int destination) {
+        List<String> values = selected(context);
+        int from = values.indexOf(pkg);
+        if (from < 0 || destination < 0 || destination >= values.size()
+                || from == destination) return false;
+        values.remove(from);
+        values.add(destination, pkg);
+        write(context, values);
+        return true;
+    }
+
     static boolean isMarked(Context context, String pkg) {
         return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 .getStringSet(BADGES, Collections.emptySet()).contains(pkg);

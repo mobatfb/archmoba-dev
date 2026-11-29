@@ -1,3 +1,11 @@
+# COLIBRÍ v0.26 — panel interactivo de accesos
+
+- Mantener pulsado el colibrí, un acceso o tocar + abre una única pantalla de administración con buscador, lista de accesos seleccionados y aplicaciones disponibles.
+- Añadir o quitar varios accesos sin salir. Arrastrar el control ≡ para ordenar en cualquier posición, con desplazamiento automático y resaltado del destino. Tocar ≡ ofrece alternativa Subir/Bajar.
+- Los cambios se guardan en cada operación, incluida la actualización del respaldo vinculado. Se conservan accesos restaurados de apps no instaladas.
+- Los botones Respaldar, Restaurar y Avisos permanecen disponibles; volver del selector de archivos o ajustes mantiene el panel abierto. Listo cierra el panel.
+- No se modifica el PNG del flotante, la rotación ni la geometría libre de v0.25.
+
 # COLIBRÍ v0.25 — ave flotante transparente
 
 Solo el botón flotante usa el nuevo PNG sin fondo ni borde; el icono de instalación no cambia. El ave gira con el mismo sensor que los accesos, tanto plegada como desplegada, dentro de una zona táctil fija. Se conserva el arrastre libre, el respaldo y los círculos cian de las aplicaciones añadidas. El sensor se detiene al apagar la pantalla.
