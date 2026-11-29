@@ -13,6 +13,9 @@ import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.PixelFormat;
 import android.graphics.drawable.GradientDrawable;
+import android.hardware.display.DisplayManager;
+import android.view.Display;
+import android.os.SystemClock;
 import android.os.Build;
 import android.os.IBinder;
 import android.os.Handler;
@@ -60,13 +63,22 @@ public final class DockService extends Service {
     private boolean stopped;
     private DockMotion motion;
     private boolean screenReceiverRegistered;
+    private boolean badgeReceiverRegistered;
+    private DisplayManager displayManager;
+    private PowerManager powerManager;
+    private KeyguardManager keyguardManager;
     private boolean sleeping;
+    private boolean touchInProgress;
+    private boolean wakeMaintenancePending;
+    private long lastWakeUptime = -1L;
+    private long firstTouchUptime = -1L;
     private static final String POSITION_PREFS = DockPosition.PREFS;
     private static final String OFFSET_KEY = DockPosition.LEGACY_Y;
     private boolean expanded;
     private static final long HEALTH_INTERVAL_MS = 15000L;
     private static final long RETRY_INTERVAL_MS = 3000L;
-    private static final long LOCKED_HEALTH_INTERVAL_MS = 30000L;
+    // Handler usa uptime: no despierta la CPU, pero al volver queda poca espera pendiente.
+    private static final long LOCKED_HEALTH_INTERVAL_MS = 750L;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private int wakeChecks;
 
@@ -97,6 +109,9 @@ public final class DockService extends Service {
     private void suspendDock() {
         sleeping = true;
         expanded = false;
+        touchInProgress = false;
+        wakeMaintenancePending = false;
+        mainHandler.removeCallbacks(wakeMaintenance);
         mainHandler.removeCallbacks(checkUnlock);
         if (motion != null) motion.stop();
         badgeViews.clear();
@@ -119,43 +134,92 @@ public final class DockService extends Service {
         dockAnchorOffset = 0;
     }
 
-    private void restoreWhenUnlocked() {
-        if (!isDeviceUnlocked()) return;
-        boolean wasSleeping = sleeping;
+    /**
+     * Ruta rápida al despertar: solo cambia el estado. Nunca retira una
+     * ventana sana, sincroniza avisos ni reinicia sensores antes de un toque.
+     */
+    private void markAwake() {
+        if (!sleeping) return;
         sleeping = false;
         wakeChecks = 0;
-        if (wasSleeping) {
-            RuntimeDiagnostics.event(this, "Desbloqueo confirmado; comprobar ventana conservada");
-            try { OrbitNotificationListener.scanOnUnlock(this); }
-            catch (RuntimeException error) {
-                Log.w("ColibriDock", "No se pudieron actualizar avisos", error);
-            }
-        }
-        if (geometryDirty || dock == null || !dock.isAttachedToWindow()) {
-            renderDock();
-        } else if (wasSleeping) {
-            try {
-                manager.updateViewLayout(dock, dockParams);
-                dock.requestLayout();
-                dock.invalidate();
-                if (dockBird != null) motion.start(java.util.Collections.singletonList(dockBird));
-                RuntimeDiagnostics.event(this, "Ventana conservada; sensor reanudado");
-            } catch (RuntimeException error) {
-                RuntimeDiagnostics.event(this, "Recuperación de ventana: " + error.getClass().getSimpleName());
-                renderDock();
-            }
-            // El sistema puede ocultar una superposición temporalmente. Comprobar
-            // unos instantes después del desbloqueo sin tocar ventanas protegidas.
-            mainHandler.postDelayed(() -> {
-                if (!stopped && isDeviceUnlocked() && !sleeping
-                        && (dock == null || !dock.isAttachedToWindow()
-                        || dock.getWindowVisibility() != View.VISIBLE)) {
-                    RuntimeDiagnostics.event(this, "Ventana no visible después del desbloqueo");
-                    renderDock();
-                }
-            }, 1200L);
-        }
+        lastWakeUptime = SystemClock.uptimeMillis();
+        firstTouchUptime = -1L;
+        wakeMaintenancePending = true;
+        mainHandler.removeCallbacks(checkUnlock);
+        RuntimeDiagnostics.event(this, "Desbloqueo confirmado; interacción disponible");
+        scheduleWakeMaintenance();
     }
+
+    private void scheduleWakeMaintenance() {
+        mainHandler.removeCallbacks(wakeMaintenance);
+        if (wakeMaintenancePending && !stopped)
+            mainHandler.postDelayed(wakeMaintenance, 300L);
+    }
+
+    private final Runnable wakeMaintenance = new Runnable() {
+        @Override public void run() {
+            if (!wakeMaintenancePending || stopped || sleeping) return;
+            if (!isDeviceUnlocked()) return;
+            if (touchInProgress) {
+                scheduleWakeMaintenance();
+                return;
+            }
+            wakeMaintenancePending = false;
+            if (geometryDirty || dock == null || !dock.isAttachedToWindow()) {
+                renderDock();
+            } else if (!expanded && dockBird != null) {
+                try { motion.start(java.util.Collections.singletonList(dockBird)); }
+                catch (RuntimeException error) {
+                    Log.w("ColibriDock", "Sensor no disponible al despertar", error);
+                }
+            }
+            // Sin consultar las notificaciones en la ruta de entrada táctil.
+            mainHandler.postDelayed(() -> {
+                if (stopped || sleeping || !isDeviceUnlocked()) return;
+                try { OrbitNotificationListener.scanOnUnlock(DockService.this); }
+                catch (RuntimeException error) {
+                    Log.w("ColibriDock", "No se pudieron actualizar avisos", error);
+                }
+            }, 600L);
+            RuntimeDiagnostics.event(DockService.this, "Mantenimiento posterior al desbloqueo");
+        }
+    };
+
+    private void restoreWhenUnlocked() {
+        if (!isDeviceUnlocked()) return;
+        markAwake();
+        if (!touchInProgress && (geometryDirty || dock == null || !dock.isAttachedToWindow())) {
+            renderDock();
+        }
+        // No reconstruir una ventana adjunta por un estado temporal de visibilidad.
+        // Android puede estar ocultándola para una pantalla protegida.
+    }
+
+    private void signalWake(String source) {
+        if (stopped || !isScreenInteractive()) return;
+        if (sleeping) {
+            RuntimeDiagnostics.event(this, source + ": señal de recuperación");
+            scheduleUnlockCheck();
+        }
+        scheduleHealthCheck(sleeping ? 100L : HEALTH_INTERVAL_MS);
+    }
+
+    private final DisplayManager.DisplayListener displayListener = new DisplayManager.DisplayListener() {
+        @Override public void onDisplayAdded(int id) {}
+        @Override public void onDisplayRemoved(int id) {}
+        @Override public void onDisplayChanged(int id) {
+            if (stopped || id != Display.DEFAULT_DISPLAY || displayManager == null) return;
+            Display screen = displayManager.getDisplay(id);
+            if (screen == null) return;
+            if (screen.getState() == Display.STATE_ON && isScreenInteractive()) {
+                if (sleeping) signalWake("DISPLAY_ON");
+            } else if (!isScreenInteractive() && !sleeping) {
+                suspendDock();
+                scheduleHealthCheck(LOCKED_HEALTH_INTERVAL_MS);
+                RecoveryReceiver.schedule(DockService.this, true);
+            }
+        }
+    };
 
     private final Runnable healthCheck = new Runnable() {
         @Override public void run() {
@@ -181,8 +245,8 @@ public final class DockService extends Service {
             if (stopped || !isScreenInteractive()) return;
             if (isDeviceUnlocked()) {
                 healthCheck.run();
-            } else if (++wakeChecks < 120) {
-                mainHandler.postDelayed(this, 500L);
+            } else if (++wakeChecks < 200) {
+                mainHandler.postDelayed(this, 150L);
             }
         }
     };
@@ -196,25 +260,24 @@ public final class DockService extends Service {
         @Override public void onReceive(Context context, Intent intent) {
             if (intent == null) return;
             String action = intent.getAction();
-            if (NotificationBadgeStore.ACTION_CHANGED.equals(action)) {
-                if (!sleeping) refreshBadges();
-                return;
-            }
             if (Intent.ACTION_SCREEN_OFF.equals(action)) {
                 RuntimeDiagnostics.event(DockService.this, "SCREEN_OFF: conservar ventana; detener sensor");
                 if (!isDeviceUnlocked()) suspendDock();
                 // Handler usa uptime y no despierta al equipo: queda pendiente al despertar.
-                scheduleHealthCheck(1000L);
+                scheduleHealthCheck(LOCKED_HEALTH_INTERVAL_MS);
                 RecoveryReceiver.schedule(DockService.this, true);
             } else if (Intent.ACTION_USER_PRESENT.equals(action)) {
-                RuntimeDiagnostics.event(DockService.this, "USER_PRESENT: solicitar recuperación");
-                scheduleUnlockCheck();
-                scheduleHealthCheck(1000L);
+                signalWake("USER_PRESENT");
             } else if (Intent.ACTION_SCREEN_ON.equals(action)) {
-                RuntimeDiagnostics.event(DockService.this, "SCREEN_ON");
-                scheduleUnlockCheck();
-                scheduleHealthCheck(1000L);
+                signalWake("SCREEN_ON");
             }
+        }
+    };
+
+    private final BroadcastReceiver badgeReceiver = new BroadcastReceiver() {
+        @Override public void onReceive(Context context, Intent intent) {
+            if (intent != null && NotificationBadgeStore.ACTION_CHANGED.equals(intent.getAction())
+                    && !sleeping && !stopped) refreshBadges();
         }
     };
 
@@ -222,21 +285,32 @@ public final class DockService extends Service {
         super.onCreate();
         RuntimeDiagnostics.event(this, "Servicio creado (PID " + android.os.Process.myPid() + ")");
         manager = (WindowManager) getSystemService(WINDOW_SERVICE);
+        powerManager = (PowerManager) getSystemService(POWER_SERVICE);
+        keyguardManager = (KeyguardManager) getSystemService(KEYGUARD_SERVICE);
+        displayManager = (DisplayManager) getSystemService(DISPLAY_SERVICE);
         motion = new DockMotion(this);
 
         IntentFilter screenEvents = new IntentFilter();
         screenEvents.addAction(Intent.ACTION_SCREEN_OFF);
         screenEvents.addAction(Intent.ACTION_SCREEN_ON);
         screenEvents.addAction(Intent.ACTION_USER_PRESENT);
-        screenEvents.addAction(NotificationBadgeStore.ACTION_CHANGED);
-        // Son broadcasts exclusivos del sistema; registro no exportado.
+        // Solo acciones de pantalla protegidas del sistema; separar los
+        // avisos internos para no exponer la recepción de eventos propios.
+        IntentFilter badgeEvents = new IntentFilter(NotificationBadgeStore.ACTION_CHANGED);
         if (Build.VERSION.SDK_INT >= 33) {
-            registerReceiver(screenStateReceiver, screenEvents,
-                    Context.RECEIVER_NOT_EXPORTED);
+            registerReceiver(screenStateReceiver, screenEvents, Context.RECEIVER_EXPORTED);
+            screenReceiverRegistered = true;
+            registerReceiver(badgeReceiver, badgeEvents, Context.RECEIVER_NOT_EXPORTED);
         } else {
             registerReceiver(screenStateReceiver, screenEvents);
+            screenReceiverRegistered = true;
+            registerReceiver(badgeReceiver, badgeEvents);
         }
-        screenReceiverRegistered = true;
+        badgeReceiverRegistered = true;
+        if (displayManager != null) {
+            try { displayManager.registerDisplayListener(displayListener, mainHandler); }
+            catch (RuntimeException error) { Log.w("ColibriDock", "DisplayListener no disponible", error); }
+        }
 
         sleeping = !isDeviceUnlocked();
         startNotification();
@@ -284,7 +358,7 @@ public final class DockService extends Service {
             if (isScreenInteractive()) scheduleUnlockCheck();
         }
         RecoveryReceiver.schedule(this, !isDeviceUnlocked());
-        scheduleHealthCheck(sleeping ? 1000L : dock == null ? RETRY_INTERVAL_MS : HEALTH_INTERVAL_MS);
+        scheduleHealthCheck(sleeping ? LOCKED_HEALTH_INTERVAL_MS : dock == null ? RETRY_INTERVAL_MS : HEALTH_INTERVAL_MS);
         return START_STICKY;
     }
 
@@ -321,13 +395,11 @@ public final class DockService extends Service {
     }
 
     private boolean isScreenInteractive() {
-        PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
-        return pm == null || pm.isInteractive();
+        return powerManager == null || powerManager.isInteractive();
     }
 
     private boolean isDeviceUnlocked() {
-        KeyguardManager km = (KeyguardManager) getSystemService(KEYGUARD_SERVICE);
-        return isScreenInteractive() && (km == null || !km.isKeyguardLocked());
+        return isScreenInteractive() && (keyguardManager == null || !keyguardManager.isKeyguardLocked());
     }
 
     private void scheduleUnlockCheck() {
@@ -365,21 +437,47 @@ public final class DockService extends Service {
 
         List<String> selected = expanded ? AppStore.selected(this) : java.util.Collections.emptyList();
         LinearLayout root = new LinearLayout(this) {
+            private boolean acceptedGesture;
+
             @Override public boolean dispatchTouchEvent(MotionEvent event) {
-                // La ventana persistente jamás permite ejecutar accesos en el bloqueo.
-                if (!isDeviceUnlocked()) return true;
-                if (sleeping && event.getActionMasked() == MotionEvent.ACTION_DOWN) {
-                    restoreWhenUnlocked();
-                    if (dock != this) return true;
+                final int action = event.getActionMasked();
+                if (action == MotionEvent.ACTION_DOWN) {
+                    acceptedGesture = isDeviceUnlocked();
+                    if (!acceptedGesture) {
+                        RuntimeDiagnostics.event(DockService.this, "Toque recibido con bloqueo activo; descartado");
+                        return true;
+                    }
+                    touchInProgress = true;
+                    // No llamar a restoreWhenUnlocked(): podría retirar la
+                    // ventana durante ACTION_DOWN y perder todo el gesto.
+                    markAwake();
+                    if (firstTouchUptime < 0L && lastWakeUptime >= 0L) {
+                        firstTouchUptime = SystemClock.uptimeMillis();
+                        RuntimeDiagnostics.event(DockService.this, "Primer toque: "
+                                + (firstTouchUptime-lastWakeUptime) + " ms desde detección; entrega "
+                                + Math.max(0L, firstTouchUptime-event.getEventTime()) + " ms");
+                    }
                     scheduleHealthCheck(HEALTH_INTERVAL_MS);
                 }
-                return super.dispatchTouchEvent(event);
+                if (!acceptedGesture) return true;
+                try {
+                    return super.dispatchTouchEvent(event);
+                } finally {
+                    if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                        acceptedGesture = false;
+                        touchInProgress = false;
+                        if (wakeMaintenancePending) scheduleWakeMaintenance();
+                    }
+                }
             }
 
             @Override protected void onWindowVisibilityChanged(int visibility) {
                 super.onWindowVisibilityChanged(visibility);
-                if (dock == this) RuntimeDiagnostics.event(DockService.this,
-                        "Visibilidad de ventana: " + (visibility == View.VISIBLE ? "VISIBLE" : "OCULTA " + visibility));
+                if (dock == this) {
+                    RuntimeDiagnostics.event(DockService.this,
+                            "Visibilidad de ventana: " + (visibility == View.VISIBLE ? "VISIBLE" : "OCULTA " + visibility));
+                    if (visibility == View.VISIBLE && sleeping) mainHandler.post(() -> signalWake("WINDOW_VISIBLE"));
+                }
             }
         };
         root.setOrientation(LinearLayout.VERTICAL);
@@ -421,9 +519,15 @@ public final class DockService extends Service {
         rotateTargets.add(bird);
         handle.setContentDescription(expanded ? "Plegar aplicaciones" : "Desplegar aplicaciones");
         handle.setOnClickListener(v -> {
-            if (!isDeviceUnlocked()) return;
+            if (!isDeviceUnlocked()) {
+                RuntimeDiagnostics.event(this, "Clic descartado: bloqueo activo");
+                return;
+            }
+            long started = SystemClock.uptimeMillis();
             expanded = !expanded;
             renderDock();
+            RuntimeDiagnostics.event(this, "Clic del colibrí: " + (SystemClock.uptimeMillis()-started)
+                    + " ms; " + (expanded ? "desplegado" : "plegado"));
         });
         handle.setOnLongClickListener(v -> {
             if (!isDeviceUnlocked()) return true;
@@ -676,7 +780,11 @@ public final class DockService extends Service {
         // La pantalla cambia entre vertical y horizontal mientras otras apps estan abiertas.
         // Reconstruir geometria del dock y recalibrar el sensor sin perder la lista.
         geometryDirty = true;
-        if (!stopped && !sleeping && isDeviceUnlocked()) renderDock();
+        if (!stopped && !sleeping && isDeviceUnlocked() && !touchInProgress) renderDock();
+        else if (touchInProgress) {
+            wakeMaintenancePending = true;
+            scheduleWakeMaintenance();
+        }
     }
 
     private void refreshBadges() {
@@ -691,6 +799,7 @@ public final class DockService extends Service {
         badgeViews.clear();
         if (motion != null) motion.stop();
         LinearLayout old = dock;
+        touchInProgress = false;
         dock = null;
         dockPanel = null;
         dockHandle = null;
@@ -720,6 +829,14 @@ public final class DockService extends Service {
         if (screenReceiverRegistered) {
             unregisterReceiver(screenStateReceiver);
             screenReceiverRegistered = false;
+        }
+        if (badgeReceiverRegistered) {
+            unregisterReceiver(badgeReceiver);
+            badgeReceiverRegistered = false;
+        }
+        if (displayManager != null) {
+            try { displayManager.unregisterDisplayListener(displayListener); }
+            catch (RuntimeException ignored) {}
         }
         super.onDestroy();
     }

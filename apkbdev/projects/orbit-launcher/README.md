@@ -1,3 +1,11 @@
+# COLIBRÍ v0.31 — respuesta rápida después del desbloqueo
+
+- Conserva la ventana persistente de v0.30. El primer ACTION_DOWN autorizado no reconstruye la ventana ni reinicia sensores antes de entregar el gesto.
+- La comprobación de reposo queda pendiente cada 750 ms de uptime (sin despertar la CPU); al encender la pantalla se verifica el desbloqueo de forma más frecuente. Se escuchan eventos protegidos de pantalla, cambios del display y visibilidad de ventana mediante APIs públicas de Android.
+- La comprobación de bloqueo sigue siendo obligatoria para iniciar acciones. Los gestos que comienzan con el dispositivo bloqueado no se ejecutan después.
+- Mantenimiento, avisos y sensores se reanudan fuera de la ruta inicial del toque. Los eventos de diagnóstico se guardan de forma asíncrona y registran la demora de entrega del primer toque y el tiempo de procesamiento del clic.
+- No se incorpora wakelock, permisos adicionales ni mecanismos exclusivos de una marca. La latencia real depende también de la planificación de procesos del sistema; falta probar en hardware.
+
 # COLIBRÍ v0.30 — ventana persistente durante el bloqueo
 
 - A diferencia de v0.29, no se retira la ventana TYPE_APPLICATION_OVERLAY al apagar la pantalla. Se pliega la lista, se conserva el botón y su token de ventana, y se detienen los sensores.

@@ -38,13 +38,13 @@ final class RuntimeDiagnostics {
                 int split = value.indexOf('\n', value.length()-MAX_CHARS);
                 if (split >= 0) value = value.substring(split+1);
             }
-            // Eventos puntuales, no escritura periódica durante el reposo.
-            p.edit().putString(KEY, value).commit();
+            // Persistir de forma asíncrona para no bloquear los toques.
+            p.edit().putString(KEY, value).apply();
         } catch (RuntimeException ignored) {}
     }
 
     static String report(Context c) {
-        StringBuilder out = new StringBuilder("COLIBRÍ v0.30.0\n");
+        StringBuilder out = new StringBuilder("COLIBRÍ v0.31.0\n");
         out.append(Build.MANUFACTURER).append(" ").append(Build.MODEL)
                 .append(" · Android ").append(Build.VERSION.RELEASE).append("\n");
         out.append("Estado: ").append(DockService.status()).append("\n");
