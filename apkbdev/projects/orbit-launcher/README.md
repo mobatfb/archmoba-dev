@@ -1,3 +1,7 @@
+# COLIBRÍ v0.25 — ave flotante transparente
+
+Solo el botón flotante usa el nuevo PNG sin fondo ni borde; el icono de instalación no cambia. El ave gira con el mismo sensor que los accesos, tanto plegada como desplegada, dentro de una zona táctil fija. Se conserva el arrastre libre, el respaldo y los círculos cian de las aplicaciones añadidas. El sensor se detiene al apagar la pantalla.
+
 # COLIBRÍ v0.24 — posición libre y respaldo de preferencias
 
 - El icono oficial conserva su imagen y tamaño de 56 dp, con el mismo borde circular cian de los accesos.

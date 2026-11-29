@@ -256,17 +256,17 @@ public final class DockService extends Service {
         icons.setOrientation(LinearLayout.VERTICAL);
         icons.setGravity(Gravity.CENTER_HORIZONTAL);
         // El icono original es el ancla: toque para alternar, arrastre para mover.
-        ImageView handle = new ImageView(this);
-        handle.setImageResource(R.drawable.colibri_icon);
-        handle.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        // Mismo vidrio y borde cian de los accesos añadidos.
-        handle.setBackground(OrbitUtil.bubble(this, false));
-        handle.setOutlineProvider(android.view.ViewOutlineProvider.BACKGROUND);
-        handle.setClipToOutline(true);
-        int colibriInset = OrbitUtil.dp(this, 6);
-        handle.setPadding(colibriInset, colibriInset, colibriInset, colibriInset);
+        // El ancla conserva una zona tactil fija; solo gira el ave transparente.
+        FrameLayout handle = new FrameLayout(this);
+        ImageView bird = new ImageView(this);
+        bird.setImageResource(R.drawable.colibri_floating);
+        bird.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        bird.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        handle.setBackgroundColor(Color.TRANSPARENT);
+        handle.addView(bird, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        rotateTargets.add(bird);
         handle.setContentDescription(expanded ? "Plegar aplicaciones" : "Desplegar aplicaciones");
-        handle.setElevation(OrbitUtil.dp(this, 5));
         handle.setOnClickListener(v -> {
             expanded = !expanded;
             renderDock();
@@ -438,6 +438,8 @@ public final class DockService extends Service {
                         if (panel.getParent() == root) root.removeView(panel);
                         badgeViews.clear();
                         motion.stop();
+                        try { motion.start(java.util.Collections.singletonList(bird)); }
+                        catch (RuntimeException error) { motion.stop(); }
                         expanded = false;
                         handle.setContentDescription("Desplegar aplicaciones");
                     }
@@ -473,8 +475,9 @@ public final class DockService extends Service {
 
         manager.addView(root, params);
         dock = root;
-        // Sensores apagados en el estado plegado; el colibrí no gira.
-        if (expanded && !rotateTargets.isEmpty()) {
+        // El ave gira incluso plegada; los accesos añadidos mantienen su giro.
+        // removeDock() detiene el sensor cuando la pantalla se apaga.
+        if (!rotateTargets.isEmpty()) {
             try { motion.start(rotateTargets); }
             catch (RuntimeException error) {
                 Log.w("ColibriDock", "Sensor no disponible", error);
