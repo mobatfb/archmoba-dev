@@ -46,7 +46,7 @@ final class SettingsPanel extends LinearLayout {
     private final MainActivity host;
     private final PackageManager pm;
     private final EditText search;
-    private final TextView selectedTitle, availableTitle, save, restore, notifications;
+    private final TextView selectedTitle, availableTitle, save, restore, notifications, addLink;
     private final ListView selectedList, availableList;
     private final Rows selectedAdapter, availableAdapter;
     private final List<Entry> installed = new ArrayList<>();
@@ -111,13 +111,21 @@ final class SettingsPanel extends LinearLayout {
         search.setPadding(dp(14), 0, dp(14), 0);
         search.setSelectAllOnFocus(false);
         search.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
-        LayoutParams searchParams = new LayoutParams(-1, dp(48));
+        LinearLayout searchRow = horizontal();
+        searchRow.addView(search, new LayoutParams(0, dp(48), 1));
+        addLink = button("+ Enlace", true);
+        addLink.setContentDescription("Añadir acceso directo a un enlace");
+        addLink.setOnClickListener(v -> showLinkEditor(null, "", ""));
+        LayoutParams linkParams = new LayoutParams(dp(98), dp(48));
+        linkParams.leftMargin = dp(8);
+        searchRow.addView(addLink, linkParams);
+        LayoutParams searchParams = new LayoutParams(-1, -2);
         searchParams.topMargin = dp(14);
-        addView(search, searchParams);
+        addView(searchRow, searchParams);
 
         selectedTitle = text("", 15, TEXT, true);
         addSection(selectedTitle);
-        TextView tip = text("Arrastra ≡ para ordenar · − para quitar", 12, MUTED, false);
+        TextView tip = text("Arrastra ≡ para ordenar · ✎ para editar · − para quitar", 12, MUTED, false);
         addView(tip, new LayoutParams(-1, -2));
         selectedList = list();
         selectedAdapter = new Rows(true);
@@ -139,12 +147,22 @@ final class SettingsPanel extends LinearLayout {
         save = button("Respaldar", false);
         restore = button("Restaurar", false);
         notifications = button("Avisos", false);
-        save.setOnClickListener(v -> { hideKeyboard(); host.chooseBackup(false); });
+        save.setOnClickListener(v -> {
+            hideKeyboard();
+            boolean containsLinks = false;
+            for (String id : AppStore.selected(host)) if (CustomLink.isLink(id)) { containsLinks = true; break; }
+            if (containsLinks) new android.app.AlertDialog.Builder(host)
+                    .setTitle("Respaldar accesos")
+                    .setMessage("El archivo incluirá las direcciones de tus enlaces. Guárdalo en un lugar de confianza y no lo compartas si contiene proyectos privados.")
+                    .setPositiveButton("Continuar", (d, which) -> host.chooseBackup(false))
+                    .setNegativeButton("Cancelar", null).show();
+            else host.chooseBackup(false);
+        });
         restore.setOnClickListener(v -> {
             hideKeyboard();
             new android.app.AlertDialog.Builder(host)
                     .setTitle("Restaurar configuración")
-                    .setMessage("El respaldo reemplazará los accesos y la posición guardados.")
+                    .setMessage("El respaldo reemplazará los accesos y la posición guardados, incluidos los enlaces personalizados.")
                     .setPositiveButton("Continuar", (d, which) -> host.chooseBackup(true))
                     .setNegativeButton("Cancelar", null).show();
         });
@@ -203,8 +221,10 @@ final class SettingsPanel extends LinearLayout {
         selected.clear();
         for (String pkg : AppStore.selected(host)) {
             Entry entry = entries.get(pkg);
+            CustomLink link = CustomLink.read(pkg);
             // Los accesos restaurados de aplicaciones ausentes se conservan.
-            selected.add(entry != null ? entry : new Entry(pkg, AppStore.label(host, pkg), false));
+            selected.add(link != null ? new Entry(pkg, link.label, true)
+                    : entry != null ? entry : new Entry(pkg, AppStore.label(host, pkg), false));
         }
         selectedTitle.setText("Mis accesos  ·  " + selected.size());
         selectedAdapter.notifyDataSetChanged();
@@ -234,6 +254,7 @@ final class SettingsPanel extends LinearLayout {
         backupBusy = value;
         save.setEnabled(!value);
         restore.setEnabled(!value);
+        addLink.setEnabled(!value);
         selectedList.setEnabled(!value);
         availableList.setEnabled(!value);
         save.setText(value ? "Procesando…" : "Respaldar");
@@ -241,6 +262,78 @@ final class SettingsPanel extends LinearLayout {
 
     void refreshNotifications() {
         notifications.setText(host.hasListenerAccess() ? "Avisos ✓" : "Avisos");
+    }
+
+    void showLinkEditor(String previous, String suggestedUrl, String suggestedName) {
+        if (backupBusy || dragActive) return;
+        hideKeyboard();
+        CustomLink old = CustomLink.read(previous);
+        String urlValue = old != null ? old.url : suggestedUrl == null ? "" : suggestedUrl;
+        String nameValue = old != null ? old.label : suggestedName == null ? "" : suggestedName.trim();
+        if (nameValue.length() > 80) nameValue = nameValue.substring(0, 80);
+        if (nameValue.isEmpty() && !urlValue.isEmpty()) nameValue = CustomLink.defaultLabel(urlValue);
+        LinearLayout form = new LinearLayout(host);
+        form.setOrientation(VERTICAL);
+        form.setPadding(dp(20), dp(12), dp(20), dp(8));
+        EditText name = new EditText(host);
+        name.setSingleLine(true);
+        name.setHint("Nombre (ej. BRYAN PAREDES)");
+        name.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(80)});
+        name.setText(nameValue);
+        form.addView(name, new LayoutParams(-1, -2));
+        EditText url = new EditText(host);
+        url.setSingleLine(true);
+        url.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_URI);
+        url.setHint("https://…");
+        url.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(2048)});
+        url.setText(urlValue);
+        form.addView(url, new LayoutParams(-1, -2));
+        TextView paste = text("Pegar enlace", 14, OrbitUtil.CYAN, true);
+        paste.setPadding(dp(8), dp(10), dp(8), dp(10));
+        form.addView(paste, new LayoutParams(-1, -2));
+        android.widget.Spinner icon = new android.widget.Spinner(host);
+        android.widget.ArrayAdapter<String> kinds = new android.widget.ArrayAdapter<>(host,
+                android.R.layout.simple_spinner_item, new String[]{"Página web (globo)", "Proyecto (carpeta)", "Conversación (chat)"});
+        kinds.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        icon.setAdapter(kinds);
+        icon.setSelection(old != null ? old.icon : CustomLink.suggestedIcon(urlValue));
+        form.addView(icon, new LayoutParams(-1, dp(48)));
+        paste.setOnClickListener(v -> {
+            android.content.ClipboardManager cb = (android.content.ClipboardManager) host.getSystemService(Context.CLIPBOARD_SERVICE);
+            ClipData clip = cb == null ? null : cb.getPrimaryClip();
+            String value = clip == null || clip.getItemCount() == 0 ? "" : CustomLink.sharedUrl(clip.getItemAt(0).getText());
+            if (value.isEmpty()) {
+                android.widget.Toast.makeText(host, "No hay un enlace web en el portapapeles", android.widget.Toast.LENGTH_SHORT).show();
+                return;
+            }
+            url.setText(value);
+            if (name.getText().toString().trim().isEmpty()) name.setText(CustomLink.defaultLabel(value));
+            icon.setSelection(CustomLink.suggestedIcon(value));
+        });
+        android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(host)
+                .setTitle(old == null ? "Añadir acceso directo" : "Editar acceso directo")
+                .setMessage("Usa la dirección del proyecto, conversación o página. Android elegirá la app compatible o el navegador.")
+                .setView(form)
+                .setPositiveButton("Guardar", null)
+                .setNegativeButton("Cancelar", null)
+                .create();
+        dialog.setOnShowListener(ignored -> dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE)
+                .setOnClickListener(v -> {
+                    String address = CustomLink.validateUrl(url.getText().toString());
+                    if (address == null) { url.setError("Escribe un enlace http:// o https:// válido"); return; }
+                    String label = name.getText().toString().trim();
+                    if (label.isEmpty()) { name.setError("Escribe un nombre"); return; }
+                    String next = CustomLink.encode(label, address, icon.getSelectedItemPosition());
+                    if (next == null) { url.setError("Nombre o enlace no válido o demasiado largo"); return; }
+                    if (!AppStore.saveLink(host, previous, next)) {
+                        android.widget.Toast.makeText(host, "Acceso duplicado o límite de 100 enlaces alcanzado", android.widget.Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    dialog.dismiss();
+                    refresh();
+                    reveal(next);
+                }));
+        dialog.show();
     }
 
     private void addApp(String pkg) {
@@ -427,7 +520,7 @@ final class SettingsPanel extends LinearLayout {
         @Override public View getView(int position, View convertView, ViewGroup parent) {
             Entry entry = (Entry) getItem(position);
             if (entry == null) {
-                TextView empty = text(chosen ? "Aún no hay accesos. Añade una app de abajo."
+                TextView empty = text(chosen ? "Añade una app de abajo o pulsa + Enlace."
                         : "No hay aplicaciones disponibles para esta búsqueda.", 13, MUTED, false);
                 empty.setGravity(Gravity.CENTER);
                 empty.setPadding(dp(12), dp(14), dp(12), dp(14));
@@ -453,7 +546,8 @@ final class SettingsPanel extends LinearLayout {
 
             ImageView icon = new ImageView(host);
             icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            try { icon.setImageDrawable(pm.getApplicationIcon(entry.pkg)); }
+            CustomLink link = CustomLink.read(entry.pkg);
+            try { icon.setImageDrawable(link != null ? link.drawable(host) : pm.getApplicationIcon(entry.pkg)); }
             catch (Exception ignored) { icon.setImageResource(android.R.drawable.sym_def_app_icon); }
             row.addView(icon, new LayoutParams(dp(36), dp(36)));
             LinearLayout labelBox = new LinearLayout(host);
@@ -462,11 +556,24 @@ final class SettingsPanel extends LinearLayout {
             label.setSingleLine(true);
             label.setEllipsize(android.text.TextUtils.TruncateAt.END);
             labelBox.addView(label);
-            if (!entry.installed) labelBox.addView(text("No instalada", 11, MUTED, false));
+            if (link != null) {
+                TextView detail = text(link.typeLabel() + " · " + CustomLink.defaultLabel(link.url), 11, MUTED, false);
+                detail.setSingleLine(true);
+                detail.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                labelBox.addView(detail);
+            } else if (!entry.installed) labelBox.addView(text("No instalada", 11, MUTED, false));
             LayoutParams lp = new LayoutParams(0, -2, 1);
             lp.leftMargin = dp(10);
             row.addView(labelBox, lp);
 
+            if (chosen && link != null) {
+                TextView edit = text("✎", 20, OrbitUtil.CYAN, true);
+                edit.setGravity(Gravity.CENTER);
+                edit.setContentDescription("Editar " + entry.label);
+                edit.setOnClickListener(v -> showLinkEditor(entry.pkg, "", ""));
+                row.addView(edit, new LayoutParams(dp(36), dp(44)));
+                labelBox.setOnClickListener(v -> showLinkEditor(entry.pkg, "", ""));
+            }
             TextView action = text(chosen ? "−" : "+", 24, chosen ? MUTED : OrbitUtil.CYAN, true);
             action.setGravity(Gravity.CENTER);
             action.setBackground(shape(chosen ? BG : Color.rgb(15, 60, 78), STROKE, 12));

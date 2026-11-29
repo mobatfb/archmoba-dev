@@ -1,3 +1,11 @@
+# COLIBRÍ v0.33 — enlaces personalizados
+
+- Mantener pulsado el colibrí → + Enlace. Nombre, URL http(s), icono web/carpeta/conversación. También se pueden recibir enlaces desde Compartir → COLIBRÍ; se requiere confirmación antes de guardar.
+- Los enlaces conviven con las aplicaciones, se reordenan, editan y quitan. El enlace se abre con ACTION_VIEW y la resolución estándar de Android; puede abrir una app compatible o el navegador. No se leen los atajos privados del launcher ni se cambia el launcher predeterminado.
+- Para un proyecto privado de ChatGPT, copiar su dirección desde el navegador con la sesión iniciada. No activar una opción de compartir públicamente ni inventar una dirección.
+- Se conservan configuraciones anteriores. Los respaldos incluyen accesos y enlaces (formato 2 cuando hay enlaces; se leen formatos 1 y 2). Las direcciones pueden formar parte de copias de seguridad; evitar enlaces con credenciales o datos secretos.
+- No hay nuevas dependencias ni permisos; se mantiene la base de v0.32 y no se cambia la recuperación al desbloquear.
+
 # COLIBRÍ v0.32 — sondeo asíncrono y diagnóstico de latencia
 
 - Los sondeos periódicos de energía, bloqueo y permiso de superposición se trasladan a un HandlerThread; no bloquean el hilo de entrada táctil. Se evita acumular sondeos y se descartan respuestas obsoletas.

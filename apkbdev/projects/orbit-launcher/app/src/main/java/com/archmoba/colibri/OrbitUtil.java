@@ -35,6 +35,14 @@ final class OrbitUtil {
 
     static boolean launch(Context context, String packageName) {
         try {
+            CustomLink link = CustomLink.read(packageName);
+            if (link != null) {
+                Intent web = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(link.url))
+                        .addCategory(Intent.CATEGORY_BROWSABLE)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                context.startActivity(web);
+                return true;
+            }
             Intent intent = context.getPackageManager()
                     .getLaunchIntentForPackage(packageName);
             if (intent == null) {
@@ -47,7 +55,7 @@ final class OrbitUtil {
             context.startActivity(intent);
             return true;
         } catch (Exception ignored) {
-            Toast.makeText(context, "Android no permitió abrir la app",
+            Toast.makeText(context, "Android no pudo abrir el acceso",
                     Toast.LENGTH_SHORT).show();
             return false;
         }

@@ -683,11 +683,12 @@ public final class DockService extends Service {
 
         int visible = 0;
         for (String pkg : selected) {
-            if (getPackageManager().getLaunchIntentForPackage(pkg) == null) continue;
+            CustomLink link = CustomLink.read(pkg);
+            if (link == null && getPackageManager().getLaunchIntentForPackage(pkg) == null) continue;
             ImageView icon = new ImageView(this);
             try {
-                icon.setImageDrawable(getPackageManager()
-                        .getApplicationIcon(pkg));
+                icon.setImageDrawable(link != null ? link.drawable(this)
+                        : getPackageManager().getApplicationIcon(pkg));
             } catch (Exception ignored) {
                 continue;
             }
@@ -714,9 +715,9 @@ public final class DockService extends Service {
             green.setStroke(OrbitUtil.dp(this, 1.5f), Color.WHITE);
             dot.setBackground(green);
             dot.setElevation(OrbitUtil.dp(this, 5));
-            dot.setVisibility(NotificationBadgeStore.pending(this, pkg)
+            dot.setVisibility(link == null && NotificationBadgeStore.pending(this, pkg)
                     ? View.VISIBLE : View.GONE);
-            badgeViews.put(pkg, dot);
+            if (link == null) badgeViews.put(pkg, dot);
             FrameLayout.LayoutParams dotParams = new FrameLayout.LayoutParams(
                     OrbitUtil.dp(this, 13), OrbitUtil.dp(this, 13),
                     Gravity.RIGHT | Gravity.TOP);
@@ -725,7 +726,7 @@ public final class DockService extends Service {
             rotateTargets.add(icon);
             wrapper.setOnClickListener(v -> {
                 if (!isDeviceUnlocked()) return;
-                NotificationBadgeStore.acknowledge(this, pkg);
+                if (link == null) NotificationBadgeStore.acknowledge(this, pkg);
                 OrbitUtil.launch(this, pkg);
             });
             wrapper.setOnLongClickListener(v -> {

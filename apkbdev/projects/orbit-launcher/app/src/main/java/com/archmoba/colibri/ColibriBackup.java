@@ -23,7 +23,7 @@ import java.util.concurrent.Executors;
 final class ColibriBackup {
     private static final String LINK_PREFS = "colibri_backup_link";
     private static final String LINK = "document_uri";
-    private static final int MAX_BYTES = 128 * 1024;
+    private static final int MAX_BYTES = 1024 * 1024;
     private static final ExecutorService IO = Executors.newSingleThreadExecutor();
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
 
@@ -94,12 +94,16 @@ final class ColibriBackup {
         SharedPreferences p = c.getSharedPreferences(DockPosition.PREFS, Context.MODE_PRIVATE);
         JSONObject json = new JSONObject();
         json.put("format", "COLIBRI-config");
-        json.put("version", 1);
-        json.put("apps", new JSONArray(AppStore.selected(c)));
+        java.util.List<String> entries = AppStore.selected(c);
+        boolean hasLinks = false;
+        for (String id : entries) if (CustomLink.isLink(id)) { hasLinks = true; break; }
+        json.put("version", hasLinks ? 2 : 1);
+        json.put("apps", new JSONArray(entries));
         json.put("x", p.getFloat(DockPosition.X, 1f));
         if (p.contains(DockPosition.Y)) json.put("y", p.getFloat(DockPosition.Y, 0.5f));
         else json.put("legacy_y_dp", p.getInt(DockPosition.LEGACY_Y, 0));
         byte[] bytes = json.toString(2).getBytes(StandardCharsets.UTF_8);
+        if (bytes.length > MAX_BYTES) throw new IllegalArgumentException("Respaldo demasiado grande");
         try (OutputStream out = c.getContentResolver().openOutputStream(uri, "wt")) {
             if (out == null) throw new IllegalStateException("Archivo no disponible");
             out.write(bytes);
@@ -118,13 +122,22 @@ final class ColibriBackup {
             }
         }
         JSONObject json = new JSONObject(new String(bytes.toByteArray(), StandardCharsets.UTF_8));
-        if (!"COLIBRI-config".equals(json.getString("format")) || json.getInt("version") != 1)
+        int version = json.getInt("version");
+        if (!"COLIBRI-config".equals(json.getString("format")) || (version != 1 && version != 2))
             throw new IllegalArgumentException("Formato incompatible");
         JSONArray source = json.getJSONArray("apps");
         if (source.length() > 3000) throw new IllegalArgumentException("Demasiados accesos");
         LinkedHashSet<String> apps = new LinkedHashSet<>();
+        int links = 0;
         for (int i = 0; i < source.length(); i++) {
             String pkg = source.getString(i);
+            if (CustomLink.isLink(pkg)) {
+                CustomLink link = CustomLink.read(pkg);
+                if (version != 2 || link == null || ++links > 100)
+                    throw new IllegalArgumentException("Enlace inválido");
+                apps.add(CustomLink.encode(link.label, link.url, link.icon));
+                continue;
+            }
             if (pkg.length() > 255 || !pkg.matches("[A-Za-z0-9_]+([.][A-Za-z0-9_]+)+"))
                 throw new IllegalArgumentException("Identificador inválido");
             if (!c.getPackageName().equals(pkg)) apps.add(pkg);

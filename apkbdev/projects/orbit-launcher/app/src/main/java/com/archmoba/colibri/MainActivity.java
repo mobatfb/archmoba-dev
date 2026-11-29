@@ -53,6 +53,10 @@ public final class MainActivity extends Activity {
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
+        if (Intent.ACTION_SEND.equals(intent.getAction()) && Settings.canDrawOverlays(this)) {
+            handleAction();
+            return;
+        }
         if (panel != null) {
             panel.refresh();
             panel.reveal(intent.getStringExtra("package"));
@@ -103,6 +107,18 @@ public final class MainActivity extends Activity {
 
     private void handleAction() {
         String action = getIntent().getAction();
+        if (Intent.ACTION_SEND.equals(action)) {
+            String url = "", name = "";
+            try {
+                url = CustomLink.sharedUrl(getIntent().getCharSequenceExtra(Intent.EXTRA_TEXT));
+                String subject = getIntent().getStringExtra(Intent.EXTRA_SUBJECT);
+                if (subject != null && subject.length() <= 80) name = subject;
+            } catch (RuntimeException ignored) {}
+            showColibriSettings(null, "");
+            if (url.isEmpty()) Toast.makeText(this, "Comparte un enlace http o https para añadirlo", Toast.LENGTH_LONG).show();
+            else panel.showLinkEditor(null, url, name);
+            return;
+        }
         if (DockService.ACTION_SETTINGS.equals(action) || DockService.ACTION_ADD.equals(action)
                 || DockService.ACTION_MANAGE.equals(action) || DockService.ACTION_REMOVE.equals(action)) {
             showColibriSettings(getIntent().getStringExtra("package"), "");

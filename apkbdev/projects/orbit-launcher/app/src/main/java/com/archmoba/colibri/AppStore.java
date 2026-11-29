@@ -49,6 +49,24 @@ final class AppStore {
         return true;
     }
 
+    /** Añadir o editar un enlace sin perder su posición. */
+    static boolean saveLink(Context context, String previous, String next) {
+        if (CustomLink.read(next) == null) return false;
+        List<String> values = selected(context);
+        int index = previous == null ? -1 : values.indexOf(previous);
+        if (previous != null && (index < 0 || !CustomLink.isLink(previous))) return false;
+        if (values.contains(next) && !next.equals(previous)) return false;
+        if (index >= 0) values.set(index, next);
+        else {
+            int links = 0;
+            for (String id : values) if (CustomLink.isLink(id)) links++;
+            if (links >= 100) return false;
+            values.add(next);
+        }
+        write(context, values);
+        return true;
+    }
+
     /** Reordena un icono exactamente una posición: -1 arriba, +1 abajo. */
     static boolean move(Context context, String packageName, int direction) {
         if (direction != -1 && direction != 1) return false;
@@ -112,6 +130,8 @@ final class AppStore {
     }
 
     static String label(Context context, String packageName) {
+        CustomLink link = CustomLink.read(packageName);
+        if (link != null) return link.label;
         try {
             PackageManager pm = context.getPackageManager();
             return pm.getApplicationLabel(pm.getApplicationInfo(packageName, 0))
