@@ -1,3 +1,7 @@
+# COLIBRÍ v0.23 — icono flotante circular
+
+El botón flotante oficial de 56 dp ahora tiene un contorno circular real. Conserva la imagen original, con un pequeño margen para proteger las alas y el pico, y todas las mejoras de plegado y recuperación de v0.22.
+
 # COLIBRÍ v0.22 — botón plegable y recuperación del servicio
 
 - El icono oficial permanece flotante; un toque despliega o pliega las aplicaciones guardadas, sin mover el ancla. El panel se abre hacia el lado vertical con más espacio.

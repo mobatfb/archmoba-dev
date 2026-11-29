@@ -258,6 +258,15 @@ public final class DockService extends Service {
         ImageView handle = new ImageView(this);
         handle.setImageResource(R.drawable.colibri_icon);
         handle.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        // Contorno circular real, no un cuadrado con esquinas redondeadas.
+        GradientDrawable colibriCircle = new GradientDrawable();
+        colibriCircle.setShape(GradientDrawable.OVAL);
+        colibriCircle.setColor(Color.rgb(3, 11, 26));
+        handle.setBackground(colibriCircle);
+        handle.setOutlineProvider(android.view.ViewOutlineProvider.BACKGROUND);
+        handle.setClipToOutline(true);
+        int colibriInset = OrbitUtil.dp(this, 3);
+        handle.setPadding(colibriInset, colibriInset, colibriInset, colibriInset);
         handle.setContentDescription(expanded ? "Plegar aplicaciones" : "Desplegar aplicaciones");
         handle.setElevation(OrbitUtil.dp(this, 5));
         handle.setOnClickListener(v -> {
