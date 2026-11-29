@@ -23,7 +23,8 @@
             </intent-filter>
         </activity>
         <service android:name=".DockService"
-            android:exported="false"/>
+            android:exported="false"
+            android:stopWithTask="false"/>
         <service android:name=".OrbitNotificationListener"
             android:label="COLIBRÍ - Notificaciones"
             android:exported="true"

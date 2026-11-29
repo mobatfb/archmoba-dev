@@ -20,6 +20,8 @@ import android.os.Looper;
 import android.os.PowerManager;
 import android.app.KeyguardManager;
 import android.util.DisplayMetrics;
+import android.util.Log;
+import android.view.ViewConfiguration;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
@@ -35,7 +37,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.HashMap;
 
-/** Unico elemento permanente de Orbit: columna flotante en el borde derecho. */
+/** COLIBRÍ: botón flotante plegable y servicio de primer plano. */
 public final class DockService extends Service {
     static final String ACTION_ADD = "com.archmoba.colibri.ADD";
     static final String ACTION_REMOVE = "com.archmoba.colibri.REMOVE";
@@ -52,12 +54,35 @@ public final class DockService extends Service {
     private boolean sleeping;
     private static final String POSITION_PREFS = "orbit_panel_position";
     private static final String OFFSET_KEY = "vertical_offset_dp";
-    private boolean dockHiddenForMenu;
+    private boolean expanded;
+    private static final long HEALTH_INTERVAL_MS = 15000L;
+    private static final long RETRY_INTERVAL_MS = 3000L;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private int wakeChecks;
+    private final Runnable healthCheck = new Runnable() {
+        @Override public void run() {
+            if (stopped || !isScreenInteractive()) return;
+            if (!android.provider.Settings.canDrawOverlays(DockService.this)) {
+                stopped = true;
+                stopSelf();
+                return;
+            }
+            if (isDeviceUnlocked()) {
+                boolean wasSleeping = sleeping;
+                sleeping = false;
+                if (wasSleeping) OrbitNotificationListener.scanOnUnlock(DockService.this);
+                if (dock == null || !dock.isAttachedToWindow()) renderDock();
+            } else if (!sleeping || dock != null) {
+                sleeping = true;
+                expanded = false;
+                removeDock();
+            }
+            scheduleHealthCheck(!sleeping && dock == null ? RETRY_INTERVAL_MS : HEALTH_INTERVAL_MS);
+        }
+    };
     private final Runnable checkUnlock = new Runnable() {
         @Override public void run() {
-            if (stopped || dockHiddenForMenu || !sleeping) return;
+            if (stopped || !sleeping) return;
             if (isDeviceUnlocked()) {
                 wakeChecks = 0;
                 sleeping = false;
@@ -84,12 +109,15 @@ public final class DockService extends Service {
             }
             if (Intent.ACTION_SCREEN_OFF.equals(action)) {
                 sleeping = true;
+                expanded = false;
                 mainHandler.removeCallbacks(checkUnlock);
+                mainHandler.removeCallbacks(healthCheck);
                 removeDock();
             } else if (Intent.ACTION_SCREEN_ON.equals(action)
                     || Intent.ACTION_USER_PRESENT.equals(action)) {
                 if (sleeping) scheduleUnlockCheck();
-                else if (dock == null && !dockHiddenForMenu && isDeviceUnlocked()) renderDock();
+                else if (dock == null && isDeviceUnlocked()) renderDock();
+                scheduleHealthCheck(HEALTH_INTERVAL_MS);
             }
         }
     };
@@ -129,15 +157,16 @@ public final class DockService extends Service {
             stopSelf();
             return START_NOT_STICKY;
         }
-        if (ACTION_HIDE.equals(action)) {
-            dockHiddenForMenu = true;
+        // Plegar para mostrar los diálogos, sin eliminar el acceso permanente.
+        if (ACTION_HIDE.equals(action)) expanded = false;
+        sleeping = !isDeviceUnlocked();
+        if (!sleeping) renderDock();
+        else {
+            expanded = false;
             removeDock();
-        } else {
-            dockHiddenForMenu = false;
-            sleeping = !isDeviceUnlocked();
-            if (!sleeping) renderDock();
-            else if (isScreenInteractive()) scheduleUnlockCheck();
+            if (isScreenInteractive()) scheduleUnlockCheck();
         }
+        scheduleHealthCheck(!sleeping && dock == null ? RETRY_INTERVAL_MS : HEALTH_INTERVAL_MS);
         return START_STICKY;
     }
 
@@ -146,7 +175,7 @@ public final class DockService extends Service {
                 getSystemService(NOTIFICATION_SERVICE);
         if (Build.VERSION.SDK_INT >= 26) {
             notifications.createNotificationChannel(new NotificationChannel(
-                    "orbit_right_dock", "Orbit Launcher flotante",
+                    "orbit_right_dock", "COLIBRÍ flotante",
                     NotificationManager.IMPORTANCE_LOW));
         }
         Intent stop = new Intent(this, DockService.class).setAction(ACTION_STOP);
@@ -161,8 +190,8 @@ public final class DockService extends Service {
                 : new Notification.Builder(this);
         Notification notification = builder
                 .setSmallIcon(android.R.drawable.ic_menu_add)
-                .setContentTitle("Orbit Launcher")
-                .setContentText("Accesos flotantes en el lado derecho")
+                .setContentTitle("COLIBRÍ")
+                .setContentText("Colibrí flotante activo · toca para abrir los accesos")
                 .setContentIntent(openAction)
                 .addAction(android.R.drawable.ic_menu_close_clear_cancel,
                         "Cerrar", stopAction)
@@ -187,11 +216,27 @@ public final class DockService extends Service {
         mainHandler.post(checkUnlock);
     }
 
+    private void scheduleHealthCheck(long delay) {
+        mainHandler.removeCallbacks(healthCheck);
+        if (!stopped && isScreenInteractive()) mainHandler.postDelayed(healthCheck, delay);
+    }
+
     private void renderDock() {
         removeDock();
-        if (stopped || sleeping) return;
+        if (stopped || sleeping || !isDeviceUnlocked()) return;
+        if (!android.provider.Settings.canDrawOverlays(this)) return;
+        try {
+            buildDock();
+        } catch (RuntimeException error) {
+            Log.w("ColibriDock", "No se pudo mostrar el dock; se reintentará", error);
+            removeDock();
+            scheduleHealthCheck(RETRY_INTERVAL_MS);
+        }
+    }
 
-        List<String> selected = AppStore.selected(this);
+    private void buildDock() {
+
+        List<String> selected = expanded ? AppStore.selected(this) : java.util.Collections.emptyList();
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -201,23 +246,48 @@ public final class DockService extends Service {
         // Mantener el tamaño de los iconos, con menos separación para ver más.
         final int step = OrbitUtil.dp(this, 52);
         // Panel más pegado al borde derecho: iconos 48 dp en una columna de 50 dp.
-        final int width = OrbitUtil.dp(this, 50);
+        final int width = OrbitUtil.dp(this, 56);
+        final int bubbleSize = OrbitUtil.dp(this, 56);
+        final int gap = OrbitUtil.dp(this, 4);
+        final int margin = OrbitUtil.dp(this, 6);
         final List<View> rotateTargets = new ArrayList<>();
         LinearLayout icons = new LinearLayout(this);
         icons.setOrientation(LinearLayout.VERTICAL);
         icons.setGravity(Gravity.CENTER_HORIZONTAL);
-        // Tirador discreto: desplaza el conjunto completo sin interferir con
-        // toques, pulsaciones largas ni el scroll de listas extensas.
-        View handle = new View(this);
-        GradientDrawable handleShape = new GradientDrawable();
-        handleShape.setColor(Color.argb(180, 70, 218, 238));
-        handleShape.setCornerRadius(OrbitUtil.dp(this, 4));
-        handle.setBackground(handleShape);
-        handle.setContentDescription("Arrastrar el panel de Orbit arriba o abajo");
-        LinearLayout.LayoutParams handleParams = new LinearLayout.LayoutParams(
-                OrbitUtil.dp(this, 26), OrbitUtil.dp(this, 6));
-        handleParams.setMargins(0, 0, 0, OrbitUtil.dp(this, 5));
-        root.addView(handle, handleParams);
+        // El icono original es el ancla: toque para alternar, arrastre para mover.
+        ImageView handle = new ImageView(this);
+        handle.setImageResource(R.drawable.colibri_icon);
+        handle.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        handle.setContentDescription(expanded ? "Plegar aplicaciones" : "Desplegar aplicaciones");
+        handle.setElevation(OrbitUtil.dp(this, 5));
+        handle.setOnClickListener(v -> {
+            expanded = !expanded;
+            renderDock();
+        });
+        handle.setOnLongClickListener(v -> {
+            openPicker(ACTION_ADD, null);
+            return true;
+        });
+        LinearLayout.LayoutParams handleParams = new LinearLayout.LayoutParams(bubbleSize, bubbleSize);
+
+        // Ancla estable al plegar/desplegar, adaptada a la orientación.
+        DisplayMetrics bounds = new DisplayMetrics();
+        manager.getDefaultDisplay().getMetrics(bounds);
+        final int screenHeight = bounds.heightPixels;
+        final int baseAnchor = (screenHeight - bubbleSize) / 2 - step;
+        final android.content.SharedPreferences positionPrefs =
+                getSharedPreferences(POSITION_PREFS, MODE_PRIVATE);
+        final int savedPx = OrbitUtil.dp(this, positionPrefs.getInt(OFFSET_KEY, 0));
+        final int anchorTop = Math.max(margin, Math.min(
+                Math.max(margin, screenHeight - bubbleSize - margin), baseAnchor + savedPx));
+        final int above = Math.max(0, anchorTop - margin - gap);
+        final int below = Math.max(0, screenHeight - anchorTop - bubbleSize - margin - gap);
+        final boolean panelAbove = above > below;
+        final int availableHeight = Math.max(0, panelAbove ? above : below);
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setGravity(Gravity.CENTER_HORIZONTAL);
+        int panelHeight = 0;
 
         int visible = 0;
         for (String pkg : selected) {
@@ -272,33 +342,19 @@ public final class DockService extends Service {
             visible++;
         }
 
-        if (visible > 0) {
+        if (expanded && visible > 0 && availableHeight > 0) {
             ScrollView scroll = new ScrollView(this);
             scroll.setFillViewport(false);
             scroll.setVerticalScrollBarEnabled(false);
             scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
             scroll.addView(icons);
-            DisplayMetrics display = new DisplayMetrics();
-            manager.getDefaultDisplay().getRealMetrics(display);
-            DisplayMetrics usableDisplay = new DisplayMetrics();
-            manager.getDefaultDisplay().getMetrics(usableDisplay);
-            // Extender la columna en dos espacios de iconos respecto de v0.3.
-            // Limitar su altura util para no cubrir barras de sistema ni perder "+".
-            int desiredHeight = display.heightPixels - OrbitUtil.dp(this, 188)
-                    + (2 * step);
-            // Como el dock se desplaza 1 icono (52 dp) hacia arriba,
-            // dejar margen suficiente para no recortar el primer icono ni el botón +.
-            // Reservamos dos veces ese desplazamiento, más el alto del botón + y sus márgenes.
-            int safeHeight = usableDisplay.heightPixels - (2 * step)
-                    - OrbitUtil.dp(this, 78);
-            int availableHeight = Math.max(step, Math.min(desiredHeight, safeHeight));
-            int iconsHeight = Math.min(visible * step, availableHeight);
-            root.addView(scroll, new LinearLayout.LayoutParams(width, iconsHeight));
+            panelHeight = Math.min(visible * step, availableHeight);
+            panel.addView(scroll, new LinearLayout.LayoutParams(width, panelHeight));
         }
 
         // "+" solo cuando no hay ninguna app visible. Nunca rota.
         // Si hay iconos, "Añadir" queda dentro de su menu de pulsacion larga.
-        if (visible == 0) {
+        if (expanded && visible == 0 && availableHeight >= OrbitUtil.dp(this, 49)) {
             TextView plus = new TextView(this);
             plus.setText("+");
             plus.setTextColor(OrbitUtil.CYAN);
@@ -314,10 +370,24 @@ public final class DockService extends Service {
             plus.setElevation(OrbitUtil.dp(this, 6));
             LinearLayout.LayoutParams plusParams = new LinearLayout.LayoutParams(
                     OrbitUtil.dp(this, 49), OrbitUtil.dp(this, 49));
-            plusParams.setMargins(0, OrbitUtil.dp(this, 4),
-                    0, OrbitUtil.dp(this, 4));
-            root.addView(plus, plusParams);
+            panelHeight = OrbitUtil.dp(this, 49);
+            panel.addView(plus, plusParams);
             plus.setOnClickListener(v -> openPicker(ACTION_ADD, null));
+        }
+
+        final int panelExtent = panelHeight > 0 ? panelHeight + gap : 0;
+        final int anchorOffset = panelAbove ? panelExtent : 0;
+        final int rootHeight = bubbleSize + panelExtent;
+        if (panelAbove && panelHeight > 0) {
+            LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(width, panelHeight);
+            pp.bottomMargin = gap;
+            root.addView(panel, pp);
+        }
+        root.addView(handle, handleParams);
+        if (!panelAbove && panelHeight > 0) {
+            LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(width, panelHeight);
+            pp.topMargin = gap;
+            root.addView(panel, pp);
         }
 
         WindowManager.LayoutParams params = new WindowManager.LayoutParams(
@@ -326,71 +396,66 @@ public final class DockService extends Service {
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                         | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
                 PixelFormat.TRANSLUCENT);
-        params.gravity = Gravity.RIGHT | Gravity.CENTER_VERTICAL;
-        // Posicion horizontal de v0.5: completamente visible junto al borde derecho.
+        params.gravity = Gravity.RIGHT | Gravity.TOP;
         params.x = 0;
-        final int baseY = -step; // Referencia original del panel.
-        android.content.SharedPreferences positionPrefs =
-                getSharedPreferences(POSITION_PREFS, MODE_PRIVATE);
-        int savedDp = positionPrefs.getInt(OFFSET_KEY, 0);
-        int savedPx = OrbitUtil.dp(this, savedDp);
-        params.y = baseY + savedPx;
-        // Ajustar dentro de la pantalla, incluso al cambiar orientacion.
-        DisplayMetrics bounds = new DisplayMetrics();
-        manager.getDefaultDisplay().getMetrics(bounds);
-        final int screenHeight = bounds.heightPixels;
-        final int estimatedHeight = OrbitUtil.dp(this, visible == 0 ? 60 :
-                15 + Math.min(visible * 52, Math.max(52, (int) (screenHeight
-                        / getResources().getDisplayMetrics().density) - 182)));
-        final int travel = Math.max(0, (screenHeight - estimatedHeight
-                - OrbitUtil.dp(this, 24)) / 2);
-        params.y = Math.max(-travel, Math.min(travel, params.y));
-        final int[] currentY = {params.y};
+        params.y = anchorTop - anchorOffset;
+        final int maxY = Math.max(margin, screenHeight - rootHeight - margin);
+        final int touchSlop = ViewConfiguration.get(this).getScaledTouchSlop();
         final float[] startRawY = {0f};
         final int[] startY = {params.y};
         final boolean[] moving = {false};
         handle.setOnTouchListener((v, event) -> {
-            if (dock == null) return false;
+            if (dock != root) return false;
             switch (event.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
                     startRawY[0] = event.getRawY();
-                    startY[0] = currentY[0];
+                    startY[0] = params.y;
                     moving[0] = false;
-                    return true;
+                    // Dejar que ImageView gestione toque y pulsación larga.
+                    return false;
                 case MotionEvent.ACTION_MOVE:
                     int difference = Math.round(event.getRawY() - startRawY[0]);
-                    if (Math.abs(difference) > OrbitUtil.dp(this, 3))
+                    if (!moving[0] && Math.abs(difference) > touchSlop) {
                         moving[0] = true;
-                    int requested = Math.max(-travel, Math.min(travel,
-                            startY[0] + difference));
-                    if (requested != currentY[0]) {
-                        currentY[0] = requested;
+                        v.cancelLongPress();
+                        v.setPressed(false);
+                    }
+                    if (!moving[0]) return false;
+                    int requested = Math.max(margin, Math.min(maxY, startY[0] + difference));
+                    if (requested != params.y) {
                         params.y = requested;
-                        try { manager.updateViewLayout(root, params); }
-                        catch (IllegalArgumentException ignored) {}
+                        try {
+                            manager.updateViewLayout(root, params);
+                        } catch (RuntimeException error) {
+                            Log.w("ColibriDock", "Se perdió la ventana durante el arrastre", error);
+                            mainHandler.post(() -> { if (dock == root) renderDock(); });
+                        }
                     }
                     return true;
                 case MotionEvent.ACTION_UP:
                 case MotionEvent.ACTION_CANCEL:
                     if (moving[0]) {
-                        int dp = Math.round((currentY[0] - baseY)
+                        int offsetDp = Math.round((params.y + anchorOffset - baseAnchor)
                                 / getResources().getDisplayMetrics().density);
-                        positionPrefs.edit().putInt(OFFSET_KEY, dp).apply();
+                        positionPrefs.edit().putInt(OFFSET_KEY, offsetDp).apply();
+                        v.setPressed(false);
+                        return true;
                     }
-                    return true;
+                    return false;
                 default:
-                    return true;
+                    return false;
             }
         });
-        try {
-            manager.addView(root, params);
-            dock = root;
-            // Sin apps no se inicia el sensor, y el "+" permanece recto.
-            if (!rotateTargets.isEmpty()) motion.start(rotateTargets);
-        } catch (Exception ignored) {
-            Toast.makeText(this, "No se pudo mostrar el botón flotante",
-                    Toast.LENGTH_LONG).show();
-            stopSelf();
+
+        manager.addView(root, params);
+        dock = root;
+        // Sensores apagados en el estado plegado; el colibrí no gira.
+        if (expanded && !rotateTargets.isEmpty()) {
+            try { motion.start(rotateTargets); }
+            catch (RuntimeException error) {
+                Log.w("ColibriDock", "Sensor no disponible", error);
+                motion.stop();
+            }
         }
     }
 
@@ -412,7 +477,7 @@ public final class DockService extends Service {
         super.onConfigurationChanged(newConfig);
         // La pantalla cambia entre vertical y horizontal mientras otras apps estan abiertas.
         // Reconstruir geometria del dock y recalibrar el sensor sin perder la lista.
-        if (dock != null && !stopped && !sleeping) renderDock();
+        if (!stopped && !sleeping) renderDock();
     }
 
     private void refreshBadges() {
@@ -432,8 +497,15 @@ public final class DockService extends Service {
         }
     }
 
+    @Override public void onTaskRemoved(Intent rootIntent) {
+        // Quitar la actividad de recientes no equivale a detener el servicio.
+        scheduleHealthCheck(1000L);
+        super.onTaskRemoved(rootIntent);
+    }
+
     @Override public void onDestroy() {
-        mainHandler.removeCallbacks(checkUnlock);
+        stopped = true;
+        mainHandler.removeCallbacksAndMessages(null);
         removeDock();
         if (screenReceiverRegistered) {
             unregisterReceiver(screenStateReceiver);

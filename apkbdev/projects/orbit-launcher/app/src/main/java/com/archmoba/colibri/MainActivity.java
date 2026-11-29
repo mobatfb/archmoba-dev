@@ -42,7 +42,7 @@ public final class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 23 && !Settings.canDrawOverlays(this)) {
             new AlertDialog.Builder(this)
                     .setTitle("Permitir botón flotante")
-                    .setMessage("Orbit necesita permiso para mostrar únicamente el botón + y tus aplicaciones elegidas al lado derecho.")
+                    .setMessage("COLIBRÍ necesita permiso para mostrar su icono flotante y desplegar tus aplicaciones elegidas.")
                     .setPositiveButton("Conceder permiso", (dialog, which) -> {
                         Intent settings = new Intent(
                                 Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
@@ -64,7 +64,7 @@ public final class MainActivity extends Activity {
         } else if (requestCode == REQUEST_OVERLAY) {
             if (Settings.canDrawOverlays(this)) handleAction();
             else {
-                Toast.makeText(this, "Se necesita el permiso para mostrar el botón +",
+                Toast.makeText(this, "Se necesita el permiso para mostrar el colibrí flotante",
                         Toast.LENGTH_LONG).show();
                 finish();
             }
@@ -83,7 +83,7 @@ public final class MainActivity extends Activity {
             command(DockService.ACTION_HIDE);
             showRemoveDialog(getIntent().getStringExtra("package"));
         } else {
-            // Primera apertura: servicio inicia con lista vacia => solo "+".
+            // Primera apertura: servicio inicia con el colibrí plegado.
             if (!AppStore.selected(this).isEmpty()
                     && !hasListenerAccess()
                     && !getPreferences(0).getBoolean("notification_offer_shown", false)) {

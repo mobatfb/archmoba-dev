@@ -1,3 +1,14 @@
+# COLIBRÍ v0.22 — botón plegable y recuperación del servicio
+
+- El icono oficial permanece flotante; un toque despliega o pliega las aplicaciones guardadas, sin mover el ancla. El panel se abre hacia el lado vertical con más espacio.
+- Arrastra el colibrí arriba o abajo para guardar la ubicación. Mantén pulsado el colibrí para añadir una aplicación. Se mantienen los menús de iconos, puntos verdes, giro y desplazamiento de listas.
+- El sensor solo trabaja con el panel desplegado y se detiene al plegar o bloquear la pantalla.
+- El servicio en primer plano conserva START_STICKY y no termina por un fallo temporal al agregar la ventana; verifica periódicamente su estado con pantalla activa, reintenta si desaparece y no se detiene al retirar la actividad de recientes.
+- Al bloquear la pantalla se quita la ventana; al desbloquear se restaura el colibrí plegado. Se respeta el cierre explícito mediante la notificación y el permiso de superposición.
+- Android o el fabricante pueden detener servicios incluso en primer plano. En caso de interrupciones, habilitar ejecución en segundo plano y batería sin restricciones para COLIBRÍ. No se puede garantizar la recuperación después de forzar detención.
+
+Se conserva el identificador com.archmoba.colibri; la actualización mantiene las aplicaciones y preferencias si se instala con la misma firma.
+
 # COLIBRÍ v0.21 — identificador Android propio
 
 La aplicación usa `applicationId` y `namespace` **`com.archmoba.colibri`** y su código Java se organiza en el paquete `com.archmoba.colibri`. Se conserva el nombre visible **COLIBRÍ** y su icono del colibrí. Android tratará esta versión como una aplicación distinta de las ediciones anteriores; no se migran automáticamente la lista de iconos, la posición ni los permisos. Puede instalarse junto a la aplicación anterior.
