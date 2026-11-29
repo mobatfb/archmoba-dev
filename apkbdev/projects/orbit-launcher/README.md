@@ -1,3 +1,12 @@
+# COLIBRÍ v0.34 — iconos propios y carpeta permanente
+
+- Desde Mis accesos, tocar ✎ en cualquier aplicación o enlace y seleccionar una imagen. Se copia como PNG de 96 × 96 con transparencia y sin depender de la URI original.
+- Carpeta: permite elegir Documentos/COLIBRI, o Documentos para crear COLIBRI. Android usa el selector oficial SAF; no se pide acceso general al almacenamiento. Tras desinstalar, los archivos permanecen pero se revocan los permisos, por lo que hay que seleccionar la carpeta una vez al reinstalar.
+- La selección de una carpeta con copias existentes restaura la copia válida más reciente. Si no existe ninguna se crea el respaldo. Las copias inválidas no se reemplazan automáticamente. Las escrituras alternan config.json y config.previous.json, con validación y conservación de la última copia legible.
+- Se guarda lista y orden de accesos, enlaces, imágenes y posición. Formato 3 añade las imágenes PNG codificadas; conserva compatibilidad de lectura con respaldos v1 y v2. Los respaldos manuales también incluyen imágenes. No se guardan permisos del sistema, avisos ni registros de diagnóstico en la carpeta.
+- Android Auto Backup puede recuperar preferencias e iconos si está habilitado y el sistema lo permite. No se promete restauración silenciosa después de desinstalar. La carpeta y las copias pueden contener enlaces privados: elegir un lugar de confianza.
+- No se modifica el comportamiento del flotante ni se añaden permisos de almacenamiento.
+
 # COLIBRÍ v0.33 — enlaces personalizados
 
 - Mantener pulsado el colibrí → + Enlace. Nombre, URL http(s), icono web/carpeta/conversación. También se pueden recibir enlaces desde Compartir → COLIBRÍ; se requiere confirmación antes de guardar.

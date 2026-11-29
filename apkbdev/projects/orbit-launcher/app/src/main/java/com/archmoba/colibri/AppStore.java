@@ -56,8 +56,10 @@ final class AppStore {
         int index = previous == null ? -1 : values.indexOf(previous);
         if (previous != null && (index < 0 || !CustomLink.isLink(previous))) return false;
         if (values.contains(next) && !next.equals(previous)) return false;
-        if (index >= 0) values.set(index, next);
-        else {
+        if (index >= 0) {
+            IconStore.move(context, previous, next);
+            values.set(index, next);
+        } else {
             int links = 0;
             for (String id : values) if (CustomLink.isLink(id)) links++;
             if (links >= 100) return false;
@@ -105,7 +107,10 @@ final class AppStore {
 
     static void remove(Context context, String packageName) {
         List<String> values = selected(context);
-        if (values.remove(packageName)) write(context, values);
+        if (values.remove(packageName)) {
+            IconStore.remove(context, packageName);
+            write(context, values);
+        }
         SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         Set<String> markers = new HashSet<>(prefs.getStringSet(BADGES, Collections.emptySet()));
         if (markers.remove(packageName)) prefs.edit().putStringSet(BADGES, markers).apply();

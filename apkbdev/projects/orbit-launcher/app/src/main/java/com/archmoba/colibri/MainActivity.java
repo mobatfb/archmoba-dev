@@ -19,7 +19,10 @@ public final class MainActivity extends Activity {
     private static final int REQUEST_IMPORT = 104;
     private static final int REQUEST_SERVICE_NOTIFICATIONS = 105;
     private static final int REQUEST_BATTERY_EXEMPTION = 106;
+    private static final int REQUEST_FOLDER = 107, REQUEST_ICON = 108;
     private boolean pendingDocument;
+    private String pendingIcon;
+    private boolean offeredFolder;
     private SettingsPanel panel;
 
     @Override public void onCreate(Bundle savedState) {
@@ -27,6 +30,8 @@ public final class MainActivity extends Activity {
         getWindow().setStatusBarColor(Color.TRANSPARENT);
         getWindow().setNavigationBarColor(Color.TRANSPARENT);
         pendingDocument = savedState != null && savedState.getBoolean("pending_document");
+        pendingIcon = savedState == null ? null : savedState.getString("pending_icon");
+        offeredFolder = savedState != null && savedState.getBoolean("offered_folder");
         if (Build.VERSION.SDK_INT >= 23 && !Settings.canDrawOverlays(this)) {
             new AlertDialog.Builder(this)
                     .setTitle("Permitir botón flotante")
@@ -67,6 +72,8 @@ public final class MainActivity extends Activity {
 
     @Override protected void onSaveInstanceState(Bundle state) {
         state.putBoolean("pending_document", pendingDocument);
+        state.putString("pending_icon", pendingIcon);
+        state.putBoolean("offered_folder", offeredFolder);
         state.putBoolean("panel_open", panel != null);
         if (panel != null) state.putString("search", panel.query());
         super.onSaveInstanceState(state);
@@ -74,7 +81,28 @@ public final class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode == REQUEST_EXPORT || requestCode == REQUEST_IMPORT) {
+        if (requestCode == REQUEST_ICON || requestCode == REQUEST_FOLDER) {
+            pendingDocument = false;
+            String id = pendingIcon;
+            pendingIcon = null;
+            if (panel == null) showColibriSettings(null, "");
+            if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
+            panel.setBackupBusy(true);
+            if (requestCode == REQUEST_ICON && id != null) {
+                IconStore.importImage(this, id, data.getData(), (success, message) -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    Toast.makeText(this, message, Toast.LENGTH_LONG).show();
+                    if (panel != null) { panel.setBackupBusy(false); panel.refresh(); panel.reveal(id); }
+                });
+            } else if (requestCode == REQUEST_FOLDER) {
+                ColibriBackup.attachFolder(this, data.getData(), data.getFlags(), (success, message) -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    Toast.makeText(this, message, Toast.LENGTH_LONG).show();
+                    if (panel != null) { panel.setBackupBusy(false); panel.reloadInstalled(); }
+                    if (success && Settings.canDrawOverlays(this)) command(DockService.ACTION_HIDE);
+                });
+            } else panel.setBackupBusy(false);
+        } else if (requestCode == REQUEST_EXPORT || requestCode == REQUEST_IMPORT) {
             pendingDocument = false;
             if (panel == null) showColibriSettings(null, "");
             if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
@@ -107,6 +135,21 @@ public final class MainActivity extends Activity {
 
     private void handleAction() {
         String action = getIntent().getAction();
+        if (!offeredFolder && !ColibriBackup.folderLinked(this)
+                && !getPreferences(MODE_PRIVATE).getBoolean("folder_offer_v34", false)) {
+            offeredFolder = true;
+            getPreferences(MODE_PRIVATE).edit().putBoolean("folder_offer_v34", true).apply();
+            new AlertDialog.Builder(this)
+                    .setTitle("Recupera o protege tu configuración")
+                    .setMessage("Selecciona Documentos/COLIBRI si ya existe para recuperar tus accesos. Si aún no existe, selecciona Documentos o crea la carpeta COLIBRI desde el selector. La copia queda fuera de la aplicación y no se borra al desinstalar. Android pedirá autorizarla de nuevo después de reinstalar.")
+                    .setPositiveButton("Vincular carpeta", (d, which) -> {
+                        showColibriSettings(null, "");
+                        chooseFolder();
+                    })
+                    .setNegativeButton("Ahora no", (d, which) -> handleAction())
+                    .setOnCancelListener(d -> handleAction()).show();
+            return;
+        }
         if (Intent.ACTION_SEND.equals(action)) {
             String url = "", name = "";
             try {
@@ -286,6 +329,60 @@ public final class MainActivity extends Activity {
         else super.onBackPressed();
     }
 
+    void chooseIcon(String id) {
+        if (pendingDocument || id == null) return;
+        Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE).setType("image/*")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        try {
+            pendingIcon = id;
+            pendingDocument = true;
+            startActivityForResult(picker, REQUEST_ICON);
+        } catch (RuntimeException error) {
+            pendingIcon = null;
+            pendingDocument = false;
+            Toast.makeText(this, "No se pudo abrir la galería", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    void showFolderSettings() {
+        boolean linked = ColibriBackup.folderLinked(this);
+        AlertDialog.Builder dialog = new AlertDialog.Builder(this)
+                .setTitle("Carpeta permanente")
+                .setMessage((linked ? "Carpeta vinculada. " : "Aún no hay una carpeta autorizada. ")
+                        + ColibriBackup.folderMessage(this)
+                        + "\n\nSelecciona Documentos/COLIBRI o Documentos para crearla. Si contiene una copia válida, se restaurará y reemplazará la configuración actual. Los enlaces privados y las imágenes forman parte de la copia; protege esta carpeta.")
+                .setPositiveButton(linked ? "Cambiar / recuperar carpeta" : "Vincular carpeta",
+                        (d, which) -> chooseFolder())
+                .setNegativeButton("Cerrar", null);
+        if (linked) dialog.setNeutralButton("Guardar ahora", (d, which) -> {
+            if (panel != null) panel.setBackupBusy(true);
+            ColibriBackup.flushFolder(this, (ok, message) -> {
+                if (isFinishing() || isDestroyed()) return;
+                Toast.makeText(this, message, Toast.LENGTH_LONG).show();
+                if (panel != null) { panel.setBackupBusy(false); panel.refreshFolder(); }
+            });
+        });
+        dialog.show();
+    }
+
+    private void chooseFolder() {
+        if (pendingDocument) return;
+        Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                        | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION | Intent.FLAG_GRANT_PREFIX_URI_PERMISSION);
+        // Sugerir la ubicación pública sin dar por hecho que existe ni que está autorizada.
+        if (Build.VERSION.SDK_INT >= 26) picker.putExtra(android.provider.DocumentsContract.EXTRA_INITIAL_URI,
+                Uri.parse("content://com.android.externalstorage.documents/document/primary%3ADocuments"));
+        try {
+            pendingDocument = true;
+            startActivityForResult(picker, REQUEST_FOLDER);
+        } catch (RuntimeException error) {
+            pendingDocument = false;
+            Toast.makeText(this, "No se pudo abrir el selector de carpetas", Toast.LENGTH_LONG).show();
+        }
+    }
+
     void chooseBackup(boolean importing) {
         if (pendingDocument) return;
         Intent document = new Intent(importing ? Intent.ACTION_OPEN_DOCUMENT
@@ -331,6 +428,9 @@ public final class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
-        if (panel != null) panel.refreshNotifications();
+        if (panel != null) {
+            panel.refreshNotifications();
+            panel.refreshFolder();
+        }
     }
 }

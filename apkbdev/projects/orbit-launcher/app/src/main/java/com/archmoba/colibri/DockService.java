@@ -687,7 +687,8 @@ public final class DockService extends Service {
             if (link == null && getPackageManager().getLaunchIntentForPackage(pkg) == null) continue;
             ImageView icon = new ImageView(this);
             try {
-                icon.setImageDrawable(link != null ? link.drawable(this)
+                android.graphics.drawable.Drawable custom = IconStore.drawable(this, pkg);
+                icon.setImageDrawable(custom != null ? custom : link != null ? link.drawable(this)
                         : getPackageManager().getApplicationIcon(pkg));
             } catch (Exception ignored) {
                 continue;

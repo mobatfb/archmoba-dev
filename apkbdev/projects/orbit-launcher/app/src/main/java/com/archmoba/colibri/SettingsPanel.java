@@ -46,7 +46,7 @@ final class SettingsPanel extends LinearLayout {
     private final MainActivity host;
     private final PackageManager pm;
     private final EditText search;
-    private final TextView selectedTitle, availableTitle, save, restore, notifications, addLink;
+    private final TextView selectedTitle, availableTitle, save, restore, notifications, addLink, folder;
     private final ListView selectedList, availableList;
     private final Rows selectedAdapter, availableAdapter;
     private final List<Entry> installed = new ArrayList<>();
@@ -147,6 +147,9 @@ final class SettingsPanel extends LinearLayout {
         save = button("Respaldar", false);
         restore = button("Restaurar", false);
         notifications = button("Avisos", false);
+        folder = button("Carpeta", false);
+        folder.setContentDescription("Carpeta permanente de COLIBRÍ");
+        folder.setOnClickListener(v -> { hideKeyboard(); host.showFolderSettings(); });
         save.setOnClickListener(v -> {
             hideKeyboard();
             boolean containsLinks = false;
@@ -167,7 +170,7 @@ final class SettingsPanel extends LinearLayout {
                     .setNegativeButton("Cancelar", null).show();
         });
         notifications.setOnClickListener(v -> { hideKeyboard(); host.showNotificationSettings(); });
-        for (TextView action : new TextView[]{save, restore, notifications}) {
+        for (TextView action : new TextView[]{folder, save, restore, notifications}) {
             LayoutParams p = new LayoutParams(0, dp(44), 1);
             p.setMargins(dp(3), 0, dp(3), 0);
             footer.addView(action, p);
@@ -191,6 +194,11 @@ final class SettingsPanel extends LinearLayout {
         requestFocus();
         reloadInstalled();
         refreshNotifications();
+        refreshFolder();
+    }
+
+    void refreshFolder() {
+        folder.setText(ColibriBackup.folderLinked(host) ? "Carpeta ✓" : "Carpeta");
     }
 
     String query() { return search.getText().toString(); }
@@ -229,6 +237,7 @@ final class SettingsPanel extends LinearLayout {
         selectedTitle.setText("Mis accesos  ·  " + selected.size());
         selectedAdapter.notifyDataSetChanged();
         filterAvailable();
+        refreshFolder();
     }
 
     private void filterAvailable() {
@@ -255,6 +264,7 @@ final class SettingsPanel extends LinearLayout {
         save.setEnabled(!value);
         restore.setEnabled(!value);
         addLink.setEnabled(!value);
+        folder.setEnabled(!value);
         selectedList.setEnabled(!value);
         availableList.setEnabled(!value);
         save.setText(value ? "Procesando…" : "Respaldar");
@@ -312,7 +322,7 @@ final class SettingsPanel extends LinearLayout {
         });
         android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(host)
                 .setTitle(old == null ? "Añadir acceso directo" : "Editar acceso directo")
-                .setMessage("Usa la dirección del proyecto, conversación o página. Android elegirá la app compatible o el navegador.")
+                .setMessage("Usa la dirección del proyecto, conversación o página. Android elegirá la app compatible o el navegador. Una vez guardado, toca ✎ para elegir una imagen personalizada.")
                 .setView(form)
                 .setPositiveButton("Guardar", null)
                 .setNegativeButton("Cancelar", null)
@@ -334,6 +344,26 @@ final class SettingsPanel extends LinearLayout {
                     reveal(next);
                 }));
         dialog.show();
+    }
+
+    private void showEntryEditor(Entry entry) {
+        if (backupBusy || dragActive) return;
+        CustomLink link = CustomLink.read(entry.pkg);
+        java.util.List<String> choices = new ArrayList<>();
+        if (link != null) choices.add("Editar nombre y enlace");
+        choices.add("Elegir imagen de la galería");
+        if (IconStore.has(host, entry.pkg)) choices.add("Restaurar icono original");
+        new android.app.AlertDialog.Builder(host)
+                .setTitle(entry.label)
+                .setItems(choices.toArray(new String[0]), (d, index) -> {
+                    String option = choices.get(index);
+                    if (option.startsWith("Editar")) showLinkEditor(entry.pkg, "", "");
+                    else if (option.startsWith("Elegir")) host.chooseIcon(entry.pkg);
+                    else {
+                        IconStore.reset(host, entry.pkg);
+                        refresh();
+                    }
+                }).setNegativeButton("Cerrar", null).show();
     }
 
     private void addApp(String pkg) {
@@ -547,7 +577,10 @@ final class SettingsPanel extends LinearLayout {
             ImageView icon = new ImageView(host);
             icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
             CustomLink link = CustomLink.read(entry.pkg);
-            try { icon.setImageDrawable(link != null ? link.drawable(host) : pm.getApplicationIcon(entry.pkg)); }
+            try {
+                Drawable custom = IconStore.drawable(host, entry.pkg);
+                icon.setImageDrawable(custom != null ? custom : link != null ? link.drawable(host) : pm.getApplicationIcon(entry.pkg));
+            }
             catch (Exception ignored) { icon.setImageResource(android.R.drawable.sym_def_app_icon); }
             row.addView(icon, new LayoutParams(dp(36), dp(36)));
             LinearLayout labelBox = new LinearLayout(host);
@@ -566,13 +599,14 @@ final class SettingsPanel extends LinearLayout {
             lp.leftMargin = dp(10);
             row.addView(labelBox, lp);
 
-            if (chosen && link != null) {
+            if (chosen) {
                 TextView edit = text("✎", 20, OrbitUtil.CYAN, true);
                 edit.setGravity(Gravity.CENTER);
-                edit.setContentDescription("Editar " + entry.label);
-                edit.setOnClickListener(v -> showLinkEditor(entry.pkg, "", ""));
+                edit.setContentDescription("Personalizar " + entry.label);
+                edit.setOnClickListener(v -> showEntryEditor(entry));
                 row.addView(edit, new LayoutParams(dp(36), dp(44)));
-                labelBox.setOnClickListener(v -> showLinkEditor(entry.pkg, "", ""));
+                labelBox.setOnClickListener(v -> showEntryEditor(entry));
+                icon.setOnClickListener(v -> showEntryEditor(entry));
             }
             TextView action = text(chosen ? "−" : "+", 24, chosen ? MUTED : OrbitUtil.CYAN, true);
             action.setGravity(Gravity.CENTER);

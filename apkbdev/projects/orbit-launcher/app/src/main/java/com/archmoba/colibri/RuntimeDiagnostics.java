@@ -44,12 +44,13 @@ final class RuntimeDiagnostics {
     }
 
     static String report(Context c) {
-        StringBuilder out = new StringBuilder("COLIBRÍ v0.33.0\n");
+        StringBuilder out = new StringBuilder("COLIBRÍ v0.34.0\n");
         out.append(Build.MANUFACTURER).append(" ").append(Build.MODEL)
                 .append(" · Android ").append(Build.VERSION.RELEASE).append("\n");
         out.append("Estado: ").append(DockService.status()).append("\n");
         out.append("Superposición: ").append(Settings.canDrawOverlays(c)).append("\n");
         out.append("Activado: ").append(RecoveryReceiver.enabled(c)).append("\n");
+        out.append("Carpeta autorizada: ").append(ColibriBackup.folderLinked(c)).append("\n");
         out.append("Prueba CPU: ").append(DockService.wakeTestStatus()).append("\n");
         PowerManager pm = (PowerManager) c.getSystemService(Context.POWER_SERVICE);
         NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
