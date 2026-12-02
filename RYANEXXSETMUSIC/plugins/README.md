@@ -1,0 +1,1 @@
+Añadir módulos Python de confianza que produzcan filtros FFmpeg válidos y conectarlos explícitamente en effects/chain.py. No se descargan ni ejecutan plugins externos automáticamente. No incluye VST de terceros.

@@ -1,0 +1,17 @@
+{
+  "lra": 11,
+  "ratio": 1.4,
+  "bass_db": 0.4,
+  "air_db": 0.8,
+  "mud_db": -0.5,
+  "width": 1.04,
+  "deess": 0.18,
+  "exciter": 0.15,
+  "saturation": 0,
+  "band_targets": {
+    "low": -5,
+    "high": -12
+  },
+  "true_peak": -1.5,
+  "lufs": -12
+}

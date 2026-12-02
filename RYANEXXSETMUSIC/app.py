@@ -1,0 +1,85 @@
+"""Local upload/download interface. Never expose this server to the internet."""
+import json
+import re
+import tempfile
+import zipfile
+from email import policy
+from email.parser import BytesParser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from threading import BoundedSemaphore
+from engine.mastering import master
+from engine.presets import PROFILES
+
+ROOT = Path(__file__).resolve().parent
+MAX_UPLOAD = 200 * 1024 * 1024
+SLOT = BoundedSemaphore(1)
+
+class Handler(BaseHTTPRequestHandler):
+    def respond(self, status, data, kind, extra=None):
+        self.send_response(status)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        if extra:
+            for k,v in extra.items():
+                self.send_header(k,v)
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self):
+        if self.path == "/":
+            self.respond(200, (ROOT/"web"/"index.html").read_bytes(), "text/html; charset=utf-8")
+        else:
+            self.respond(404, b"Not found", "text/plain")
+
+    def do_POST(self):
+        if self.path != "/master":
+            return self.respond(404, b"Not found", "text/plain")
+        # Reject cross-site requests to localhost.
+        if self.headers.get("Origin") != "http://127.0.0.1:8765":
+            return self.respond(403, b"Origen no permitido", "text/plain")
+        if not SLOT.acquire(blocking=False):
+            return self.respond(429, b"Ya se esta procesando otro audio.", "text/plain")
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            ctype = self.headers.get("Content-Type", "")
+            if not 0 < length <= MAX_UPLOAD or not ctype.startswith("multipart/form-data;"):
+                raise ValueError("Carga multipart requerida, máximo 200 MB.")
+            data = self.rfile.read(length)
+            message = BytesParser(policy=policy.default).parsebytes(
+                ("Content-Type: "+ctype+"\r\nMIME-Version: 1.0\r\n\r\n").encode()+data)
+            fields = {}
+            audio = None
+            name = None
+            for part in message.iter_parts():
+                key = part.get_param("name", header="content-disposition")
+                if key == "audio":
+                    name = part.get_filename()
+                    audio = part.get_payload(decode=True)
+                else:
+                    fields[key] = part.get_content()
+            if not name or not audio:
+                raise ValueError("Selecciona un audio.")
+            name = re.sub(r"[^\w. -]", "_", Path(name).name)[:140]
+            with tempfile.TemporaryDirectory(prefix="ryanexx-web-") as tmp:
+                root = Path(tmp)
+                source = root/name
+                source.write_bytes(audio)
+                result = master(source, root/"out", fields.get("profile","auto"),
+                                float(fields.get("strength",65))/100, fields.get("format","wav"))
+                archive = root/"master.zip"
+                with zipfile.ZipFile(archive, "w", zipfile.ZIP_STORED) as z:
+                    for path in result:
+                        z.write(path, arcname=path.name)
+                self.respond(200, archive.read_bytes(), "application/zip",
+                             {"Content-Disposition":"attachment; filename=RYANEXX_MASTER.zip"})
+        except (ValueError, RuntimeError, OSError) as exc:
+            self.respond(400, str(exc).encode("utf-8"), "text/plain; charset=utf-8")
+        finally:
+            SLOT.release()
+
+if __name__ == "__main__":
+    print("RYANEXXSETMUSIC: http://127.0.0.1:8765")
+    ThreadingHTTPServer(("127.0.0.1",8765),Handler).serve_forever()
