@@ -26,6 +26,8 @@ jobs:
         with:
           python-version: '3.12'
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - run: python -m pip install -r requirements.txt
+      - run: ffmpeg -hide_banner -filters | grep rubberband
       - run: python -m unittest discover -s tests -v
       - run: python scripts/create_demo.py output/demo.wav
       - run: python master.py output/demo.wav -o output/demo-master --profile "$PROFILE" --format all

@@ -25,7 +25,11 @@ def resolve(root, rel):
 
 def render(manifest, update=False):
     manifest=Path(manifest).resolve(); root=manifest.parent
-    p=json.loads(manifest.read_text(encoding='utf-8')); rate=p['sample_rate']; samples=p['length_samples']
+    p=json.loads(manifest.read_text(encoding='utf-8'))
+    if 'pro' in p:
+        from render_pro import render as render_pro
+        return render_pro(manifest)
+    rate=p['sample_rate']; samples=p['length_samples']
     out=resolve(root,'exports'); out.mkdir(exist_ok=True)
     for t in p['tracks']:
         path=resolve(root,t['source'])

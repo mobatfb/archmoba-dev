@@ -28,12 +28,17 @@ def guard_gains(ref,processed,block_seconds=.02,threshold_db=-65,cap_db=-55,min_
 def apply(reference,processed,dest,rate,channels):
     with tempfile.TemporaryDirectory(prefix="rxx-guard-") as tmp:
         tmp=Path(tmp)
-        ref=decode_raw(reference,tmp/"ref.raw",rate,channels)
         x=decode_raw(processed,tmp/"processed.raw",rate,channels)
-        if len(ref)!=len(x): raise ValueError("Silence Guard requires sample-aligned tracks")
-        block=max(1,int(rate*.02));r=levels(ref,block,True);q=levels(x,block,True)
+        block=max(1,int(rate*.02));q=levels(x,block,True)
+        refs=reference if isinstance(reference,(tuple,list)) else [reference]
+        if not refs: raise ValueError("Missing original reference")
+        r=np.zeros_like(q)
+        for i,src in enumerate(refs):
+            ref=decode_raw(src,tmp/("ref"+str(i)+".raw"),rate,channels)
+            if len(ref)!=len(x): raise ValueError("Silence Guard requires sample-aligned tracks")
+            r=np.maximum(r,levels(ref,block,True));del ref
         gain,spans=guard_gains(r,q,block/rate)
-        write_gain(x,tmp/"guard.raw",block,gain);del x,ref
+        write_gain(x,tmp/"guard.raw",block,gain);del x
         encode_raw(tmp/"guard.raw",dest,rate,channels)
     return {"enabled":True,"source_quiet_dBFS":-65,"processed_cap_dBFS":-55,
             "grace_seconds":.35,"spans":spans,"attenuated_blocks":int(np.sum(gain<.999)),

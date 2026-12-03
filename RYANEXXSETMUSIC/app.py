@@ -68,7 +68,9 @@ class Handler(BaseHTTPRequestHandler):
                 source = root/name
                 source.write_bytes(audio)
                 result = master(source, root/"out", fields.get("profile","auto"),
-                                float(fields.get("strength",65))/100, fields.get("format","wav"))
+                                float(fields.get("strength",65))/100, fields.get("format","wav"),
+                                source_type=fields.get("source_type","mix"), pitch=fields.get("pitch","off"),
+                                pitch_key=fields.get("pitch_key","auto"))
                 archive = root/"master.zip"
                 with zipfile.ZipFile(archive, "w", zipfile.ZIP_STORED) as z:
                     for path in result:
