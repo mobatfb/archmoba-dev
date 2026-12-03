@@ -1,0 +1,9 @@
+[
+  {
+    "file": "reference.wav",
+    "sha256": "REPLACE_WITH_ACTUAL_SHA256",
+    "approved_for_processing": false,
+    "license_note": "Document authorization",
+    "genre_hint": "rap_or_hiphop_like"
+  }
+]

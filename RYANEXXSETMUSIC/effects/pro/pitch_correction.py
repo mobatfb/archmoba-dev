@@ -56,13 +56,17 @@ def infer_key(notes):
     if gap<.045:return "chromatic",None,float(gap)
     return scores[0][1],scores[0][2],float(gap)
 
-def correction_curve(x,rate,mode,key):
+def correction_curve(x,rate,mode,key,external_frames=None):
     if mode not in MODES:raise ValueError("Unknown pitch mode")
     name,allowed=parse_key(key)
     window=int(rate*.064);hop=int(rate*.04)
     frames=[]
-    for start in range(0,max(0,len(x)-window+1),hop):
-        n,c=estimate(x[start:start+window],rate);frames.append((start/rate,n,c))
+    if external_frames is not None:
+        frames=[(float(t),float(n) if n is not None else None,float(c)) for t,n,c in external_frames
+                if 0<=t<len(x)/rate and np.isfinite(c) and (n is None or np.isfinite(n))]
+    else:
+        for start in range(0,max(0,len(x)-window+1),hop):
+            n,c=estimate(x[start:start+window],rate);frames.append((start/rate,n,c))
     notes=[n for _,n,c in frames if n is not None and c>=.72]
     confidence=0.
     if name=="auto":name,allowed,confidence=infer_key(notes)
@@ -85,16 +89,16 @@ def correction_curve(x,rate,mode,key):
         applied.append(abs(last))
     meta={"mode":mode,"requested_key":key,"selected_key":name,"key_confidence_gap":confidence,
           "voiced_fraction":len(notes)/max(1,len(frames)),"max_correction_cents":max(applied,default=0.),
-          "strength":strength,"max_allowed_cents":max_cents,"smoothing":smooth}
+          "strength":strength,"max_allowed_cents":max_cents,"smoothing":smooth,"detector":"CREPE" if external_frames is not None else "DSP autocorrelation"}
     return commands,meta
 
-def apply(source,dest,rate,channels,samples,mode="recommended",key="auto"):
+def apply(source,dest,rate,channels,samples,mode="recommended",key="auto",external_frames=None):
     if mode not in MODES:raise ValueError("Unknown pitch mode")
     if mode=="off":raise ValueError("Call pitch correction only when enabled")
     source=Path(source).resolve();dest=Path(dest).resolve()
     with tempfile.TemporaryDirectory(prefix="rxx-pitch-") as tmp:
         tmp=Path(tmp);x=decode_raw(source,tmp/"analysis.raw",12000,1)
-        cmds,meta=correction_curve(x[:,0],12000,mode,key);del x
+        cmds,meta=correction_curve(x[:,0],12000,mode,key,external_frames);del x
         if len(cmds)==1 or meta["voiced_fraction"]<.04:
             from shutil import copyfile
             copyfile(source,dest);meta["applied"]=False;meta["commands"]=[]

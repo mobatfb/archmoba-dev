@@ -22,7 +22,7 @@ const colors={vocal:"#60deb9",backing:"#c298ff",adlib:"#c298ff",harmony:"#e4a1cb
 let view="all",zoom=1,cursor=0,chosen=null,canvases=[];
 $("title").textContent=D.project;$("subtitle").textContent=D.engine+" · "+D.revision+" · "+D.created_utc;
 const q=D.exports.wav.metrics,m=q.loudness;
-for(const [name,value] of [["Duración",time(D.duration_seconds)],["BPM",fmt(D.bpm)],["Tonalidad",D.key.key||"—"],["LUFS",fmt(m.input_i)],["True Peak",fmt(m.input_tp)+" dBTP"],["LRA",fmt(m.input_lra)+" LU"],["Mono",fmt(q.mono_loss_db)+" dB"],["Apoyos",D.support_count]]){
+for(const [name,value] of [["Duración",time(D.duration_seconds)],["BPM",fmt(D.bpm.bpm)],["Tonalidad",D.key.key||"—"],["LUFS",fmt(m.input_i)],["True Peak",fmt(m.input_tp)+" dBTP"],["LRA",fmt(m.input_lra)+" LU"],["Mono",fmt(q.mono_loss_db)+" dB"],["Apoyos",D.support_count]]){
  const box=el("div",undefined,"metric");box.append(el("small",name),el("strong",value));$("metrics").append(box);
 }
 function selectTrack(t){chosen=t;$("trackTitle").textContent=t.name+" · "+t.stage;$("effects").replaceChildren();for(const f of t.effects)$("effects").append(el("span",f,"chip"));if(!t.effects.length)$("effects").append(el("small","Sin efectos registrados en esta etapa."));$("detail").textContent=JSON.stringify({gain_db:t.gain_db,candidate_gain_db:t.candidate_gain_db,pan:t.pan,offset_seconds:t.offset_seconds,...t.details},null,2);}

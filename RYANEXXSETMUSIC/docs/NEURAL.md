@@ -1,0 +1,5 @@
+# NEURAL STUDIO
+
+Use Python 3.10/3.11 for installation. Review upstream package and checkpoint licenses, then run python setup_neural.py --accept-model-terms. The installer downloads core packages and runs an inference smoke test in isolated environments. Model caches are local, ignored by Git. Check status with python setup_neural.py --status. No audio upload to a third-party inference API. 
+
+The 0.5 production router automatically calls Basic Pitch when key evidence is weak, CREPE for selected pitch correction, DeepFilterNet for measured noisy vocals, RNNoise as a verified local alternative, and HTDemucs or approved RoFormer for separation when requested or masking warrants it. Missing models fall back to DSP. RNNoise and RoFormer require approved local assets. Actual model hashes and package versions are logged where exposed; licenses of separate checkpoints need individual review. No weights are bundled. A replay checks previously applied model identity and may require the same installed backend. Use --no-neural to disable the managed models.

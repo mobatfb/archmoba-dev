@@ -15,11 +15,12 @@ def main():
     a.add_argument("--pitch",choices=tuple(MODES),help="Default: automatically choose")
     a.add_argument("--key");a.add_argument("--candidates",type=int,default=5)
     a.add_argument("--stems",choices=("auto","on","off"),default="auto")
+    a.add_argument("--no-neural",action="store_true",help="Use DSP only")
     a.add_argument("--neural-model",help="Local compatible FFmpeg arnndn model")
     a.add_argument("--reference");a.add_argument("--extra",action="append",default=[],metavar="ROLE=FILE")
     x=a.parse_args()
     try:
-        args=dict(pitch=x.pitch,key=x.key,candidates=x.candidates,separation=x.stems,neural_model=x.neural_model)
+        args=dict(pitch=x.pitch,key=x.key,candidates=x.candidates,separation=x.stems,neural_model=x.neural_model,neural_enabled=not x.no_neural)
         if x.replay:
             if x.vocal or x.beat or x.supports or x.support:a.error("--replay uses the existing project inputs")
             result=produce(x.replay,replay=True,**args)

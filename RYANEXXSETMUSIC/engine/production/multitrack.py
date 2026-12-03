@@ -5,7 +5,7 @@ from engine.ffmpeg import ff,input_args,probe
 from engine.normalize import length_filter
 from engine.analyzer import loudness
 from effects.pro import pitch_correction,transient_shaper,parallel_compression,dynamic_unmasking
-from effects.studio import restoration,dynamics,tone,ambience,creative
+from effects.studio import restoration,dynamics,tone,ambience,creative,automation
 RATE=48000
 
 def write(source,dest,graph):
@@ -19,7 +19,7 @@ def aligned(source,dest,samples,delay):
     if delay<0:raise ValueError("Use common nonnegative timeline origin")
     return write(source,dest,f"adelay={delay}S:all=1,"+length_filter(samples,RATE))
 
-def process_track(source,tmp,index,p,bpm,samples):
+def process_track(source,tmp,index,p,bpm,samples,pitch_frames=None):
     role=p["role"];prefix=f"track-{index}";current=source
     meta={"role":role,"filters":[],"pitch":{"mode":"off","applied":False}}
     def stage(filt,name):
@@ -33,7 +33,7 @@ def process_track(source,tmp,index,p,bpm,samples):
         if p.get("pitch","off")!="off":
             try:
                 dest=tmp/(prefix+"-pitch.wav")
-                meta["pitch"]=pitch_correction.apply(current,dest,RATE,2,samples,p["pitch"],p.get("key","auto"))
+                meta["pitch"]=pitch_correction.apply(current,dest,RATE,2,samples,p["pitch"],p.get("key","auto"),pitch_frames)
                 current=dest
             except (RuntimeError,OSError) as e:
                 meta["pitch"]={"mode":p["pitch"],"applied":False,"reason":str(e)}
@@ -49,6 +49,8 @@ def process_track(source,tmp,index,p,bpm,samples):
         if p.get("room",0):
             dest=tmp/(prefix+"-room.wav");meta["convolution"]=ambience.convolution(current,dest,RATE,p["room"]);current=dest
         stage(ambience.delay_filter(bpm,p.get("delay_mix",0)),"tempo-delay")
+        if p.get("automation"):
+            dest=tmp/(prefix+"-automation.wav");meta["automation"]=automation.apply(current,dest,RATE,role,.3);current=dest
     else:
         stage([*tone.sub_bass(p.get("sub_db",0)),f'equalizer=f=2700:t=q:w=1:g={p.get("presence_db",0):.3f}',
                *parallel_compression.filters(p.get("parallel_mix",.08)),*tone.tape(p.get("tape",0))],"beat-color")

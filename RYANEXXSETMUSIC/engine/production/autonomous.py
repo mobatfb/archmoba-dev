@@ -13,19 +13,22 @@ from .optimization import optimize
 from .release import release
 from .visual_summary import build as build_visual
 from .html_visualizer import render as render_visual
+from .neural_router import Router
+from . import listening,references
+from engine.intelligence.musical import enrich,harmony
 
 def log(text):print(text,flush=True)
 
-def produce(manifest,pitch=None,key=None,candidates=5,separation="auto",neural_model=None,replay=False):
+def produce(manifest,pitch=None,key=None,candidates=5,separation="auto",neural_model=None,replay=False,neural_enabled=True):
     require_tools()
     manifest,p=project.load(manifest);root=manifest.parent
     if not 1<=candidates<=8:raise ValueError("Candidate count must be 1..8")
     if separation not in ("auto","on","off"):raise ValueError("Invalid separation mode")
     last=p["revisions"][-1] if replay and p["revisions"] else None
     if replay and not last:raise ValueError("No prior revision")
-    if last and last.get("neural",{}).get("status")=="applied":
-        if not neural_model or project.digest(neural_model)!=last["neural"]["model_sha256"]:
-            raise ValueError("Replay requires same neural model")
+    if last and last.get("neural",{}).get("status")=="applied" and last.get("neural",{}).get("model_sha256") and neural_model:
+        if project.digest(neural_model)!=last["neural"]["model_sha256"]:raise ValueError("Replay requires same neural model")
+    router=Router(neural_enabled and not (last and not last.get("neural_models")))
     name,out=project.new_revision(root);reports=root/"reports"/name;reports.mkdir(parents=True)
     ref=project.resolve(root,p["reference"]["path"]) if p.get("reference") else None
     try:
@@ -37,10 +40,13 @@ def produce(manifest,pitch=None,key=None,candidates=5,separation="auto",neural_m
                 if a["loudness"]["input_i"] is None and t["role"] not in ("backing","adlib","harmony"):raise ValueError("Unmeasurable track: "+t["id"])
                 paths.append(decoded(src,tmp/f"decoded{i}.wav"));analyses.append(a)
             v,b=analyses[:2]
+            if not last:router.key(paths[1],b)
             advanced={"descriptors":describe(v,b),"sections":sections(b),"masking":masking(v,b)}
             choice=copy.deepcopy(last["plan"]) if last else plan(v,b)
             if not last:
                 choice["mix"]["unmask"]=min(.75,max(.25,choice["mix"]["unmask"]+.25*(advanced["masking"]["overlap_index"]-.35)))
+            if not last:advanced["musical"]=enrich(v,b,choice,advanced)
+            else:advanced["musical"]=last.get("advanced",{}).get("musical",{})
             vp=choice["tracks"]["vocal"]
             if not replay and pitch is not None:
                 if pitch not in MODES:raise ValueError("Unknown pitch mode")
@@ -57,16 +63,14 @@ def produce(manifest,pitch=None,key=None,candidates=5,separation="auto",neural_m
             for i,(t,path,delay) in enumerate(zip(p["tracks"],paths,offsets)):
                 original.append(aligned(path,tmp/f"aligned{i}.wav",samples,delay))
             # Neural de-noise only when the measurement indicates background noise.
-            current_vocal=original[0]
-            nreport={"status":"bypassed","reason":"No need detected or model not supplied"}
-            if neural_model and (vp["denoise_db"]>=4 or (last and last.get("neural",{}).get("status")=="applied")):
-                dest=tmp/"neural.wav";nreport=neural.enhance(current_vocal,dest,RATE,samples,neural_model)
-                if nreport["status"]=="applied":current_vocal=dest;vp["denoise_db"]=min(3,vp["denoise_db"])
+            current_vocal,nreport=router.restore(original[0],tmp,samples,vp,"lead_restore",neural_model)
+            if last and last.get("neural",{}).get("status")=="applied" and nreport.get("status")!="applied":
+                raise RuntimeError("Replay requires prior restoration model")
             if last:
                 want_stems=last.get("separation",{}).get("status")=="separated"
             else:
                 want_stems=separation=="on" or (separation=="auto" and advanced["masking"]["overlap_index"]>.5)
-            separated,sreport=stems.separate(project.resolve(root,p["tracks"][1]["path"]),tmp/"separation",want_stems)
+            separated,sreport=router.separate(project.resolve(root,p["tracks"][1]["path"]),tmp/"separation",want_stems)
             if last and want_stems and not separated:raise RuntimeError("Replay requires the same separation backend/model")
             jobs=[("vocal",current_vocal,vp,p["tracks"][0]["id"])]
             if separated:
@@ -89,15 +93,36 @@ def produce(manifest,pitch=None,key=None,candidates=5,separation="auto",neural_m
                     saved=(last or {}).get("tracks",{}).get(t["id"],{}).get("config")
                     cfg=copy.deepcopy(saved) if saved else supports.configure(analyses[i],b,vp,support_indices.index(i),len(support_indices),pitch)
                     cfg["role"]=role
+                    cfg["harmony_analysis"]=harmony(analyses[i],vp,b)
+                    cfg["automation"]=True
                 else:
                     cfg=copy.deepcopy(choice["tracks"]["beat"])
                     cfg.update(role=role,offset_ms=0,gain_target_lufs=-22)
                 jobs.append((role,original[i],cfg,t["id"]))
             for i,(role,src,config,tid) in enumerate(jobs):
                 log("Processing "+tid)
-                processed,meta=process_track(src,tmp,i,config,choice["bpm"],samples)
+                restoration_meta=None
+                if role in ("backing","adlib","harmony"):
+                    src,restoration_meta=router.restore(src,tmp,samples,config,tid+"_restore")
+                frames=router.pitch_frames(src,tid+"_pitch") if config.get("pitch","off")!="off" else None
+                processed,meta=process_track(src,tmp,i,config,choice["bpm"],samples,frames)
+                if restoration_meta is not None:meta["neural"]=restoration_meta
+                elif role=="vocal":meta["neural"]=nreport
                 prepared.append((role,processed));track_reports[tid]={"config":config,"processing":meta}
             log("Optimizing mix and master")
+            reference_choice={"status":"explicit"} if ref else {"status":"bypassed"}
+            if not ref and not last:
+                ref,reference_choice=references.select(paths[1],advanced["descriptors"])
+                if ref:
+                    p["reference"]=project.copy_input(root,ref,"auto_reference")
+                    ref=project.resolve(root,p["reference"]["path"])
+            if last:
+                # Replay cannot silently change the neural models that previously ran.
+                for tag,old in last.get("neural_models",{}).items():
+                    if old.get("status") in ("applied","separated"):
+                        new=router.events.get(tag,{})
+                        if new.get("status")!=old["status"] or new.get("weight_hashes")!=old.get("weight_hashes") or new.get("model_sha256")!=old.get("model_sha256") or new.get("package_version")!=old.get("package_version"):
+                            raise RuntimeError("Replay neural model mismatch: "+tag)
             specs=[x["settings"] for x in last["candidates"]] if last else None
             final,selected,alternatives,folder=optimize(prepared,original,tmp,choice["mix"],samples,choice["style_heuristic"],ref,candidates,specs)
             # Group stems from the selected balance; preserve exact timeline and export 24-bit.
@@ -117,10 +142,12 @@ def produce(manifest,pitch=None,key=None,candidates=5,separation="auto",neural_m
             after=exports["wav"]["metrics"];delta=after["loudness"]["input_i"]-before_q["loudness"]["input_i"] if before_q["loudness"]["input_i"] is not None else 0.
             ff([*input_args(before),"-af",f"volume={min(0,delta):.5f}dB","-t","45","-c:a","libmp3lame","-b:a","192k",str(out/"AB_ORIGINAL.mp3")])
             ff([*input_args(final),"-af",f"volume={min(0,-delta):.5f}dB","-t","45","-c:a","libmp3lame","-b:a","192k",str(out/"AB_MASTER.mp3")])
-            rev={"id":name,"status":"technical_pass","engine":"0.4.1","ffmpeg":run(["ffmpeg","-version"]).stdout.splitlines()[0],
+            advanced["listening_lab"]=listening.evaluate(out/exports["wav"]["file"],choice["mix"]["target_lufs"],choice["mix"]["ceiling_dbtp"])
+            advanced["reference_selection"]=reference_choice
+            rev={"id":name,"status":"technical_pass","engine":"0.5.0","ffmpeg":run(["ffmpeg","-version"]).stdout.splitlines()[0],
                  "sample_rate":RATE,"length_samples":samples,"offset_samples":offsets,
                  "analysis":[compact(a) for a in analyses],"advanced":advanced,"plan":choice,
-                 "neural":nreport,"separation":sreport,"tracks":track_reports,
+                 "neural":nreport,"neural_models":router.events,"separation":sreport,"tracks":track_reports,
                  "candidates":alternatives,"selected":selected,"exports":exports,
                  "before_mix_metrics":before_q,"ab_gain_difference_db":delta,
                  "support_mix":selected.get("support_mix"),

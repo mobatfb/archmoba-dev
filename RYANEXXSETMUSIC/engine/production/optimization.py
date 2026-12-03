@@ -5,7 +5,7 @@ from engine.ffmpeg import ff,input_args
 from engine.normalize import normalize,length_filter
 from engine.pcm import decode_raw,levels
 from effects.pro import oversampling_clipper,silence_guard,reference_matching
-from effects.studio import dynamics
+from effects.studio import dynamics,automation
 from .multitrack import write,mix,RATE
 from .quality import measure,rank,verdict
 
@@ -50,6 +50,9 @@ def optimize(prepared,originals,tmp,cfg,samples,style,reference=None,count=5,spe
         stereo_report=None
         if q0["mono_loss_db"]<-2.0 and cfg.get("stereo",0):
             narrowed=folder/"stereo.wav";stereo_report=dynamics.stereo_control(bus,narrowed,RATE,max(.65,cfg["stereo"]) if spec["repair"] else cfg["stereo"]);bus=narrowed
+        auto_report=None
+        if cfg.get("automation"):
+            dest=folder/"auto-master.wav";auto_report=automation.apply(bus,dest,RATE,"master",.2);bus=dest
         normal=folder/"normal.wav"
         norm=normalize(bus,normal,spec["target_lufs"],ceiling-.25,11,RATE,samples)
         guarded=folder/"guarded.wav";guard=silence_guard.apply(originals,normal,guarded,RATE,2)
@@ -62,7 +65,7 @@ def optimize(prepared,originals,tmp,cfg,samples,style,reference=None,count=5,spe
         result={"index":i+1,"settings":spec,"score":float(score),"qc":qc,"metrics":q,
                 "premix_metrics":q0,"vocal_to_beat_rms_db":ratio,"gain_staging_db":gain,
                 "mix_graph":graph,"support_mix":support_mix,"bus_graph":busgraph,"reference_matching":ref_report,"normalization":norm,
-                "stereo":stereo_report,"silence_guard":guard}
+                "stereo":stereo_report,"automation":auto_report,"silence_guard":guard}
         candidates.append(result)
         if qc["technical_pass"] and (best is None or score<best[0]):
             best=(score,guarded,result,folder)

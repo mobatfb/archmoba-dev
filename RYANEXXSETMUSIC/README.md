@@ -40,3 +40,7 @@ Para sesión de voz e instrumental: `python scripts/render_pro.py projects/ACONT
 ## Autonomous production
 
 `python auto.py voz.wav instrumental.mp3` creates a versioned `.rxxmprj` project and complete WAV/FLAC/MP3 release package. Use `python app.py` and visit http://127.0.0.1:8765/auto for the two-file local interface. Full manual: [docs/AUTONOMOUS.md](docs/AUTONOMOUS.md). Optional pretrained models are not bundled; automatic analysis is heuristic. Technical QC is not artistic release approval.
+
+## Intelligent Studio 0.5.0
+
+See [Neural setup](docs/NEURAL.md), [offline visualizer](docs/VISUALIZER.md) and [intelligent production](docs/INTELLIGENT.md). Named support vocals: `python auto.py voz.wav pista.mp3 apoyo.wav apoyo2.wav`. Each ZIP includes a standalone HTML viewer with measured waveform data. Neural weights are not bundled.
