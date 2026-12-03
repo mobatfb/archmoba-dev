@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "default_cover": "assets/cover/RYANEXXSETMUSIC_COVER.jpg",
+  "sha256": "4aa8ec56041175d0379e0b2c6567bd0bcd825ceccd0c2dfd2747561c7d2f38dd",
+  "width": 1000,
+  "height": 1000,
+  "mime_type": "image/jpeg",
+  "embed_in": [
+    "mp3",
+    "flac",
+    "wav"
+  ],
+  "description": "RYANEXXSETMUSIC - Autonomous Studio"
+}

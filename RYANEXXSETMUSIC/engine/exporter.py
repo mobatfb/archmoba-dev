@@ -1,6 +1,7 @@
 from .ffmpeg import ff, input_args
 from .analyzer import loudness
 from .normalize import peak_gain
+from .cover import embed
 
 CODECS = {"wav": ["-c:a","pcm_s24le"], "flac": ["-c:a","flac","-sample_fmt","s32","-bits_per_raw_sample","24"],
           "mp3": ["-c:a","libmp3lame","-b:a","320k"]}
@@ -20,6 +21,7 @@ def export(src, output, fmt, rate, ceiling, target, lra):
             raise RuntimeError("Salida sin pico medible")
         correction = peak_gain(stats["input_tp"], ceiling)
         if correction == 0:
+            embed(output)
             return stats, gain
         gain += correction
     raise RuntimeError("No se consiguió respetar el techo de pico verdadero.")

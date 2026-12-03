@@ -1,6 +1,9 @@
 """Render a trusted RYANEXX .rxxmprj mix session with FFmpeg 7+."""
 import argparse, hashlib, json, math, re, subprocess, tempfile
 from pathlib import Path
+import sys
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+from engine.cover import embed
 
 def run(args):
     p=subprocess.run(['ffmpeg','-nostdin','-hide_banner','-y',*map(str,args)],capture_output=True,text=True,encoding='utf-8',errors='replace',timeout=900)
@@ -64,6 +67,7 @@ def render(manifest, update=False):
                 if r['input_tp']<=ceiling:break
                 gain=round(gain+ceiling-r['input_tp']-.15,4)
             else:raise RuntimeError('True peak ceiling not met')
+            item['cover']=embed(dest)
             item.update({'gain_correction_db':gain,'lufs':r['input_i'],'dbtp':r['input_tp'],'lra':r['input_lra']});print(dest.name,r['input_i'],r['input_tp'],flush=True)
     if update:
         p['mix']['filter_complex']=graph;p['master']['filter']=filt

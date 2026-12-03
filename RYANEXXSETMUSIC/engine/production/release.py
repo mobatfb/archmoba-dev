@@ -4,8 +4,9 @@ from engine.analyzer import loudness
 from engine.exporter import CODECS
 from engine.normalize import peak_gain
 from .quality import measure,verdict
+from engine.cover import embed
 
-def release(source,out,name,rate,samples,target,ceiling):
+def release(source,out,name,rate,samples,target,ceiling,cover_path=None):
     reports={}
     for fmt,codec in CODECS.items():
         dest=out/(name+"_MASTER."+fmt);gain=0.
@@ -28,6 +29,7 @@ def release(source,out,name,rate,samples,target,ceiling):
             qc["technical_pass"]=not qc["errors"]
             if q["samples_48k"]!=samples:qc["warnings"].append("MP3 codec padding")
         if not qc["technical_pass"]:raise RuntimeError("Export failed QC: "+fmt+" "+str(qc["errors"]))
-        reports[fmt]={"file":dest.name,"codec_args":codec,"filter":graph,"gain_correction_db":gain,
+        cover=embed(dest,cover_path)
+        reports[fmt]={"cover":cover,"file":dest.name,"codec_args":codec,"filter":graph,"gain_correction_db":gain,
                       "dither":"TPDF 24-bit" if dither else "not applicable","metrics":q,"qc":qc}
     return reports

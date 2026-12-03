@@ -39,6 +39,11 @@ class EndToEnd(unittest.TestCase):
             self.assertIn('id="project-data"',html)
             self.assertIn('id="lyricsText"',html)
             self.assertTrue(result["lyrics"].is_file())
+            self.assertTrue(result["cover"].is_file())
+            from engine.cover import read_cover,cover_info
+            for audio in result["output"].iterdir():
+                if audio.suffix.lower() in (".wav",".mp3",".flac"):
+                    self.assertEqual(read_cover(audio)["sha256"],cover_info(result["cover"])["sha256"])
             self.assertTrue((result["report"].parent/"LYRICS.json").is_file())
             self.assertNotIn("__RXX_EMBEDDED_DATA__",html)
             self.assertNotIn("fetch(",html)
@@ -47,6 +52,8 @@ class EndToEnd(unittest.TestCase):
             self.assertTrue(any(abs(x[0])+abs(x[1])>0 for x in visual["tracks"][-1]["waveform"]["peaks"]))
             with zipfile.ZipFile(result["zip"]) as archive:
                 self.assertIn(p["project"]+"/VISUALIZADOR_PROYECTO.html",archive.namelist())
+                self.assertIn(p["project"]+"/COVER.jpg",archive.namelist())
+                self.assertIn(p["project"]+"/reports/v001/COVER.jpg",archive.namelist())
             load(result["manifest"])
             self.assertEqual(probe(result["output"]/(p["project"]+"_MASTER.wav"))["duration_ts"],r["length_samples"])
             # Stored revision settings are sufficient for a new revision.

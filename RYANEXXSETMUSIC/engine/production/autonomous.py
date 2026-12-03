@@ -16,6 +16,7 @@ from .html_visualizer import render as render_visual
 from .neural_router import Router
 from . import listening,references,lyrics
 from engine.intelligence.musical import enrich,harmony
+from engine import cover
 
 def log(text):print(text,flush=True)
 
@@ -125,6 +126,7 @@ def produce(manifest,pitch=None,key=None,candidates=5,separation="auto",neural_m
                             raise RuntimeError("Replay neural model mismatch: "+tag)
             specs=[x["settings"] for x in last["candidates"]] if last else None
             final,selected,alternatives,folder=optimize(prepared,original,tmp,choice["mix"],samples,choice["style_heuristic"],ref,candidates,specs)
+            cover_path,cover_meta=cover.project_cover(root,reports)
             # Group stems from the selected balance; preserve exact timeline and export 24-bit.
             stem_exports=[(folder/"vocals.wav","VOCAL"),(folder/"instrumental.wav","INSTRUMENTAL")]
             if (folder/"support-bus.wav").is_file():
@@ -133,7 +135,7 @@ def produce(manifest,pitch=None,key=None,candidates=5,separation="auto",neural_m
                 dest=out/(p["project"]+"_"+label+".wav")
                 ff([*input_args(source),"-af","alimiter=limit=0.94:attack=5:release=90:level=false:latency=true,aresample=osf=s32:output_sample_bits=24:dither_method=triangular",
                     "-ar",RATE,"-c:a","pcm_s24le",str(dest)])
-            exports=release(final,out,p["project"],RATE,samples,choice["mix"]["target_lufs"],choice["mix"]["ceiling_dbtp"])
+            exports=release(final,out,p["project"],RATE,samples,choice["mix"]["target_lufs"],choice["mix"]["ceiling_dbtp"],cover_path)
             # Loudness-matched before/after preview (not a listening judgement).
             before=tmp/"before.wav"
             from .multitrack import group
@@ -142,15 +144,21 @@ def produce(manifest,pitch=None,key=None,candidates=5,separation="auto",neural_m
             after=exports["wav"]["metrics"];delta=after["loudness"]["input_i"]-before_q["loudness"]["input_i"] if before_q["loudness"]["input_i"] is not None else 0.
             ff([*input_args(before),"-af",f"volume={min(0,delta):.5f}dB","-t","45","-c:a","libmp3lame","-b:a","192k",str(out/"AB_ORIGINAL.mp3")])
             ff([*input_args(final),"-af",f"volume={min(0,-delta):.5f}dB","-t","45","-c:a","libmp3lame","-b:a","192k",str(out/"AB_MASTER.mp3")])
+            # Tag all other generated audio, including stems and comparison previews.
+            tagged={x["file"]:x["cover"] for x in exports.values()}
+            for audio in sorted(out.iterdir()):
+                if audio.is_file() and audio.suffix.lower() in cover.FORMATS and audio.name not in tagged:
+                    tagged[audio.name]=cover.embed(audio,cover_path)
+            cover_meta["embedded_audio"]=tagged
             advanced["listening_lab"]=listening.evaluate(out/exports["wav"]["file"],choice["mix"]["target_lufs"],choice["mix"]["ceiling_dbtp"])
             advanced["reference_selection"]=reference_choice
             log("Transcribing original lead vocal / preserving existing lyrics")
             lyric_meta,lyric_text=lyrics.generate(root,reports,p["project"],project.resolve(root,p["tracks"][0]["path"]),offsets[0]/RATE,router.manager,neural_enabled,lyrics_language)
-            rev={"id":name,"status":"technical_pass","engine":"0.5.1","ffmpeg":run(["ffmpeg","-version"]).stdout.splitlines()[0],
+            rev={"id":name,"status":"technical_pass","engine":"0.5.2","ffmpeg":run(["ffmpeg","-version"]).stdout.splitlines()[0],
                  "sample_rate":RATE,"length_samples":samples,"offset_samples":offsets,
                  "analysis":[compact(a) for a in analyses],"advanced":advanced,"plan":choice,
                  "neural":nreport,"neural_models":router.events,"separation":sreport,
-                 "lyrics":{k:v for k,v in lyric_meta.items() if k!="segments"},"tracks":track_reports,
+                 "lyrics":{k:v for k,v in lyric_meta.items() if k!="segments"},"cover":cover_meta,"tracks":track_reports,
                  "candidates":alternatives,"selected":selected,"exports":exports,
                  "before_mix_metrics":before_q,"ab_gain_difference_db":delta,
                  "support_mix":selected.get("support_mix"),
@@ -161,13 +169,14 @@ def produce(manifest,pitch=None,key=None,candidates=5,separation="auto",neural_m
             log("Generating offline multitrack visualizer")
             visual=build_visual(p,rev,original,prepared,jobs,folder,out/exports["wav"]["file"],RATE)
             visual["lyrics"]={"metadata":lyric_meta,"text":lyric_text}
+            visual["cover"]={"metadata":cover_meta,"image":cover.data_url(cover_path)}
             viewer,_=render_visual(visual,root,reports)
             rev["visualizer"]="VISUALIZADOR_PROYECTO.html"
             rev["visual_summary"]=str((reports/"VISUAL_SUMMARY.json").relative_to(root))
             project.save(reports/"QUALITY_REPORT.json",rev)
-            p["status"]="technical_pass";p["lyrics"]={"file":"LETRA.txt","status":lyric_meta["status"],"sha256":lyric_meta["text_sha256"]};p["revisions"].append(rev);project.save(manifest,p)
+            p["status"]="technical_pass";p["cover"]={"file":"COVER.jpg","sha256":cover_meta["sha256"]};p["lyrics"]={"file":"LETRA.txt","status":lyric_meta["status"],"sha256":lyric_meta["text_sha256"]};p["revisions"].append(rev);project.save(manifest,p)
             archive=project.archive(manifest,name)
-            log("Completed "+str(archive));return {"manifest":manifest,"revision":name,"output":out,"zip":archive,"report":reports/"QUALITY_REPORT.json","visualizer":viewer,"lyrics":root/"LETRA.txt"}
+            log("Completed "+str(archive));return {"manifest":manifest,"revision":name,"output":out,"zip":archive,"report":reports/"QUALITY_REPORT.json","visualizer":viewer,"lyrics":root/"LETRA.txt","cover":root/"COVER.jpg"}
     except Exception as exc:
         project.save(reports/"ERROR.json",{"status":"failed","error":str(exc)})
         # A partially written export is not a release. Keep it isolated for diagnosis.

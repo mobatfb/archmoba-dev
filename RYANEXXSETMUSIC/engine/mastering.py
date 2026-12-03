@@ -6,6 +6,7 @@ from .analyzer import band_energy, loudness, adapt
 from .presets import load
 from .normalize import normalize
 from .exporter import export, CODECS
+from .cover import read_cover
 from effects.chain import build
 from effects.pro.config import settings
 from effects.pro import pitch_correction, transient_shaper, silence_guard, reference_matching
@@ -87,7 +88,7 @@ def master(source, output_dir, profile="auto", strength=0.65, fmt="wav",
             stats, gain = export(normalized, dest, form, rate, ceiling, target, lra)
             final_info = probe(dest)
             report["outputs"][form] = {"file":dest.name, "metrics":stats,
-                                       "gain_correction_db":gain, "audio":final_info}
+                                       "gain_correction_db":gain, "audio":final_info, "cover":read_cover(dest)}
             if abs(stats["input_i"] - target) > 1.0:
                 report["warnings"].append(f"{form}: LUFS fuera del objetivo por dinámica o límite de pico.")
             outputs.append(dest)

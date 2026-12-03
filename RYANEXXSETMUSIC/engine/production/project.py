@@ -46,7 +46,7 @@ def create(projects,vocal,beat,name=None,extras=(),reference=None):
         if support and (root/"originals"/(label+".wav")).exists():raise ValueError("Duplicate support filename")
         tracks.append({"id":f"track{j+1}","role":role,"support_voice":support,**copy_input(root,src,label)})
     ref=copy_input(root,reference,"reference") if reference else None
-    p={"schema":"rxxmprj/2.0","engine":"0.5.1","project":root.name,
+    p={"schema":"rxxmprj/2.0","engine":"0.5.2","project":root.name,
        "created_utc":datetime.now(timezone.utc).isoformat(),"tracks":tracks,"reference":ref,
        "revisions":[],"status":"inputs_ready"}
     manifest=root/(root.name+".rxxmprj");save(manifest,p)
@@ -77,7 +77,7 @@ def archive(manifest,revision):
     root=Path(manifest).resolve().parent;out=root/"exports"/revision
     dest=out/(root.name+"_"+revision+"_PROJECT.zip")
     # Keep archive outside the set of files that will be added.
-    files=[Path(manifest),root/"VISUALIZADOR_PROYECTO.html",root/"LETRA.txt",root/"LETRA_STATUS.json",*sorted((root/"originals").rglob("*")),
+    files=[Path(manifest),root/"VISUALIZADOR_PROYECTO.html",root/"LETRA.txt",root/"LETRA_STATUS.json",root/"COVER.jpg",*sorted((root/"originals").rglob("*")),
            *sorted(out.rglob("*")),*sorted((root/"reports"/revision).rglob("*"))]
     with zipfile.ZipFile(dest,"w",compression=zipfile.ZIP_DEFLATED,compresslevel=3,allowZip64=True) as z:
         for p in files:

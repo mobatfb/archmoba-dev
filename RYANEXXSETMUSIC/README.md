@@ -48,3 +48,7 @@ See [Neural setup](docs/NEURAL.md), [offline visualizer](docs/VISUALIZER.md) and
 ## Automatic lyrics (0.5.1)
 
 Every autonomous project now includes `LETRA.txt`, lyric status and an offline lyric panel in the HTML viewer. Install the local ASR model using `python setup_neural.py --models whisper --accept-model-terms`. Existing lyrics are preserved. See [docs/LYRICS.md](docs/LYRICS.md).
+
+## Official artwork (0.5.2)
+
+All WAV/MP3/FLAC exports carry the default studio cover, without audio re-encoding. Each autonomous project and offline viewer includes COVER.jpg. See [docs/COVER.md](docs/COVER.md).
