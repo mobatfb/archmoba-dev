@@ -11,6 +11,7 @@
 <div class="timeline" id="timeline"><div id="tracks"></div></div><p class="note">Selecciona el nombre o la onda de una pista para consultar los efectos y parámetros registrados.</p></div>
 <div class="details"><section class="panel"><h2 id="trackTitle">Inspector de pista</h2><div id="effects" class="fx"></div><pre id="detail"></pre></section><section class="panel"><h2>Candidatos de mezcla</h2><div class="scroll"><table><thead><tr><th>Candidato</th><th>Puntuación</th><th>LUFS objetivo</th><th>QC</th></tr></thead><tbody id="candidates"></tbody></table></div><h2>Exportaciones</h2><div id="exports"></div></section></div>
 <div class="details"><section class="panel"><h2>Inteligencia y decisiones</h2><pre id="intelligence"></pre></section><section class="panel"><h2>Modelos neuronales y avisos</h2><pre id="neural"></pre><div id="warnings"></div></section></div>
+<section class="panel" style="margin-top:14px"><h2>Letra de la canción</h2><p class="note" id="lyricsStatus"></p><pre id="lyricsText"></pre></section>
 <p class="note">Documento autónomo: datos, CSS y JavaScript incrustados. No carga WAV/MP3, CDN ni servicios remotos. La aprobación técnica no sustituye la revisión musical.</p>
 </main><script id="project-data" type="application/json">__RXX_EMBEDDED_DATA__</script><script>
 "use strict";
@@ -43,5 +44,6 @@ function render(){const host=$("tracks");host.replaceChildren();host.style.minWi
 $("filters").addEventListener("click",e=>{if(e.target.dataset.view){view=e.target.dataset.view;for(const b of $("filters").querySelectorAll("button"))b.classList.toggle("active",b.dataset.view===view);render()}});$("zoom").oninput=e=>{zoom=+e.target.value;render()};window.addEventListener("resize",render);
 for(const c of D.candidates){const r=el("tr");if(c.index===D.selected_candidate)r.className="selected";for(const s of [c.index+(c.index===D.selected_candidate?" · elegido":""),fmt(c.score,3),fmt(c.settings.target_lufs),c.qc.technical_pass?"OK":"No aprobado"])r.append(el("td",s));$("candidates").append(r)}
 for(const [f,e] of Object.entries(D.exports)){const p=el("p",f.toUpperCase()+" · "+fmt(e.metrics.loudness.input_i)+" LUFS · "+fmt(e.metrics.loudness.input_tp)+" dBTP");$("exports").append(p)}
+const lyrics=D.lyrics||{};const lm=lyrics.metadata||{};$("lyricsStatus").textContent=(lm.status||"No disponible")+" · "+(lm.note||lm.reason||"");$("lyricsText").textContent=lyrics.text||"Letra no disponible.";
 $("intelligence").textContent=JSON.stringify(D.intelligence,null,2);$("neural").textContent=JSON.stringify(D.neural,null,2);for(const w of D.warnings)$("warnings").append(el("p",w,"note"));selectTrack(D.tracks.find(t=>t.role==="master")||D.tracks[0]);render();
 </script></body></html>

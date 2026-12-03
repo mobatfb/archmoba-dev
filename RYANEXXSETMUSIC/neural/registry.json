@@ -61,6 +61,17 @@
       "role": "two_stem_separation",
       "install": "optional",
       "weights": "Third-party checkpoint; require explicit license review and user-supplied local checkpoint + config; not included in core setup"
+    },
+    "whisper": {
+      "label": "Faster-Whisper Small",
+      "source": "https://github.com/SYSTRAN/faster-whisper",
+      "terms": "https://huggingface.co/Systran/faster-whisper-small",
+      "package": "faster-whisper==1.2.1",
+      "torch": false,
+      "model": "Systran/faster-whisper-small",
+      "role": "multilingual_lyrics_transcription",
+      "install": "core",
+      "weights": "Official converted multilingual small model; local CPU INT8 inference; download only during explicit installation"
     }
   }
 }

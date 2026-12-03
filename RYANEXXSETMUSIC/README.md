@@ -44,3 +44,7 @@ Para sesión de voz e instrumental: `python scripts/render_pro.py projects/ACONT
 ## Intelligent Studio 0.5.0
 
 See [Neural setup](docs/NEURAL.md), [offline visualizer](docs/VISUALIZER.md) and [intelligent production](docs/INTELLIGENT.md). Named support vocals: `python auto.py voz.wav pista.mp3 apoyo.wav apoyo2.wav`. Each ZIP includes a standalone HTML viewer with measured waveform data. Neural weights are not bundled.
+
+## Automatic lyrics (0.5.1)
+
+Every autonomous project now includes `LETRA.txt`, lyric status and an offline lyric panel in the HTML viewer. Install the local ASR model using `python setup_neural.py --models whisper --accept-model-terms`. Existing lyrics are preserved. See [docs/LYRICS.md](docs/LYRICS.md).

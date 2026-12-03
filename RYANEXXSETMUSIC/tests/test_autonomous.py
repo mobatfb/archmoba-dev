@@ -37,6 +37,9 @@ class EndToEnd(unittest.TestCase):
             import zipfile
             html=result["visualizer"].read_text()
             self.assertIn('id="project-data"',html)
+            self.assertIn('id="lyricsText"',html)
+            self.assertTrue(result["lyrics"].is_file())
+            self.assertTrue((result["report"].parent/"LYRICS.json").is_file())
             self.assertNotIn("__RXX_EMBEDDED_DATA__",html)
             self.assertNotIn("fetch(",html)
             visual=json.loads((result["report"].parent/"VISUAL_SUMMARY.json").read_text())

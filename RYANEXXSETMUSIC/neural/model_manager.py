@@ -46,7 +46,7 @@ class Manager:
             p=subprocess.run([str(self.python(name)),"-m","neural.worker",name,str(a),str(b)],cwd=ROOT,
                              env=self.env(name,device),capture_output=True,text=True,timeout=timeout)
             if not b.exists():raise RuntimeError(p.stderr[-1800:] or "Worker did not return")
-            r=json.loads(b.read_text())
+            r=json.loads(b.read_text(encoding="utf-8"))
             if p.returncode or r.get("status")=="failed":raise RuntimeError(r.get("error",p.stderr[-1800:]))
             return r
     def run(self,name,req):
@@ -87,6 +87,7 @@ class Manager:
                                 "-ac","2",str(sample)],check=True,timeout=30)
                 req={"source":str(sample),"dest":str(t/"out.wav"),"folder":str(t/"stems")}
                 extra={}
+                if name=="whisper":req.update(setup=True,language="es")
                 if name=="roformer":
                     a,b=Path(checkpoint).resolve(),Path(config).resolve()
                     if a.name!=spec["model"] or not a.is_file() or not b.is_file():raise ValueError("Unsupported/missing checkpoint or config")

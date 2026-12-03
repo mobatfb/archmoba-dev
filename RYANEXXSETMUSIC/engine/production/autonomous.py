@@ -14,12 +14,12 @@ from .release import release
 from .visual_summary import build as build_visual
 from .html_visualizer import render as render_visual
 from .neural_router import Router
-from . import listening,references
+from . import listening,references,lyrics
 from engine.intelligence.musical import enrich,harmony
 
 def log(text):print(text,flush=True)
 
-def produce(manifest,pitch=None,key=None,candidates=5,separation="auto",neural_model=None,replay=False,neural_enabled=True):
+def produce(manifest,pitch=None,key=None,candidates=5,separation="auto",neural_model=None,replay=False,neural_enabled=True,lyrics_language="auto"):
     require_tools()
     manifest,p=project.load(manifest);root=manifest.parent
     if not 1<=candidates<=8:raise ValueError("Candidate count must be 1..8")
@@ -144,10 +144,13 @@ def produce(manifest,pitch=None,key=None,candidates=5,separation="auto",neural_m
             ff([*input_args(final),"-af",f"volume={min(0,-delta):.5f}dB","-t","45","-c:a","libmp3lame","-b:a","192k",str(out/"AB_MASTER.mp3")])
             advanced["listening_lab"]=listening.evaluate(out/exports["wav"]["file"],choice["mix"]["target_lufs"],choice["mix"]["ceiling_dbtp"])
             advanced["reference_selection"]=reference_choice
-            rev={"id":name,"status":"technical_pass","engine":"0.5.0","ffmpeg":run(["ffmpeg","-version"]).stdout.splitlines()[0],
+            log("Transcribing original lead vocal / preserving existing lyrics")
+            lyric_meta,lyric_text=lyrics.generate(root,reports,p["project"],project.resolve(root,p["tracks"][0]["path"]),offsets[0]/RATE,router.manager,neural_enabled,lyrics_language)
+            rev={"id":name,"status":"technical_pass","engine":"0.5.1","ffmpeg":run(["ffmpeg","-version"]).stdout.splitlines()[0],
                  "sample_rate":RATE,"length_samples":samples,"offset_samples":offsets,
                  "analysis":[compact(a) for a in analyses],"advanced":advanced,"plan":choice,
-                 "neural":nreport,"neural_models":router.events,"separation":sreport,"tracks":track_reports,
+                 "neural":nreport,"neural_models":router.events,"separation":sreport,
+                 "lyrics":{k:v for k,v in lyric_meta.items() if k!="segments"},"tracks":track_reports,
                  "candidates":alternatives,"selected":selected,"exports":exports,
                  "before_mix_metrics":before_q,"ab_gain_difference_db":delta,
                  "support_mix":selected.get("support_mix"),
@@ -157,13 +160,14 @@ def produce(manifest,pitch=None,key=None,candidates=5,separation="auto",neural_m
                  "warnings":["Technical QC is not artistic approval; check timing, lyrics and rights before release"]}
             log("Generating offline multitrack visualizer")
             visual=build_visual(p,rev,original,prepared,jobs,folder,out/exports["wav"]["file"],RATE)
+            visual["lyrics"]={"metadata":lyric_meta,"text":lyric_text}
             viewer,_=render_visual(visual,root,reports)
             rev["visualizer"]="VISUALIZADOR_PROYECTO.html"
             rev["visual_summary"]=str((reports/"VISUAL_SUMMARY.json").relative_to(root))
             project.save(reports/"QUALITY_REPORT.json",rev)
-            p["status"]="technical_pass";p["revisions"].append(rev);project.save(manifest,p)
+            p["status"]="technical_pass";p["lyrics"]={"file":"LETRA.txt","status":lyric_meta["status"],"sha256":lyric_meta["text_sha256"]};p["revisions"].append(rev);project.save(manifest,p)
             archive=project.archive(manifest,name)
-            log("Completed "+str(archive));return {"manifest":manifest,"revision":name,"output":out,"zip":archive,"report":reports/"QUALITY_REPORT.json","visualizer":viewer}
+            log("Completed "+str(archive));return {"manifest":manifest,"revision":name,"output":out,"zip":archive,"report":reports/"QUALITY_REPORT.json","visualizer":viewer,"lyrics":root/"LETRA.txt"}
     except Exception as exc:
         project.save(reports/"ERROR.json",{"status":"failed","error":str(exc)})
         # A partially written export is not a release. Keep it isolated for diagnosis.
