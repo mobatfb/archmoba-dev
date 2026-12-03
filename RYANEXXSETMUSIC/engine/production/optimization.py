@@ -36,7 +36,7 @@ def optimize(prepared,originals,tmp,cfg,samples,style,reference=None,count=5,spe
                 shifted=write(path,folder/f"v{j}.wav",f'volume={spec["vocal_gain_db"]:.4f}dB')
                 tracks.append((role,shifted))
             else:tracks.append((role,path))
-        raw,graph=mix(tracks,folder,spec["unmask"],samples)
+        raw,graph,support_mix=mix(tracks,folder,spec["unmask"],samples)
         q0=measure(raw,cfg["target_lufs"],ceiling)
         ratio=balance_proxy(folder/"vocals.wav",folder/"instrumental.wav",folder)
         gain=min(0.,-4-q0["loudness"]["input_tp"]) if q0["loudness"]["input_tp"] is not None else 0.
@@ -61,7 +61,7 @@ def optimize(prepared,originals,tmp,cfg,samples,style,reference=None,count=5,spe
         if not qc["technical_pass"]:score+=10000
         result={"index":i+1,"settings":spec,"score":float(score),"qc":qc,"metrics":q,
                 "premix_metrics":q0,"vocal_to_beat_rms_db":ratio,"gain_staging_db":gain,
-                "mix_graph":graph,"bus_graph":busgraph,"reference_matching":ref_report,"normalization":norm,
+                "mix_graph":graph,"support_mix":support_mix,"bus_graph":busgraph,"reference_matching":ref_report,"normalization":norm,
                 "stereo":stereo_report,"silence_guard":guard}
         candidates.append(result)
         if qc["technical_pass"] and (best is None or score<best[0]):

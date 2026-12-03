@@ -77,10 +77,27 @@ def group(paths,dest,samples):
     return dest
 
 def mix(tracks,tmp,unmask,samples):
-    vocals=[];instruments=[]
+    leads=[];supports=[];instruments=[]
     for role,path in tracks:
-        (vocals if role in ("vocal","backing","adlib","harmony") else instruments).append(path)
-    v=group(vocals,tmp/"vocals.wav",samples);b=group(instruments,tmp/"instrumental.wav",samples)
+        (leads if role=="vocal" else supports if role in ("backing","adlib","harmony") else instruments).append(path)
+    if not leads:raise ValueError("A lead vocal is required")
+    lead=group(leads,tmp/"lead.wav",samples)
+    support_meta={"count":len(supports),"gain_db":0.,"ducking_filter":None}
+    if supports:
+        backing=group(supports,tmp/"support-raw.wav",samples)
+        l=loudness(lead)["input_i"];s=loudness(backing)["input_i"]
+        # Aggregate loudness bound: stacked backing tracks must not bury the lead.
+        gain=min(0.,l-7.-s) if l is not None and s is not None else 0.
+        graph=(f"[0:a]volume={gain:.5f}dB[s];[s][1:a]sidechaincompress="
+               "threshold=0.045:ratio=2:attack=15:release=180:knee=2.8:mix=0.55,"
+               +length_filter(samples,RATE)+"[out]")
+        sb=tmp/"support-bus.wav"
+        ff([*input_args(backing),*input_args(lead),"-filter_complex",graph,"-map","[out]","-ar",RATE,"-ac",2,"-c:a","pcm_f32le",str(sb)])
+        v=group([lead,sb],tmp/"vocals.wav",samples)
+        support_meta.update(gain_db=gain,lead_lufs=l,raw_support_lufs=s,
+                            combined_support_target_relative_lufs=-7,ducking_filter=graph)
+    else:v=group([lead],tmp/"vocals.wav",samples)
+    b=group(instruments,tmp/"instrumental.wav",samples)
     raw=tmp/"raw-mix.wav";graph=dynamic_unmasking.graph(unmask)
     ff([*input_args(v),*input_args(b),"-filter_complex",graph,"-map","[out]","-ar",RATE,"-ac",2,"-c:a","pcm_f32le",str(raw)])
-    return raw,graph
+    return raw,graph,support_meta

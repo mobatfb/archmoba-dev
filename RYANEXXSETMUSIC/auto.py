@@ -3,10 +3,13 @@ import argparse
 from pathlib import Path
 from engine.production.autonomous import auto,produce
 from effects.pro.pitch_correction import MODES
+from engine.production.supports import support_extras
 ROOT=Path(__file__).resolve().parent
 def main():
     a=argparse.ArgumentParser(description=__doc__)
     a.add_argument("vocal",nargs="?");a.add_argument("beat",nargs="?")
+    a.add_argument("supports",nargs="*",help="Optional apoyo.wav, apoyo1.wav, apoyo2.wav, ...")
+    a.add_argument("--support",action="append",default=[],help="Additional named support WAV; repeat as needed")
     a.add_argument("--replay",help="Existing v2 .rxxmprj session; new revision")
     a.add_argument("--projects",default=str(ROOT/"projects"));a.add_argument("--name")
     a.add_argument("--pitch",choices=tuple(MODES),help="Default: automatically choose")
@@ -18,11 +21,13 @@ def main():
     try:
         args=dict(pitch=x.pitch,key=x.key,candidates=x.candidates,separation=x.stems,neural_model=x.neural_model)
         if x.replay:
+            if x.vocal or x.beat or x.supports or x.support:a.error("--replay uses the existing project inputs")
             result=produce(x.replay,replay=True,**args)
         else:
             if not x.vocal or not x.beat:a.error("Provide vocal.wav beat.mp3 or --replay project.rxxmprj")
             extras=[tuple(s.split("=",1)) for s in x.extra]
             if any(len(t)!=2 for t in extras):a.error("Extra format ROLE=FILE")
+            extras.extend(support_extras([*x.supports,*x.support]))
             result=auto(x.vocal,x.beat,x.projects,x.name,extras,x.reference,**args)
         for k,p in result.items():print(k,p)
     except (ValueError,RuntimeError,OSError) as e:a.exit(1,f"Production error: {e}\n")

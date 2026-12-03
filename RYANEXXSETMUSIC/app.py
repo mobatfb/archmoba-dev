@@ -11,6 +11,7 @@ from threading import BoundedSemaphore
 from engine.mastering import master
 from engine.presets import PROFILES
 from engine.production.autonomous import auto
+from engine.production.supports import support_extras,support_name,MAX_SUPPORTS
 
 ROOT = Path(__file__).resolve().parent
 MAX_UPLOAD = 200 * 1024 * 1024
@@ -99,11 +100,16 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("Carga multipart requerida, máximo 200 MB total.")
             message=BytesParser(policy=policy.default).parsebytes(
                 ("Content-Type: "+ctype+"\r\nMIME-Version: 1.0\r\n\r\n").encode()+self.rfile.read(length))
-            fields={};uploads={}
+            fields={};uploads={};support_uploads=[]
             for part in message.iter_parts():
                 key=part.get_param("name",header="content-disposition")
                 if key in ("vocal","beat"):
                     uploads[key]=(part.get_filename(),part.get_payload(decode=True))
+                elif key=="supports" and part.get_filename():
+                    if len(support_uploads)>=MAX_SUPPORTS:raise ValueError("Maximum 12 support WAVs")
+                    name=Path(part.get_filename().replace("\\","/")).name
+                    support_name(name)
+                    support_uploads.append((name,part.get_payload(decode=True)))
                 elif key in ("name","pitch","key"):
                     fields[key]=part.get_content()
             if set(uploads)!={"vocal","beat"}:
@@ -117,8 +123,14 @@ class Handler(BaseHTTPRequestHandler):
                     filename=re.sub(r"[^\w. -]","_",Path(name).stem)[:100]+suffix
                     folder=Path(tmp)/role;folder.mkdir()
                     paths[role]=folder/filename;paths[role].write_bytes(data)
+                support_files=[]
+                for i,(name,data) in enumerate(support_uploads):
+                    if not data:raise ValueError("Empty support file: "+name)
+                    folder=Path(tmp)/f"support{i}";folder.mkdir()
+                    path=folder/name;path.write_bytes(data);support_files.append(path)
                 result=auto(paths["vocal"],paths["beat"],ROOT/"projects",
                             fields.get("name") or Path(uploads["vocal"][0]).stem,
+                            extras=support_extras(support_files),
                             pitch=None if fields.get("pitch","auto")=="auto" else fields["pitch"],
                             key=fields.get("key") or None)
                 # Stream the finished archive without loading it all into memory.

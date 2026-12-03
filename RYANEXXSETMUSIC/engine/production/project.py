@@ -3,6 +3,7 @@ import hashlib,json,re,shutil,zipfile,os
 from datetime import datetime,timezone
 from pathlib import Path
 from engine.ffmpeg import local_input
+from .supports import SUPPORT_PATTERN
 
 def digest(path):
     h=hashlib.sha256()
@@ -30,6 +31,8 @@ def create(projects,vocal,beat,name=None,extras=(),reference=None):
     if len(extras)>12:raise ValueError("Maximum 12 optional extra tracks")
     allowed={"backing","adlib","harmony","drums","bass","other"}
     if any(role not in allowed for role,_ in extras):raise ValueError("Unknown extra track role")
+    inputs=[local_input(p) for _,p in extras]
+    if len(set([vocal,beat,*inputs]))!=len(inputs)+2:raise ValueError("Duplicate audio input")
     projects=Path(projects).resolve();projects.mkdir(parents=True,exist_ok=True)
     name=safe_name(name or vocal.stem);root=projects/name;i=2
     while True:
@@ -38,9 +41,12 @@ def create(projects,vocal,beat,name=None,extras=(),reference=None):
     (root/"originals").mkdir();(root/"exports").mkdir();(root/"reports").mkdir()
     tracks=[]
     for j,(role,src) in enumerate([("vocal",vocal),("beat",beat),*extras]):
-        tracks.append({"id":f"track{j+1}","role":role,**copy_input(root,src,f"{j+1:02d}_{role}")})
+        support=(role=="backing" and SUPPORT_PATTERN.fullmatch(Path(src).name) is not None)
+        label=Path(src).stem if support else f"{j+1:02d}_{role}"
+        if support and (root/"originals"/(label+".wav")).exists():raise ValueError("Duplicate support filename")
+        tracks.append({"id":f"track{j+1}","role":role,"support_voice":support,**copy_input(root,src,label)})
     ref=copy_input(root,reference,"reference") if reference else None
-    p={"schema":"rxxmprj/2.0","engine":"0.3.0","project":root.name,
+    p={"schema":"rxxmprj/2.0","engine":"0.4.1","project":root.name,
        "created_utc":datetime.now(timezone.utc).isoformat(),"tracks":tracks,"reference":ref,
        "revisions":[],"status":"inputs_ready"}
     manifest=root/(root.name+".rxxmprj");save(manifest,p)
