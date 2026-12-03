@@ -8,3 +8,7 @@
 # Las exportaciones se generan a partir del proyecto.
 */exports/*
 !*/exports/README.md
+
+# Versioned renders remain local unless separately authorized.
+*/exports/**
+!*/exports/README.md

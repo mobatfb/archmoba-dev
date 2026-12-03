@@ -1,0 +1,2 @@
+# Optional separation backend; model weights must be available to the runtime.
+demucs>=4,<5

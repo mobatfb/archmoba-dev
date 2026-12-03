@@ -26,6 +26,11 @@ def resolve(root, rel):
 def render(manifest, update=False):
     manifest=Path(manifest).resolve(); root=manifest.parent
     p=json.loads(manifest.read_text(encoding='utf-8'))
+    if p.get("schema")=="rxxmprj/2.0":
+        import sys
+        sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+        from engine.production.autonomous import produce
+        return produce(manifest,replay=True)
     if 'pro' in p:
         from render_pro import render as render_pro
         return render_pro(manifest)
