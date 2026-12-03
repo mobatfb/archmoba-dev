@@ -1,0 +1,66 @@
+{
+  "schema": 1,
+  "models": {
+    "demucs": {
+      "label": "HTDemucs",
+      "source": "https://github.com/facebookresearch/demucs",
+      "terms": "https://github.com/facebookresearch/demucs/blob/main/LICENSE",
+      "package": "demucs==4.0.1",
+      "torch": true,
+      "model": "htdemucs",
+      "role": "four_stem_separation",
+      "install": "core",
+      "weights": "Upstream model loader"
+    },
+    "deepfilternet": {
+      "label": "DeepFilterNet3",
+      "source": "https://github.com/Rikorose/DeepFilterNet",
+      "terms": "https://github.com/Rikorose/DeepFilterNet/blob/main/LICENSE",
+      "package": "deepfilternet==0.5.6",
+      "torch": true,
+      "model": "DeepFilterNet3",
+      "role": "voice_restoration",
+      "install": "core",
+      "weights": "Upstream model loader"
+    },
+    "crepe": {
+      "label": "CREPE (torchcrepe)",
+      "source": "https://github.com/maxrmorrison/torchcrepe",
+      "terms": "https://github.com/maxrmorrison/torchcrepe/blob/master/LICENSE",
+      "package": "torchcrepe==0.0.24",
+      "torch": true,
+      "model": "full",
+      "role": "vocal_f0",
+      "install": "core",
+      "weights": "Package assets"
+    },
+    "basicpitch": {
+      "label": "Basic Pitch",
+      "source": "https://github.com/spotify/basic-pitch",
+      "terms": "https://github.com/spotify/basic-pitch/blob/main/LICENSE",
+      "package": "basic-pitch[onnx]==0.4.0",
+      "torch": false,
+      "model": "ICASSP_2022",
+      "role": "polyphonic_note_analysis",
+      "install": "core",
+      "weights": "Package assets"
+    },
+    "rnnoise": {
+      "label": "RNNoise-compatible",
+      "source": "https://github.com/xiph/rnnoise",
+      "role": "voice_restoration",
+      "install": "local",
+      "weights": "User-supplied FFmpeg arnndn .rnnn; separate license required"
+    },
+    "roformer": {
+      "label": "BS-RoFormer",
+      "source": "https://github.com/nomadkaraoke/python-audio-separator",
+      "package": "audio-separator[cpu]",
+      "torch": false,
+      "model": "model_bs_roformer_ep_317_sdr_12.9755.ckpt",
+      "role": "two_stem_separation",
+      "install": "optional",
+      "weights": "Third-party checkpoint; require explicit license review and user-supplied local checkpoint + config; not included in core setup"
+    }
+  }
+}
