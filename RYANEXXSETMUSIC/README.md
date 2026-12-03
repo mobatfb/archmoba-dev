@@ -1,5 +1,5 @@
 # RYANEXXSETMUSIC
-Motor modular de masterización automática v0.2.0 PRO. Python 3.10+, NumPy y FFmpeg con ffprobe y libmp3lame; para afinación, FFmpeg compilado con rubberband. No requiere plugins comerciales.
+Motor modular de masterización automática v0.3.0 AUTONOMOUS STUDIO. Python 3.10+, NumPy y FFmpeg con ffprobe y libmp3lame; para afinación, FFmpeg compilado con rubberband. No requiere plugins comerciales.
 
 ## Inicio rápido
 Desde esta carpeta, instalar primero las dependencias con `python -m pip install -r requirements.txt`:
@@ -36,3 +36,7 @@ Nuevos módulos en `effects/pro/`: FFT denoise, compresión paralela, saturació
 Afinación opcional, solo voz monofónica: `python master.py input/voz.wav --source-type vocal --pitch recommended --key auto`. Modos: off, recommended, soft, natural, aggressive, robotic. Es una aproximación DSP; auto detecta notas y tonalidad de la voz con heurísticas, no analiza la tonalidad de la pista de acompañamiento. Si conoces la tonalidad usa `--key A:min` o `--key C:maj`. Revisa manualmente el resultado en rap hablado. La interfaz local permite elegir tipo de audio, modo y tonalidad.
 
 Para sesión de voz e instrumental: `python scripts/render_pro.py projects/ACONTECIMIENTOSV/ACONTECIMIENTOSV.rxxmprj --pitch recommended --key auto`. Requiere originales con los hashes del proyecto. Renderiza a exports/pro y guarda un .rxxmprj PRO adicional, sin modificar la versión 1.0.0. Usa `--fx-config` para sobreescribir parámetros: ver docs/PRO.md. Para una sesión aislada el informe JSON registra parámetros y mediciones. GitHub Actions es solo para pruebas de desarrollo.
+
+## Autonomous production
+
+`python auto.py voz.wav instrumental.mp3` creates a versioned `.rxxmprj` project and complete WAV/FLAC/MP3 release package. Use `python app.py` and visit http://127.0.0.1:8765/auto for the two-file local interface. Full manual: [docs/AUTONOMOUS.md](docs/AUTONOMOUS.md). Optional pretrained models are not bundled; automatic analysis is heuristic. Technical QC is not artistic release approval.
