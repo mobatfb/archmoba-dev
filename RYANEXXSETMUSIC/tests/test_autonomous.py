@@ -34,6 +34,16 @@ class EndToEnd(unittest.TestCase):
             self.assertEqual(digest(v),p["tracks"][0]["sha256"])
             self.assertEqual(digest(b),p["tracks"][1]["sha256"])
             self.assertTrue(result["zip"].is_file())
+            import zipfile
+            html=result["visualizer"].read_text()
+            self.assertIn('id="project-data"',html)
+            self.assertNotIn("__RXX_EMBEDDED_DATA__",html)
+            self.assertNotIn("fetch(",html)
+            visual=json.loads((result["report"].parent/"VISUAL_SUMMARY.json").read_text())
+            self.assertEqual(visual["tracks"][-1]["role"],"master")
+            self.assertTrue(any(abs(x[0])+abs(x[1])>0 for x in visual["tracks"][-1]["waveform"]["peaks"]))
+            with zipfile.ZipFile(result["zip"]) as archive:
+                self.assertIn(p["project"]+"/VISUALIZADOR_PROYECTO.html",archive.namelist())
             load(result["manifest"])
             self.assertEqual(probe(result["output"]/(p["project"]+"_MASTER.wav"))["duration_ts"],r["length_samples"])
             # Stored revision settings are sufficient for a new revision.

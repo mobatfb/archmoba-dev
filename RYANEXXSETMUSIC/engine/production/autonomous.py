@@ -11,6 +11,8 @@ from . import project,quality,neural,stems,supports
 from .multitrack import RATE,decoded,aligned,process_track,write
 from .optimization import optimize
 from .release import release
+from .visual_summary import build as build_visual
+from .html_visualizer import render as render_visual
 
 def log(text):print(text,flush=True)
 
@@ -126,10 +128,15 @@ def produce(manifest,pitch=None,key=None,candidates=5,separation="auto",neural_m
                  "support_timing":"Shared vocal timeline; starts must be aligned when recording/exporting",
                  "replay_of":last["id"] if last else None,
                  "warnings":["Technical QC is not artistic approval; check timing, lyrics and rights before release"]}
+            log("Generating offline multitrack visualizer")
+            visual=build_visual(p,rev,original,prepared,jobs,folder,out/exports["wav"]["file"],RATE)
+            viewer,_=render_visual(visual,root,reports)
+            rev["visualizer"]="VISUALIZADOR_PROYECTO.html"
+            rev["visual_summary"]=str((reports/"VISUAL_SUMMARY.json").relative_to(root))
             project.save(reports/"QUALITY_REPORT.json",rev)
             p["status"]="technical_pass";p["revisions"].append(rev);project.save(manifest,p)
             archive=project.archive(manifest,name)
-            log("Completed "+str(archive));return {"manifest":manifest,"revision":name,"output":out,"zip":archive,"report":reports/"QUALITY_REPORT.json"}
+            log("Completed "+str(archive));return {"manifest":manifest,"revision":name,"output":out,"zip":archive,"report":reports/"QUALITY_REPORT.json","visualizer":viewer}
     except Exception as exc:
         project.save(reports/"ERROR.json",{"status":"failed","error":str(exc)})
         # A partially written export is not a release. Keep it isolated for diagnosis.

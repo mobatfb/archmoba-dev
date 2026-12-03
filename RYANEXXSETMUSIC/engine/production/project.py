@@ -77,7 +77,7 @@ def archive(manifest,revision):
     root=Path(manifest).resolve().parent;out=root/"exports"/revision
     dest=out/(root.name+"_"+revision+"_PROJECT.zip")
     # Keep archive outside the set of files that will be added.
-    files=[Path(manifest),*sorted((root/"originals").rglob("*")),
+    files=[Path(manifest),root/"VISUALIZADOR_PROYECTO.html",*sorted((root/"originals").rglob("*")),
            *sorted(out.rglob("*")),*sorted((root/"reports"/revision).rglob("*"))]
     with zipfile.ZipFile(dest,"w",compression=zipfile.ZIP_DEFLATED,compresslevel=3,allowZip64=True) as z:
         for p in files:
