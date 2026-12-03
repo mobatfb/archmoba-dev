@@ -1,0 +1,103 @@
+{
+  "schema": "rxxmprj/1.0",
+  "project": "ACONTECIMIENTOSV",
+  "version": "1.0.0",
+  "created": "2026-12-02",
+  "engine": "RYANEXXSETMUSIC",
+  "session_type": "rap_vocal_beat_mix",
+  "sample_rate": 48000,
+  "length_samples": 9151312,
+  "alignment": {
+    "method": "original timeline, start at sample 0 for both tracks",
+    "vocal_offset_samples": 0,
+    "beat_offset_samples": 0,
+    "manual_review_required": true,
+    "time_stretch": false
+  },
+  "tracks": [
+    {
+      "id": "vocal",
+      "source": "originals/ACONTECIMIENTOSV.wav",
+      "sha256": "5f488a049ed89a92fa5c135a4576869b2934603271f1078f8b2e787850719a14",
+      "size_bytes": 73212602,
+      "target_lufs": -17,
+      "original_lufs": -22.03,
+      "original_dbtp": -2.97,
+      "filter": "aresample=48000,pan=stereo|c0=c0|c1=c0,highpass=f=75,equalizer=f=240:t=q:w=0.9:g=-2,equalizer=f=480:t=q:w=1.3:g=-0.8,equalizer=f=3000:t=q:w=0.9:g=1.8,treble=f=8500:g=0.8,deesser=i=0.20:m=0.35:f=0.5,acompressor=threshold=0.063:ratio=3:attack=12:release=130:knee=2.8:makeup=1:link=maximum,acompressor=threshold=0.22:ratio=2:attack=3:release=60:makeup=1,aecho=in_gain=1:out_gain=0.95:delays=43|79|123:decays=0.04|0.035|0.025",
+      "notes": "Fresh processing from original; no pitch correction; centered vocal, light ambience.",
+      "post_fx_lufs": -26.46,
+      "post_fx_dbtp": -6.19,
+      "gain_db": 9.46
+    },
+    {
+      "id": "beat",
+      "source": "originals/BASE DE RAP Hardcore Rules BEAT DE RAP BOOMBAP OLDSCHOOL HARDCORE USO LIBRE 2021.mp3",
+      "sha256": "5a33e5a3918ceb00a886b54cc5e5bdeaad314343f544d03907d5bd350637703f",
+      "size_bytes": 4528515,
+      "target_lufs": -17.8,
+      "original_lufs": -12.54,
+      "original_dbtp": 0.84,
+      "filter": "aresample=48000,highpass=f=25,equalizer=f=2400:t=q:w=0.9:g=-1.5",
+      "notes": "Stereo preserved; make space for vocal; no tempo changes.",
+      "post_fx_lufs": -12.79,
+      "post_fx_dbtp": 0.71,
+      "gain_db": -5.01
+    }
+  ],
+  "mix": {
+    "sidechain_filter": "sidechaincompress=threshold=0.045:ratio=2.2:attack=18:release=170:knee=2.8:detection=rms:mix=0.6",
+    "bus_filter": "alimiter=limit=0.95:attack=5:release=90:level=false:latency=true",
+    "notes": "Vocal-controlled instrumental ducking; retain original end and complete vocal duration.",
+    "filter_complex": "[0:a]volume=9.46dB,apad=whole_len=9151312,atrim=end_sample=9151312[v];[1:a]volume=-5.01dB,apad=whole_len=9151312,atrim=end_sample=9151312[b];[v]asplit=2[voice][sc];[b][sc]sidechaincompress=threshold=0.045:ratio=2.2:attack=18:release=170:knee=2.8:detection=rms:mix=0.6[duck];[voice][duck]amix=inputs=2:normalize=0:duration=first,alimiter=limit=0.95:attack=5:release=90:level=false:latency=true[out]"
+  },
+  "master": {
+    "target_lufs": -12,
+    "ceiling_dbtp": -1.3,
+    "normalizer_dbtp": -1.6,
+    "lra": 11,
+    "measured": {
+      "input_i": -15.69,
+      "input_tp": -0.08,
+      "input_lra": 7.1,
+      "input_thresh": -26.01,
+      "output_i": -12.84,
+      "output_tp": -1.6,
+      "output_lra": 5.5,
+      "output_thresh": -23.03,
+      "normalization_type": "dynamic",
+      "target_offset": 0.84
+    },
+    "filter": "loudnorm=I=-12:TP=-1.6:LRA=11:linear=true:measured_I=-15.69:measured_TP=-0.08:measured_LRA=7.1:measured_thresh=-26.01:offset=0.84,aresample=48000,apad=whole_len=9151312,atrim=end_sample=9151312"
+  },
+  "exports": [
+    {
+      "path": "exports/ACONTECIMIENTOSV_RYANEXX_MASTER.wav",
+      "codec_args": [
+        "-c:a",
+        "pcm_s24le"
+      ],
+      "gain_correction_db": 0,
+      "lufs": -14.64,
+      "dbtp": -1.53,
+      "lra": 5
+    },
+    {
+      "path": "exports/ACONTECIMIENTOSV_RYANEXX_MASTER.mp3",
+      "codec_args": [
+        "-c:a",
+        "libmp3lame",
+        "-b:a",
+        "320k"
+      ],
+      "gain_correction_db": 0,
+      "lufs": -14.64,
+      "dbtp": -1.43,
+      "lra": 5
+    }
+  ],
+  "originals_publication": {
+    "requested": true,
+    "repository_status": "pending_binary_upload",
+    "note": "Originals included unmodified in local package; GitHub connector cannot access the binary files. Confirm instrumental redistribution rights before public upload."
+  }
+}

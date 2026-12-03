@@ -1,0 +1,10 @@
+# Los originales de proyectos autorizados pueden incluirse en Git.
+!*/originals/*.wav
+!*/originals/*.mp3
+!*/originals/*.flac
+!*/originals/*.m4a
+!*/originals/*.aiff
+!*/originals/*.ogg
+# Las exportaciones se generan a partir del proyecto.
+*/exports/*
+!*/exports/README.md
