@@ -1,0 +1,13 @@
+{
+  "denoise_db": 5,
+  "noise_floor": -55,
+  "parallel_mix": 0.28,
+  "saturation_db": 1,
+  "transient": 0,
+  "unmask": 0.45,
+  "mid_db": 0,
+  "side_db": 0,
+  "clipper": 0.2,
+  "reference_strength": 0.65,
+  "silence_guard": true
+}

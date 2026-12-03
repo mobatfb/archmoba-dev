@@ -7,9 +7,11 @@ from .presets import load
 from .normalize import normalize
 from .exporter import export, CODECS
 from effects.chain import build
+from effects.pro.config import settings
+from effects.pro import pitch_correction, transient_shaper, silence_guard, reference_matching
 
 def master(source, output_dir, profile="auto", strength=0.65, fmt="wav",
-           target=None, ceiling=None, reference=None):
+           target=None, ceiling=None, reference=None, source_type="mix", pitch="off", pitch_key="auto", fx=None):
     require_tools()
     source = local_input(source)
     output_dir = Path(output_dir).resolve()
@@ -19,6 +21,10 @@ def master(source, output_dir, profile="auto", strength=0.65, fmt="wav",
     if fmt not in (*CODECS, "all"):
         raise ValueError("Formato inválido.")
     p = load(profile)
+    pro = settings(source_type, profile, fx)
+    if pitch not in pitch_correction.MODES or (pitch != "off" and source_type != "vocal"):
+        raise ValueError("La afinación solo se permite en voz aislada.")
+    pitch_correction.parse_key(pitch_key)
     target = float(p["lufs"] if target is None else target)
     ceiling = float(p["true_peak"] if ceiling is None else ceiling)
     if not -24 <= target <= -8 or not -3 <= ceiling <= -0.5:
@@ -41,11 +47,34 @@ def master(source, output_dir, profile="auto", strength=0.65, fmt="wav",
         bands = band_energy(decoded)
         ref_bands = band_energy(local_input(reference)) if reference else None
         eq = adapt(bands, p, ref_bands)
-        graph = build(p, eq, strength, info["channels"])
-        ff([*input_args(decoded), "-filter_complex", graph, "-map", "[out]",
+        ref_filters, ref_report = [], None
+        if reference and strength > 0:
+            reference_matching_amount = pro["reference_strength"] * strength
+            ref_filters, ref_report = reference_matching.match(decoded, local_input(reference), reference_matching_amount)
+            eq = {"low":0, "high":0}
+        source_fx = decoded
+        pitch_report = {"mode":"off","applied":False}
+        if pitch != "off":
+            tuned = tmp / "tuned.wav"
+            pitch_report = pitch_correction.apply(decoded, tuned, rate, info["channels"], samples, pitch, pitch_key)
+            source_fx = tuned
+        transient_report = None
+        if pro["transient"] * strength > 0:
+            transient = tmp / "transient.wav"
+            transient_report = transient_shaper.apply(source_fx, transient, rate, info["channels"], pro["transient"] * strength)
+            source_fx = transient
+        graph = build(p, eq, strength, info["channels"], pro, ref_filters)
+        ff([*input_args(source_fx), "-filter_complex", graph, "-map", "[out]",
             "-ar", rate, "-c:a", "pcm_f32le", str(processed)])
         stage_stats = normalize(processed, normalized, target, ceiling-0.2, lra, rate, samples)
-        report = {"version":"0.1.0", "source":source.name, "profile":profile,
+        guard_report = {"enabled":False}
+        if pro["silence_guard"]:
+            guarded = tmp / "guarded.wav"
+            guard_report = silence_guard.apply(decoded, normalized, guarded, rate, info["channels"])
+            normalized = guarded
+        report = {"version":"0.2.0","source_type":source_type,"pro_fx":pro,
+                  "pitch_correction":pitch_report,"transient_shaper":transient_report,
+                  "silence_guard":guard_report,"reference_matching":ref_report, "source":source.name, "profile":profile,
                   "strength":strength, "target_lufs":target, "ceiling_dbtp":ceiling,
                   "original":info, "decoded_samples":samples, "output_sample_rate":rate,
                   "before":before, "bands_db":bands, "reference_bands_db":ref_bands,

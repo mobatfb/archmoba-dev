@@ -1,0 +1,37 @@
+{
+  "off": {
+    "label": "Desactivado",
+    "strength": 0
+  },
+  "recommended": {
+    "label": "Recomendado",
+    "strength": 0.55,
+    "max_cents": 55,
+    "smoothing": 0.6,
+    "auto_fallback": "soft"
+  },
+  "soft": {
+    "label": "Suave",
+    "strength": 0.3,
+    "max_cents": 35,
+    "smoothing": 0.8
+  },
+  "natural": {
+    "label": "Natural",
+    "strength": 0.65,
+    "max_cents": 75,
+    "smoothing": 0.55
+  },
+  "aggressive": {
+    "label": "Agresivo",
+    "strength": 0.93,
+    "max_cents": 150,
+    "smoothing": 0.15
+  },
+  "robotic": {
+    "label": "Robótico",
+    "strength": 1,
+    "max_cents": 200,
+    "smoothing": 0
+  }
+}
