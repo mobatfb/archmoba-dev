@@ -74,5 +74,37 @@ def render(manifest, update=False):
         manifest.write_text(json.dumps(p,indent=2,ensure_ascii=False)+'\n',encoding='utf-8')
     return p
 
+def video_from_project(args):
+    from engine.video.render import render_video
+    from engine.video.reactive import Spectrum
+    manifest=Path(args.project).resolve(strict=True)
+    data=json.loads(manifest.read_text(encoding='utf-8'))
+    cfg=data.get('video_render',{})
+    def choose(flag,key,default=None):
+        if flag is not None:
+            return Path(flag)
+        value=cfg.get(key,default)
+        if value is None:
+            raise ValueError('Missing video input: '+key)
+        return resolve(manifest.parent,value)
+    master=choose(args.master_audio,'master')
+    template=choose(args.template,'template')
+    lyrics=choose(args.lyrics,'lyrics')
+    dest=choose(args.video_output,'output','exports/'+manifest.stem+'_FINAL.mp4')
+    spectrum=Spectrum(bass=float(cfg.get('bass',1.55)),transient=float(cfg.get('transient',.65)))
+    return render_video(master,template,lyrics,dest,args.title or cfg.get('title') or data.get('project',manifest.stem),spectrum)
+
 if __name__=='__main__':
-    ap=argparse.ArgumentParser();ap.add_argument('project');ap.add_argument('--measure',action='store_true',help='Measure and update recipe');a=ap.parse_args();render(a.project,a.measure)
+    ap=argparse.ArgumentParser()
+    ap.add_argument('project')
+    ap.add_argument('--measure',action='store_true',help='Measure and update recipe')
+    ap.add_argument('--render-video',action='store_true',help='Render existing master without changing the mix')
+    ap.add_argument('--master-audio');ap.add_argument('--template');ap.add_argument('--lyrics')
+    ap.add_argument('--video-output');ap.add_argument('--title')
+    a=ap.parse_args()
+    if a.render_video:
+        if a.measure:ap.error('--measure cannot be combined with --render-video')
+        print(video_from_project(a))
+    else:
+        if any((a.master_audio,a.template,a.lyrics,a.video_output,a.title)):ap.error('Video inputs require --render-video')
+        render(a.project,a.measure)

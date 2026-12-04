@@ -52,3 +52,7 @@ Every autonomous project now includes `LETRA.txt`, lyric status and an offline l
 ## Official artwork (0.5.2)
 
 All WAV/MP3/FLAC exports carry the default studio cover, without audio re-encoding. Each autonomous project and offline viewer includes COVER.jpg. See [docs/COVER.md](docs/COVER.md).
+
+## Reactive lyric video (0.5.3)
+
+Generate an MP4 from an existing master, animated template and synchronized SRT. The frame-synchronous spectrum uses actual stereo audio and accentuates bass and transients; see [docs/VIDEO.md](docs/VIDEO.md). The existing audio render is unchanged.
