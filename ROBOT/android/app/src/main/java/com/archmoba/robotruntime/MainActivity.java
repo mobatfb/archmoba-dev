@@ -28,7 +28,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 public final class MainActivity extends Activity {
     private static final String ORIGIN="https://robot.local", PAGE=ORIGIN+"/brain.html";
-    private static final int MEDIA=41,PICK=42,EXPORT=43,RESTORE=44,PACKAGE=45,VOICE=46;
+    private static final int MEDIA=41,PICK=42,EXPORT=43,RESTORE=44,PACKAGE=45,VOICE=46,VISION=47;
     private static final int BACKUP_MAX=PersonalStore.LIMIT+64;
     private ReleaseStore store; private PersonalStore personal; private PeerNetwork network;
     private volatile ReleaseStore.Bundle active; private volatile String updateStatus="En espera";
@@ -49,7 +49,7 @@ public final class MainActivity extends Activity {
     private HardwareBroker hardwareBroker; private ShortcutPublisher shortcutPublisher;
     private long lastRelayPublish=0;
     private boolean overlayPromptOpen=false,overlaySettingsPending=false;
-    private int pendingVoice=0;
+    private int pendingVoice=0,pendingVision=0;
     private PopupWindow chipPopup;
     @Override public void onCreate(Bundle state){
         super.onCreate(state);getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -129,6 +129,7 @@ public final class MainActivity extends Activity {
     }
     @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] grants){
         super.onRequestPermissionsResult(request,permissions,grants);
+        if(request==VISION){for(int g:grants)if(g!=PackageManager.PERMISSION_GRANTED){pendingVision=0;toast("Permisos de visión no autorizados");return;}if(grants.length==0){pendingVision=0;return;}ui.post(this::startPendingVision);return;}
         if(request==VOICE){if(grants.length==0||grants[0]!=PackageManager.PERMISSION_GRANTED){pendingVoice=0;toast("Micrófono no autorizado");}else ui.post(this::startPendingVoice);return;}
         if(request==MEDIA&&mediaRequest!=null){PermissionRequest p=mediaRequest;mediaRequest=null;boolean allowed=visible&&grants.length>0;for(int g:grants)allowed&=g==PackageManager.PERMISSION_GRANTED;if(allowed){try{p.grant(p.getResources());}catch(Exception ignored){}}else p.deny();}
     }
@@ -309,10 +310,31 @@ public final class MainActivity extends Activity {
             if("export".equals(action))passwordDialog(true);
             if("import".equals(action))passwordDialog(false);
             if("voice".equals(action))voiceDialog();
+            if("vision".equals(action))visionDialog();
         });
         chipPopup=new PopupWindow(panel,Math.min(ChipMenu.dp(this,300),getResources().getDisplayMetrics().widthPixels-ChipMenu.dp(this,24)),-2,true);
         chipPopup.setBackgroundDrawable(ChipMenu.background(0xff08131e,0xff65e7ff,18,this));chipPopup.setElevation(ChipMenu.dp(this,12));chipPopup.setOutsideTouchable(true);
         chipPopup.showAtLocation(anchor,Gravity.BOTTOM|Gravity.RIGHT,ChipMenu.dp(this,14),ChipMenu.dp(this,70));
+    }
+    private void visionDialog(){
+        new AlertDialog.Builder(this).setTitle("Visión flotante")
+          .setItems(new String[]{"Activar cámara frontal","Activar cámara trasera","Apagar cámara","Estado: "+FloatingVisionService.detail()},(d,i)->{
+            if(i==2){pendingVision=0;FloatingVisionService.stop(this);return;}
+            if(i>1)return;
+            if(!FloatingFaceService.enabled(this)||!Settings.canDrawOverlays(this)){toast("Activa primero el rostro flotante y su permiso.");return;}
+            if(BrainFaceState.voiceBlocked(BrainFaceState.read(getSharedPreferences("launcher-face",MODE_PRIVATE)))){toast("Reanuda el robot antes de activar la visión.");return;}
+            new AlertDialog.Builder(this).setTitle("Autorizar cámara fuera del robot")
+              .setMessage("La cámara elegida captará imágenes localmente mientras el rostro flotante esté activo y la pantalla desbloqueada. No se guardan ni envían imágenes. Una notificación permite apagarla. No se reinicia automáticamente. Solo úsala con consentimiento de las personas presentes.")
+              .setPositiveButton("Activar",(x,y)->{pendingVision=i+1;ArrayList<String> permissions=new ArrayList<>();if(checkSelfPermission(Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED)permissions.add(Manifest.permission.CAMERA);if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)permissions.add(Manifest.permission.POST_NOTIFICATIONS);if(permissions.isEmpty())startPendingVision();else requestPermissions(permissions.toArray(new String[0]),VISION);})
+              .setNegativeButton("Cancelar",null).show();
+          }).setNegativeButton("Cerrar",null).show();
+    }
+    private void startPendingVision(){
+        if(pendingVision==0||!visible||isFinishing())return;
+        int mode=pendingVision;pendingVision=0;
+        if(checkSelfPermission(Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED){toast("Autoriza la cámara en Ajustes.");return;}
+        if(!getSystemService(NotificationManager.class).areNotificationsEnabled()){toast("Habilita las notificaciones del robot para usar la visión flotante.");return;}
+        if(FloatingVisionService.start(this,mode))toast("Visión preparada. Ve a Inicio para probarla.");else toast("Android no permitió iniciar la visión.");
     }
     private void voiceDialog(){
         boolean local=Build.VERSION.SDK_INT>=31&&android.speech.SpeechRecognizer.isOnDeviceRecognitionAvailable(this);
@@ -335,17 +357,17 @@ public final class MainActivity extends Activity {
         if(!FloatingFaceService.startIfAllowed(this)){toast("Android no pudo iniciar el rostro flotante. Revisa el permiso.");return;}
         // The service remains controllable from this menu even when notification permission is denied.
     }
-    @Override protected void onStart(){super.onStart();FloatingFaceService.hostVisible(true);}
-    @Override protected void onStop(){super.onStop();FloatingFaceService.hostVisible(false);}
+    @Override protected void onStart(){super.onStart();FloatingFaceService.hostVisible(true);FloatingVisionService.hostVisible(true);}
+    @Override protected void onStop(){super.onStop();FloatingFaceService.hostVisible(false);FloatingVisionService.hostVisible(false);}
     @Override protected void onPostResume(){
         super.onPostResume();
-        startPendingVoice();
+        startPendingVoice();startPendingVision();
         if(overlaySettingsPending){overlaySettingsPending=false;if(!Settings.canDrawOverlays(this)){FloatingFaceService.disable(this);toast("Rostro flotante sin autorización. Puedes activarlo en el menú.");}}
         if(FloatingFaceService.enabled(this)&&Settings.canDrawOverlays(this))startFloatingFace();
         else if(!FloatingFaceService.settings(this).getBoolean(FloatingFaceService.ASKED,false))ui.postDelayed(()->{if(visible&&!isFinishing())configureFloatingFace(false);},800);
     }
     @Override protected void onResume(){super.onResume();visible=true;if(hardwareBroker!=null)hardwareBroker.resume();if(web!=null){web.onResume();web.evaluateJavascript("if(window.robotResume)window.robotResume();if(window.robotFaceStateSync)window.robotFaceStateSync();if(window.robotVisionStateSync)window.robotVisionStateSync()",null);}}
     @Override protected void onPause(){visible=false;if(hardwareBroker!=null)hardwareBroker.pause();if(web!=null){web.evaluateJavascript("if(typeof stopVision==='function')stopVision();if(typeof stopMic==='function')stopMic();if(window.robotFaceStateSync)window.robotFaceStateSync();if(window.robotVisionStateSync)window.robotVisionStateSync();",null);web.onPause();}super.onPause();}
-    @Override public void onBackPressed(){if(web!=null){new AlertDialog.Builder(this).setTitle("Robot").setItems(new String[]{"Regresar al rostro","Recuperación","Rostro flotante","Voz del robot","Cerrar aplicación"},(d,i)->{if(i==0)web.evaluateJavascript("document.getElementById('panel').hidden=true",null);if(i==1)recoveryScreen("Configuración y recuperación");if(i==2)configureFloatingFace(true);if(i==3)voiceDialog();if(i==4)finish();}).show();}else if(active!=null)openBrain(active);else super.onBackPressed();}
+    @Override public void onBackPressed(){if(web!=null){new AlertDialog.Builder(this).setTitle("Robot").setItems(new String[]{"Regresar al rostro","Recuperación","Rostro flotante","Voz del robot","Visión flotante","Cerrar aplicación"},(d,i)->{if(i==0)web.evaluateJavascript("document.getElementById('panel').hidden=true",null);if(i==1)recoveryScreen("Configuración y recuperación");if(i==2)configureFloatingFace(true);if(i==3)voiceDialog();if(i==4)visionDialog();if(i==5){FloatingVisionService.stop(this);finish();}}).show();}else if(active!=null)openBrain(active);else super.onBackPressed();}
     @Override protected void onDestroy(){if(chipPopup!=null)chipPopup.dismiss();epoch++;disposeWeb();if(network!=null)network.close();if(hardwareBroker!=null)hardwareBroker.close();worker.shutdownNow();if(pendingPassword!=null)Arrays.fill(pendingPassword,'\0');super.onDestroy();}
 }

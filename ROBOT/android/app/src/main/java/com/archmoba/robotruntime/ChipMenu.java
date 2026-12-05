@@ -29,6 +29,7 @@ final class ChipMenu {
         item(c,l,"Exportar conciencia","Guardar respaldo cifrado","export",action);
         item(c,l,"Importar conciencia","Restaurar desde un archivo","import",action);
         item(c,l,"Voz y micrófono","Activar, comprobar o apagar","voice",action);
+        item(c,l,"Visión flotante","Frontal, trasera o apagar","vision",action);
         return l;
     }
     private static void item(Context c,LinearLayout l,String title,String sub,String key,Consumer<String> action){

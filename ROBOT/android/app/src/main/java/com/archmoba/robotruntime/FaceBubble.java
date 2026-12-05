@@ -16,14 +16,16 @@ final class FaceBubble extends View {
     void setLevel(float v){volume=v;invalidate();}
     private void fill(int c){p.reset();p.setAntiAlias(true);p.setFilterBitmap(true);p.setColor(c);}
     private void stroke(int c,float w){fill(c);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(w);p.setStrokeCap(Paint.Cap.ROUND);}
-    private void drawCameraOff(Canvas c){
-        // Single crossed camera glyph, not a control. Same meaning as the app indicator.
+    private void drawCamera(Canvas c){
+        int vision=FloatingVisionService.state();
+        int color=vision==FloatingVisionService.FRONT||vision==FloatingVisionService.REAR?0xff64f2a2:vision==FloatingVisionService.STARTING?0xffffd36c:0xff8995a0;
+        // Exactly one indicator; green only after a real camera frame.
         fill(0xff071019);c.drawCircle(22,22,8,p);
-        stroke(0xff8995a0,1.15f);
+        stroke(color,1.15f);
+        if(vision==FloatingVisionService.FRONT){c.drawRoundRect(16,16,28,28,2,2,p);c.drawLine(20,21,20,22,p);c.drawLine(24,21,24,22,p);c.drawArc(19,22,25,26,10,160,false,p);return;}
         Path camera=new Path();camera.moveTo(16,19);camera.lineTo(19,19);camera.lineTo(20.2f,17);camera.lineTo(23.8f,17);camera.lineTo(25,19);camera.lineTo(28,19);camera.lineTo(28,27);camera.lineTo(16,27);camera.close();c.drawPath(camera,p);
         c.drawCircle(22,23,2.2f,p);
-        stroke(0xff071019,3);c.drawLine(15,15,29,29,p);
-        stroke(0xff8995a0,1.3f);c.drawLine(15,15,29,29,p);
+        if(vision!=FloatingVisionService.REAR){stroke(0xff071019,3);c.drawLine(15,15,29,29,p);stroke(color,1.3f);c.drawLine(15,15,29,29,p);}
     }
     @Override protected void onDraw(Canvas c){
         super.onDraw(c);long now=SystemClock.uptimeMillis();float t=(now%60000)/1000f;
@@ -50,7 +52,7 @@ final class FaceBubble extends View {
         if(!resting&&!unknown&&(state==CompanionVoice.READY||state==CompanionVoice.HEARING)){float a=state==CompanionVoice.HEARING?volume:.1f;for(int j=0;j<3;j++){float len=3+j*2+a*10;stroke(cyan,1.4f);c.drawLine(19+j*3,64-len/2,19+j*3,64+len/2,p);c.drawLine(81-j*3,64-len/2,81-j*3,64+len/2,p);}}
         fill(0x60ffffff);p.setShader(new LinearGradient(13,13,36,34,0x88ffffff,0x00ffffff,Shader.TileMode.CLAMP));path.reset();path.moveTo(12,34);path.quadTo(10,11,35,11);path.lineTo(52,11);path.quadTo(23,15,12,34);c.drawPath(path,p);c.restore();
         stroke(rim,1.3f);c.drawRoundRect(shell,22,22,p);
-        drawCameraOff(c); // Native floating service does not open a camera.
+        drawCamera(c);
         int status=state==CompanionVoice.READY||state==CompanionVoice.HEARING?0xff64f2a2:state==CompanionVoice.ERROR?0xffffa76b:state==CompanionVoice.THINKING?0xffb29aff:state==CompanionVoice.TALKING?cyan:state==CompanionVoice.ARMED?0xffffd36c:0xff8995a0;
         fill(0xff071019);c.drawCircle(78,22,6,p);fill(status);c.drawCircle(78,22,3.1f,p);
         if(state==CompanionVoice.OFF||state==CompanionVoice.ERROR){stroke(0xff071019,1.3f);c.drawLine(75,19,81,25,p);}
