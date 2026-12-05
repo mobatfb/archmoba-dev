@@ -55,3 +55,6 @@ El rostro flotante conserva animación, marco luminoso e indicadores reales de v
 
 ## Arrastre restaurado (Runtime 1.4.2)
 El flotante conserva el diseño limpio de 1.4.1. Un toque abre la aplicación completa y arrastrar mueve la burbuja sin abrir la aplicación; recuerda su posición. Sin chip ni menú externo, sin acciones de pulsación larga. El chip permanece dentro de la aplicación. No cambia el cerebro firmado ni la memoria.
+
+## Estado compartido del rostro (Runtime 1.4.3)
+El host observa el estado real del cerebro firmado (activo, descanso, pausa o desconocido). El flotante usa un render de ojos cerrados generado por el mismo cerebro cuando descansa, independiente del icono de launcher. No inventa un despertar durante la suspensión del WebView: conserva el último estado confirmado y se actualiza al reanudar. Antes de recibir estado muestra una expresión neutra. Las sesiones de voz se detienen al entrar en descanso/pausa y no se reanudan automáticamente. Se conserva el toque para abrir, arrastre y posición, y chip solo dentro de la aplicación. El observador local lee el estado; no cambia ni vuelve a firmar el cerebro ni modifica la identidad. La prueba física sigue pendiente.

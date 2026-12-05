@@ -38,7 +38,7 @@ public final class FloatingFaceService extends Service {
     private Bitmap loadedBitmap;
     private final Runnable check=new Runnable(){@Override public void run(){sync();if(instance==FloatingFaceService.this)handler.postDelayed(this,3000);}};
     private final BroadcastReceiver screen=new BroadcastReceiver(){@Override public void onReceive(Context c,Intent i){if(Intent.ACTION_SCREEN_OFF.equals(i.getAction())){if(voice!=null)voice.stop("Micrófono apagado · pantalla bloqueada");detach();}else sync();}};
-    private final SharedPreferences.OnSharedPreferenceChangeListener faceChanges=(p,k)->{if("faceRevision".equals(k)||"name".equals(k)){handler.post(()->{if(instance==this){refreshFace();}});}};
+    private final SharedPreferences.OnSharedPreferenceChangeListener faceChanges=(p,k)->{if("faceRevision".equals(k)||"name".equals(k)||BrainFaceState.KEY.equals(k)||BrainFaceState.REST_REV.equals(k)){handler.post(()->{if(instance==this){refreshFace();}});}};
     static SharedPreferences settings(Context c){return c.getSharedPreferences(PREFS,Context.MODE_PRIVATE);}
     static boolean enabled(Context c){return settings(c).getBoolean(ENABLED,false);}
     static boolean startIfAllowed(Context c){
@@ -78,7 +78,9 @@ public final class FloatingFaceService extends Service {
             NotificationChannel channel=new NotificationChannel(CHANNEL,"Rostro flotante",NotificationManager.IMPORTANCE_LOW);channel.setDescription("Rostro y estado de voz autorizado");notifications.createNotificationChannel(channel);
             if(i!=null&&VOICE_STOP.equals(i.getAction()))voice.stop("Micrófono apagado");
             if(i!=null&&VOICE_START.equals(i.getAction())){
-                if(hostVisible&&unlocked()&&checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED){
+                if(BrainFaceState.voiceBlocked(BrainFaceState.read(faces))){
+                    voice.stop("Micrófono apagado · cerebro en descanso o pausa");foreground(false);Toast.makeText(this,"El robot está descansando o en pausa. Inicia voz cuando esté activo.",Toast.LENGTH_LONG).show();
+                }else if(hostVisible&&unlocked()&&checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED){
                     voice.stop("Micrófono apagado");foreground(true);voice.arm(i.getIntExtra("mode",1));
                     Toast.makeText(this,"Sesión preparada. Ve a Inicio para hablar.",Toast.LENGTH_LONG).show();
                 }else{voice.stop("Abre el robot para autorizar voz");foreground(false);}
@@ -109,6 +111,7 @@ public final class FloatingFaceService extends Service {
         if(!enabled(this)||!Settings.canDrawOverlays(this)){detach();stopSelf();return;}
         if(!unlocked()){if(voice.armed())voice.stop("Micrófono apagado · pantalla bloqueada");detach();return;}
         if(hostVisible){voice.hostShown();detach();return;}
+        if(BrainFaceState.voiceBlocked(BrainFaceState.read(faces))&&voice.armed())voice.stop("Micrófono apagado · cerebro en descanso o pausa");
         voice.hostHidden();
         if(!added)attach();
         else if(!touching){bounds();lp.x=FloatingPosition.pixel(xFraction,maxX);lp.y=FloatingPosition.pixel(yFraction,maxY);updateWindow();}
@@ -167,14 +170,19 @@ public final class FloatingFaceService extends Service {
     private void updateWindow(){if(added&&bubble!=null)try{wm.updateViewLayout(bubble,lp);}catch(RuntimeException e){detach();}}
     private void refreshFace(){
         if(bubble==null)return;
-        String revision=faces.getString("faceRevision",faces.getString("applied",""));
+        String brainState=BrainFaceState.read(faces);bubble.setBrainState(brainState);
+        if(BrainFaceState.voiceBlocked(brainState)&&voice.armed())voice.stop("Micrófono apagado · cerebro en descanso o pausa");
+        boolean rest=BrainFaceState.resting(brainState);
+        String imageRevision=rest?faces.getString(BrainFaceState.REST_REV,""):faces.getString("faceRevision",faces.getString("applied",""));
+        String revision=brainState+"|"+imageRevision;
         if(revision.equals(loadedRevision))return;
         try{
-            File f=new File(getFilesDir(),"launcher-face.png");byte[] png=ReleaseStore.read(new AtomicFile(f).openRead(),256*1024);
+            if(BrainFaceState.UNKNOWN.equals(brainState)||(rest&&imageRevision.isEmpty()))throw new IOException("No state image");
+            File f=new File(getFilesDir(),rest?BrainFaceState.REST_FILE:"launcher-face.png");byte[] png=ReleaseStore.read(new AtomicFile(f).openRead(),256*1024);
             BitmapFactory.Options b=new BitmapFactory.Options();b.inJustDecodeBounds=true;BitmapFactory.decodeByteArray(png,0,png.length,b);if(b.outWidth!=256||b.outHeight!=256)throw new IOException("Invalid face");
             Bitmap next=BitmapFactory.decodeByteArray(png,0,png.length);if(next==null)throw new IOException("Invalid bitmap");
             bubble.setImageBitmap(next);if(loadedBitmap!=null)loadedBitmap.recycle();loadedBitmap=next;loadedRevision=revision;
-        }catch(Exception e){bubble.setImageBitmap(null);loadedRevision=null;}
+        }catch(Exception e){bubble.setImageBitmap(null);if(loadedBitmap!=null){loadedBitmap.recycle();loadedBitmap=null;}loadedRevision=revision;}
         bubble.setContentDescription(faces.getString("name","robot")+" · "+voiceStatus+" · Toca para abrir o arrastra para mover");
     }
     private void detach(){

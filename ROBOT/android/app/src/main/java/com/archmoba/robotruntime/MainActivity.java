@@ -90,6 +90,7 @@ public final class MainActivity extends Activity {
                 if("GET".equals(request.getMethod())&&PAGE.equals(request.getUrl().toString()))return new WebResourceResponse("text/html","UTF-8",new ByteArrayInputStream(b.html));
                 return new WebResourceResponse("text/plain","UTF-8",403,"Blocked",Collections.emptyMap(),new ByteArrayInputStream(new byte[0]));
             }
+            @Override public void onPageFinished(WebView view,String url){if(token==epoch&&view==web&&PAGE.equals(url))installFaceStateObserver(view);}
             @Override public boolean shouldOverrideUrlLoading(WebView view,WebResourceRequest request){return !PAGE.equals(request.getUrl().toString());}
             @Override public boolean onRenderProcessGone(WebView view,RenderProcessGoneDetail detail){ui.post(()->{if(token==epoch)failedBoot("El motor gráfico se cerró");});return true;}
         });
@@ -104,6 +105,12 @@ public final class MainActivity extends Activity {
         cp.setMargins(0,0,ChipMenu.dp(this,16),ChipMenu.dp(this,16));frame.addView(chip,cp);chip.setOnClickListener(v->showChipMenu(chip));
         setContentView(frame);w.loadUrl(PAGE);
         ui.postDelayed(()->{if(token==epoch&&store.prefs.getBoolean("pending",false))failedBoot("El cerebro no confirmó el inicio");},18000);
+    }
+    private void installFaceStateObserver(WebView view){
+        try{
+            String script=new String(ReleaseStore.read(getAssets().open("face-state.js"),32*1024),StandardCharsets.UTF_8);
+            view.evaluateJavascript(script,null);
+        }catch(Exception e){android.util.Log.w("RobotRuntime","Face-state observer unavailable",e);}
     }
     private void failedBoot(String reason){
         ReleaseStore.Bundle previous=store.prefs.getBoolean("pending",false)?store.rollback():null;
@@ -239,7 +246,7 @@ public final class MainActivity extends Activity {
     private int temperature(){Intent i=registerReceiver(null,new IntentFilter(Intent.ACTION_BATTERY_CHANGED));return i==null?-1:i.getIntExtra(BatteryManager.EXTRA_TEMPERATURE,-1);}
     private final class Bridge{
         final int token;Bridge(int t){token=t;}boolean valid(){return token==epoch&&active!=null;}
-        @JavascriptInterface public String info(){if(!valid())return "{}";ReleaseStore.Bundle b=active;return obj("runtime","1.4.2","abi",ReleaseStore.ABI,"version",b.version,"sequence",b.sequence,"battery",battery(),"temperatureTenthsC",temperature(),"memoryCount",personal.count(),"hardware",hardware(),"peers",network.snapshot(),"updateStatus",updateStatus).toString();}
+        @JavascriptInterface public String info(){if(!valid())return "{}";ReleaseStore.Bundle b=active;return obj("runtime","1.4.3","abi",ReleaseStore.ABI,"version",b.version,"sequence",b.sequence,"battery",battery(),"temperatureTenthsC",temperature(),"memoryCount",personal.count(),"hardware",hardware(),"peers",network.snapshot(),"updateStatus",updateStatus).toString();}
         @JavascriptInterface public String identity(){return valid()?personal.identity():"null";}
         @JavascriptInterface public String birth(String n){try{return valid()?personal.birth(n):"null";}catch(Exception e){return "null";}}
         @JavascriptInterface public String remember(String j){try{return valid()?personal.remember(j):"{\"ok\":false}";}catch(Exception e){return obj("ok",false,"error",message(e)).toString();}}
@@ -253,6 +260,9 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public void activate(String id){if(valid())MainActivity.this.activate(id,token);}
         @JavascriptInterface public String capabilities(){return valid()?HardwareBroker.capabilities().toString():"{}";}
         @JavascriptInterface public String resource(String op,String raw){try{return valid()?hardwareBroker.request(op,new JSONObject(raw),visible).toString():"{}";}catch(Exception e){return obj("ok",false,"error",message(e)).toString();}}
+        @JavascriptInterface public boolean reportBrainFace(String state,String png){
+            return valid()&&BrainFaceState.publish(MainActivity.this,state,png);
+        }
         @JavascriptInterface public String publishLauncherIcon(String png){
             if(!valid()||!visible||shortcutPublisher==null)return obj("ok",false,"error","No disponible en esta sesión").toString();
             try{JSONObject id=new JSONObject(personal.identity());return shortcutPublisher.publish(id.getString("name"),png).toString();}catch(Exception e){return obj("ok",false,"error","Identidad no inicializada").toString();}
@@ -332,8 +342,8 @@ public final class MainActivity extends Activity {
         if(FloatingFaceService.enabled(this)&&Settings.canDrawOverlays(this))startFloatingFace();
         else if(!FloatingFaceService.settings(this).getBoolean(FloatingFaceService.ASKED,false))ui.postDelayed(()->{if(visible&&!isFinishing())configureFloatingFace(false);},800);
     }
-    @Override protected void onResume(){super.onResume();visible=true;if(hardwareBroker!=null)hardwareBroker.resume();if(web!=null){web.onResume();web.evaluateJavascript("if(window.robotResume)window.robotResume()",null);}}
-    @Override protected void onPause(){visible=false;if(hardwareBroker!=null)hardwareBroker.pause();if(web!=null){web.evaluateJavascript("if(typeof stopVision==='function')stopVision();if(typeof stopMic==='function')stopMic();",null);web.onPause();}super.onPause();}
+    @Override protected void onResume(){super.onResume();visible=true;if(hardwareBroker!=null)hardwareBroker.resume();if(web!=null){web.onResume();web.evaluateJavascript("if(window.robotResume)window.robotResume();if(window.robotFaceStateSync)window.robotFaceStateSync()",null);}}
+    @Override protected void onPause(){visible=false;if(hardwareBroker!=null)hardwareBroker.pause();if(web!=null){web.evaluateJavascript("if(typeof stopVision==='function')stopVision();if(typeof stopMic==='function')stopMic();if(window.robotFaceStateSync)window.robotFaceStateSync();",null);web.onPause();}super.onPause();}
     @Override public void onBackPressed(){if(web!=null){new AlertDialog.Builder(this).setTitle("Robot").setItems(new String[]{"Regresar al rostro","Recuperación","Rostro flotante","Voz del robot","Cerrar aplicación"},(d,i)->{if(i==0)web.evaluateJavascript("document.getElementById('panel').hidden=true",null);if(i==1)recoveryScreen("Configuración y recuperación");if(i==2)configureFloatingFace(true);if(i==3)voiceDialog();if(i==4)finish();}).show();}else if(active!=null)openBrain(active);else super.onBackPressed();}
     @Override protected void onDestroy(){if(chipPopup!=null)chipPopup.dismiss();epoch++;disposeWeb();if(network!=null)network.close();if(hardwareBroker!=null)hardwareBroker.close();worker.shutdownNow();if(pendingPassword!=null)Arrays.fill(pendingPassword,'\0');super.onDestroy();}
 }

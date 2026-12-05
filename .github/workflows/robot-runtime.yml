@@ -31,6 +31,7 @@ jobs:
           node ROBOT/tests/test_cognition.js
           node ROBOT/tests/test_autonomy.js
           node ROBOT/tests/test_launcher_icon.js
+          node ROBOT/tests/test_face_state.js
           javac -d /tmp/robot-position ROBOT/android/app/src/main/java/com/archmoba/robotruntime/FloatingPosition.java ROBOT/tests/FloatingPositionTest.java
           java -cp /tmp/robot-position com.archmoba.robotruntime.FloatingPositionTest
           javac -d /tmp/robot-voice ROBOT/android/app/src/main/java/com/archmoba/robotruntime/VoiceRules.java ROBOT/tests/VoiceRulesTest.java
