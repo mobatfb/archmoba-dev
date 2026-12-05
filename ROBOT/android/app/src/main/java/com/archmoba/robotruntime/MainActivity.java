@@ -28,7 +28,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 public final class MainActivity extends Activity {
     private static final String ORIGIN="https://robot.local", PAGE=ORIGIN+"/brain.html";
-    private static final int MEDIA=41,PICK=42,EXPORT=43,RESTORE=44,PACKAGE=45;
+    private static final int MEDIA=41,PICK=42,EXPORT=43,RESTORE=44,PACKAGE=45,VOICE=46;
     private static final int BACKUP_MAX=PersonalStore.LIMIT+64;
     private ReleaseStore store; private PersonalStore personal; private PeerNetwork network;
     private volatile ReleaseStore.Bundle active; private volatile String updateStatus="En espera";
@@ -49,8 +49,11 @@ public final class MainActivity extends Activity {
     private HardwareBroker hardwareBroker; private ShortcutPublisher shortcutPublisher;
     private long lastRelayPublish=0;
     private boolean overlayPromptOpen=false,overlaySettingsPending=false;
+    private int pendingVoice=0;
+    private String pendingChipAction=null;
+    private PopupWindow chipPopup;
     @Override public void onCreate(Bundle state){
-        super.onCreate(state);getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        super.onCreate(state);pendingChipAction=chipAction(getIntent());getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         try{
             store=new ReleaseStore(this);personal=new PersonalStore(this);shortcutPublisher=new ShortcutPublisher(this);
             hardwareBroker=new HardwareBroker(this);network=new PeerNetwork(this,()->store.shareable(),()->store.publicHints(),()->{if(active==null)requestUpdate(true);else event(obj("type","peer"));});
@@ -97,7 +100,10 @@ public final class MainActivity extends Activity {
             @Override public boolean onJsConfirm(WebView v,String url,String text,JsResult result){new AlertDialog.Builder(MainActivity.this).setMessage(text).setPositiveButton("Aceptar",(d,i)->result.confirm()).setNegativeButton("Cancelar",(d,i)->result.cancel()).setOnCancelListener(d->result.cancel()).show();return true;}
             @Override public boolean onJsAlert(WebView v,String url,String text,JsResult result){new AlertDialog.Builder(MainActivity.this).setMessage(text).setPositiveButton("Aceptar",(d,i)->result.confirm()).setOnCancelListener(d->result.cancel()).show();return true;}
         });
-        setContentView(w);w.loadUrl(PAGE);
+        FrameLayout frame=new FrameLayout(this);frame.addView(w,new FrameLayout.LayoutParams(-1,-1));
+        ChipMenu.Chip chip=new ChipMenu.Chip(this);FrameLayout.LayoutParams cp=new FrameLayout.LayoutParams(ChipMenu.dp(this,46),ChipMenu.dp(this,46),Gravity.BOTTOM|Gravity.RIGHT);
+        cp.setMargins(0,0,ChipMenu.dp(this,16),ChipMenu.dp(this,16));frame.addView(chip,cp);chip.setOnClickListener(v->showChipMenu(chip));
+        setContentView(frame);w.loadUrl(PAGE);
         ui.postDelayed(()->{if(token==epoch&&store.prefs.getBoolean("pending",false))failedBoot("El cerebro no confirmó el inicio");},18000);
     }
     private void failedBoot(String reason){
@@ -115,6 +121,7 @@ public final class MainActivity extends Activity {
     }
     @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] grants){
         super.onRequestPermissionsResult(request,permissions,grants);
+        if(request==VOICE){if(grants.length==0||grants[0]!=PackageManager.PERMISSION_GRANTED){pendingVoice=0;toast("Micrófono no autorizado");}else ui.post(this::startPendingVoice);return;}
         if(request==MEDIA&&mediaRequest!=null){PermissionRequest p=mediaRequest;mediaRequest=null;boolean allowed=visible&&grants.length>0;for(int g:grants)allowed&=g==PackageManager.PERMISSION_GRANTED;if(allowed){try{p.grant(p.getResources());}catch(Exception ignored){}}else p.deny();}
     }
     // ABI 2: brain chooses when to probe, orders known URLs, ranks opaque candidates and activates.
@@ -193,9 +200,9 @@ public final class MainActivity extends Activity {
     private void choosePackage(){Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.addCategory(Intent.CATEGORY_OPENABLE);i.setType("*/*");startActivityForResult(i,PACKAGE);}
     private void chooseFile(String mime){Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.addCategory(Intent.CATEGORY_OPENABLE);i.setType("image/*".equals(mime)?"image/*":"*/*");startActivityForResult(i,PICK);}
     private void passwordDialog(boolean export){
-        if(export&&"null".equals(personal.identity())){toast("Todavía no existe identidad");return;}if(!export&&!"null".equals(personal.identity())){toast("Importa únicamente en una instalación sin identidad");return;}
+        if(export&&"null".equals(personal.identity())){toast("Todavía no existe identidad");return;}if(!export&&!"null".equals(personal.identity())){new AlertDialog.Builder(this).setTitle("Conciencia protegida").setMessage("Ya existe una identidad. Exporta primero su conciencia y conserva el archivo y la contraseña. Para no sobrescribir recuerdos, la importación se permite únicamente en una instalación sin identidad.").setPositiveButton("Exportar conciencia",(d,i)->passwordDialog(true)).setNegativeButton("Cerrar",null).show();return;}
         EditText e=new EditText(this);e.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        new AlertDialog.Builder(this).setTitle(export?"Cifrar respaldo":"Descifrar respaldo").setMessage("Contraseña de al menos 12 caracteres. No se conserva ni se envía.").setView(e).setNegativeButton("Cancelar",null).setPositiveButton("Continuar",(d,j)->{
+        new AlertDialog.Builder(this).setTitle(export?"Exportar conciencia":"Importar conciencia").setMessage("Contraseña de al menos 12 caracteres. No se conserva ni se envía.").setView(e).setNegativeButton("Cancelar",null).setPositiveButton("Continuar",(d,j)->{
             char[] p=e.getText().toString().toCharArray();e.setText("");if(p.length<12){Arrays.fill(p,'\0');toast("Contraseña demasiado corta");return;}
             if(pendingPassword!=null)Arrays.fill(pendingPassword,'\0');pendingPassword=p;
             Intent in=new Intent(export?Intent.ACTION_CREATE_DOCUMENT:Intent.ACTION_OPEN_DOCUMENT);in.addCategory(Intent.CATEGORY_OPENABLE);in.setType("application/octet-stream");if(export)in.putExtra(Intent.EXTRA_TITLE,"robot.brain.enc");startActivityForResult(in,export?EXPORT:RESTORE);
@@ -233,7 +240,7 @@ public final class MainActivity extends Activity {
     private int temperature(){Intent i=registerReceiver(null,new IntentFilter(Intent.ACTION_BATTERY_CHANGED));return i==null?-1:i.getIntExtra(BatteryManager.EXTRA_TEMPERATURE,-1);}
     private final class Bridge{
         final int token;Bridge(int t){token=t;}boolean valid(){return token==epoch&&active!=null;}
-        @JavascriptInterface public String info(){if(!valid())return "{}";ReleaseStore.Bundle b=active;return obj("runtime","1.3.0","abi",ReleaseStore.ABI,"version",b.version,"sequence",b.sequence,"battery",battery(),"temperatureTenthsC",temperature(),"memoryCount",personal.count(),"hardware",hardware(),"peers",network.snapshot(),"updateStatus",updateStatus).toString();}
+        @JavascriptInterface public String info(){if(!valid())return "{}";ReleaseStore.Bundle b=active;return obj("runtime","1.4.0","abi",ReleaseStore.ABI,"version",b.version,"sequence",b.sequence,"battery",battery(),"temperatureTenthsC",temperature(),"memoryCount",personal.count(),"hardware",hardware(),"peers",network.snapshot(),"updateStatus",updateStatus).toString();}
         @JavascriptInterface public String identity(){return valid()?personal.identity():"null";}
         @JavascriptInterface public String birth(String n){try{return valid()?personal.birth(n):"null";}catch(Exception e){return "null";}}
         @JavascriptInterface public String remember(String j){try{return valid()?personal.remember(j):"{\"ok\":false}";}catch(Exception e){return obj("ok",false,"error",message(e)).toString();}}
@@ -275,7 +282,7 @@ public final class MainActivity extends Activity {
         if(!manual&&p.getBoolean(FloatingFaceService.ASKED,false))return;
         overlayPromptOpen=true;
         new AlertDialog.Builder(this).setTitle("Rostro flotante")
-          .setMessage("Permite que el robot esté contigo sobre otras aplicaciones. Podrás moverlo y tocarlo para abrirlo. No usará cámara ni micrófono en segundo plano.")
+          .setMessage("Permite que el robot esté contigo sobre otras aplicaciones. Podrás moverlo y tocarlo para abrirlo. No usa cámara. El micrófono permanece apagado salvo que autorices una sesión de voz por separado.")
           .setPositiveButton("Activar",(d,w)->{
             p.edit().putBoolean(FloatingFaceService.ASKED,true).putBoolean(FloatingFaceService.ENABLED,true).apply();
             if(Settings.canDrawOverlays(this)){startFloatingFace();return;}
@@ -283,6 +290,47 @@ public final class MainActivity extends Activity {
             catch(RuntimeException ex){overlaySettingsPending=false;FloatingFaceService.disable(this);toast("Autoriza Mostrar sobre otras aplicaciones desde Ajustes.");}
           }).setNegativeButton("Ahora no",(d,w)->{p.edit().putBoolean(FloatingFaceService.ASKED,true).apply();FloatingFaceService.disable(this);})
           .setOnDismissListener(d->overlayPromptOpen=false).show();
+    }
+    private static String chipAction(Intent i){
+        if(i==null)return null;String a=i.getAction();
+        return FloatingFaceService.EXPORT.equals(a)||FloatingFaceService.IMPORT.equals(a)||FloatingFaceService.VOICE_MENU.equals(a)?a:null;
+    }
+    @Override protected void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);pendingChipAction=chipAction(i);if(visible)ui.post(this::consumeChipAction);}
+    private void consumeChipAction(){
+        if(!visible||isFinishing()||personal==null||pendingChipAction==null)return;
+        String a=pendingChipAction;pendingChipAction=null;setIntent(new Intent(this,MainActivity.class));
+        if(FloatingFaceService.EXPORT.equals(a))passwordDialog(true);
+        else if(FloatingFaceService.IMPORT.equals(a))passwordDialog(false);
+        else if(FloatingFaceService.VOICE_MENU.equals(a))voiceDialog();
+    }
+    private void showChipMenu(View anchor){
+        if(chipPopup!=null)chipPopup.dismiss();
+        LinearLayout panel=ChipMenu.panel(this,action->{
+            if(chipPopup!=null)chipPopup.dismiss();
+            if("export".equals(action))passwordDialog(true);
+            if("import".equals(action))passwordDialog(false);
+            if("voice".equals(action))voiceDialog();
+        });
+        chipPopup=new PopupWindow(panel,Math.min(ChipMenu.dp(this,300),getResources().getDisplayMetrics().widthPixels-ChipMenu.dp(this,24)),-2,true);
+        chipPopup.setBackgroundDrawable(ChipMenu.background(0xff08131e,0xff65e7ff,18,this));chipPopup.setElevation(ChipMenu.dp(this,12));chipPopup.setOutsideTouchable(true);
+        chipPopup.showAtLocation(anchor,Gravity.BOTTOM|Gravity.RIGHT,ChipMenu.dp(this,14),ChipMenu.dp(this,70));
+    }
+    private void voiceDialog(){
+        boolean local=Build.VERSION.SDK_INT>=31&&android.speech.SpeechRecognizer.isOnDeviceRecognitionAvailable(this);
+        new AlertDialog.Builder(this).setTitle("Voz del robot")
+          .setMessage("Escucha local: hasta cinco minutos, en español, responde a tu nombre para el robot o FUTUREO. La alternativa del sistema puede enviar audio a su proveedor: una sola consulta. No se conservan audios ni transcripciones en ROBOT. Respuestas verbales básicas, no inteligencia conversacional general. Se detiene al bloquear la pantalla o volver a abrir el robot.")
+          .setItems(new String[]{local?"Escucha local · 5 minutos":"Escucha local · no disponible","Una consulta con servicio del sistema (puede usar Internet)","Apagar micrófono"},(d,i)->{
+            if(i==2){pendingVoice=0;FloatingFaceService.stopVoice();return;}
+            if(i==0&&!local){toast("No hay reconocimiento de voz local instalado.");return;}
+            if(!FloatingFaceService.enabled(this)||!Settings.canDrawOverlays(this)){toast("Activa primero el rostro flotante y su permiso.");return;}
+            pendingVoice=i+1;
+            if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},VOICE);else startPendingVoice();
+          }).setNegativeButton("Cerrar",null).show();
+    }
+    private void startPendingVoice(){
+        if(pendingVoice==0||!visible||isFinishing()||checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED)return;
+        int mode=pendingVoice;pendingVoice=0;
+        if(!FloatingFaceService.startVoice(this,mode))toast("Android no pudo iniciar la sesión de voz.");
     }
     private void startFloatingFace(){
         if(!FloatingFaceService.startIfAllowed(this)){toast("Android no pudo iniciar el rostro flotante. Revisa el permiso.");return;}
@@ -292,12 +340,14 @@ public final class MainActivity extends Activity {
     @Override protected void onStop(){super.onStop();FloatingFaceService.hostVisible(false);}
     @Override protected void onPostResume(){
         super.onPostResume();
+        startPendingVoice();
+        ui.post(this::consumeChipAction);
         if(overlaySettingsPending){overlaySettingsPending=false;if(!Settings.canDrawOverlays(this)){FloatingFaceService.disable(this);toast("Rostro flotante sin autorización. Puedes activarlo en el menú.");}}
         if(FloatingFaceService.enabled(this)&&Settings.canDrawOverlays(this))startFloatingFace();
         else if(!FloatingFaceService.settings(this).getBoolean(FloatingFaceService.ASKED,false))ui.postDelayed(()->{if(visible&&!isFinishing())configureFloatingFace(false);},800);
     }
     @Override protected void onResume(){super.onResume();visible=true;if(hardwareBroker!=null)hardwareBroker.resume();if(web!=null){web.onResume();web.evaluateJavascript("if(window.robotResume)window.robotResume()",null);}}
     @Override protected void onPause(){visible=false;if(hardwareBroker!=null)hardwareBroker.pause();if(web!=null){web.evaluateJavascript("if(typeof stopVision==='function')stopVision();if(typeof stopMic==='function')stopMic();",null);web.onPause();}super.onPause();}
-    @Override public void onBackPressed(){if(web!=null){new AlertDialog.Builder(this).setTitle("Robot").setItems(new String[]{"Regresar al rostro","Recuperación","Rostro flotante","Cerrar aplicación"},(d,i)->{if(i==0)web.evaluateJavascript("document.getElementById('panel').hidden=true",null);if(i==1)recoveryScreen("Configuración y recuperación");if(i==2)configureFloatingFace(true);if(i==3)finish();}).show();}else if(active!=null)openBrain(active);else super.onBackPressed();}
-    @Override protected void onDestroy(){epoch++;disposeWeb();if(network!=null)network.close();if(hardwareBroker!=null)hardwareBroker.close();worker.shutdownNow();if(pendingPassword!=null)Arrays.fill(pendingPassword,'\0');super.onDestroy();}
+    @Override public void onBackPressed(){if(web!=null){new AlertDialog.Builder(this).setTitle("Robot").setItems(new String[]{"Regresar al rostro","Recuperación","Rostro flotante","Voz del robot","Cerrar aplicación"},(d,i)->{if(i==0)web.evaluateJavascript("document.getElementById('panel').hidden=true",null);if(i==1)recoveryScreen("Configuración y recuperación");if(i==2)configureFloatingFace(true);if(i==3)voiceDialog();if(i==4)finish();}).show();}else if(active!=null)openBrain(active);else super.onBackPressed();}
+    @Override protected void onDestroy(){if(chipPopup!=null)chipPopup.dismiss();epoch++;disposeWeb();if(network!=null)network.close();if(hardwareBroker!=null)hardwareBroker.close();worker.shutdownNow();if(pendingPassword!=null)Arrays.fill(pendingPassword,'\0');super.onDestroy();}
 }
