@@ -110,6 +110,8 @@ public final class MainActivity extends Activity {
         try{
             String script=new String(ReleaseStore.read(getAssets().open("face-state.js"),32*1024),StandardCharsets.UTF_8);
             view.evaluateJavascript(script,null);
+            String visionScript=new String(ReleaseStore.read(getAssets().open("vision-state.js"),32*1024),StandardCharsets.UTF_8);
+            view.evaluateJavascript(visionScript,null);
         }catch(Exception e){android.util.Log.w("RobotRuntime","Face-state observer unavailable",e);}
     }
     private void failedBoot(String reason){
@@ -246,7 +248,7 @@ public final class MainActivity extends Activity {
     private int temperature(){Intent i=registerReceiver(null,new IntentFilter(Intent.ACTION_BATTERY_CHANGED));return i==null?-1:i.getIntExtra(BatteryManager.EXTRA_TEMPERATURE,-1);}
     private final class Bridge{
         final int token;Bridge(int t){token=t;}boolean valid(){return token==epoch&&active!=null;}
-        @JavascriptInterface public String info(){if(!valid())return "{}";ReleaseStore.Bundle b=active;return obj("runtime","1.4.3","abi",ReleaseStore.ABI,"version",b.version,"sequence",b.sequence,"battery",battery(),"temperatureTenthsC",temperature(),"memoryCount",personal.count(),"hardware",hardware(),"peers",network.snapshot(),"updateStatus",updateStatus).toString();}
+        @JavascriptInterface public String info(){if(!valid())return "{}";ReleaseStore.Bundle b=active;return obj("runtime","1.4.4","abi",ReleaseStore.ABI,"version",b.version,"sequence",b.sequence,"battery",battery(),"temperatureTenthsC",temperature(),"memoryCount",personal.count(),"hardware",hardware(),"peers",network.snapshot(),"updateStatus",updateStatus).toString();}
         @JavascriptInterface public String identity(){return valid()?personal.identity():"null";}
         @JavascriptInterface public String birth(String n){try{return valid()?personal.birth(n):"null";}catch(Exception e){return "null";}}
         @JavascriptInterface public String remember(String j){try{return valid()?personal.remember(j):"{\"ok\":false}";}catch(Exception e){return obj("ok",false,"error",message(e)).toString();}}
@@ -342,8 +344,8 @@ public final class MainActivity extends Activity {
         if(FloatingFaceService.enabled(this)&&Settings.canDrawOverlays(this))startFloatingFace();
         else if(!FloatingFaceService.settings(this).getBoolean(FloatingFaceService.ASKED,false))ui.postDelayed(()->{if(visible&&!isFinishing())configureFloatingFace(false);},800);
     }
-    @Override protected void onResume(){super.onResume();visible=true;if(hardwareBroker!=null)hardwareBroker.resume();if(web!=null){web.onResume();web.evaluateJavascript("if(window.robotResume)window.robotResume();if(window.robotFaceStateSync)window.robotFaceStateSync()",null);}}
-    @Override protected void onPause(){visible=false;if(hardwareBroker!=null)hardwareBroker.pause();if(web!=null){web.evaluateJavascript("if(typeof stopVision==='function')stopVision();if(typeof stopMic==='function')stopMic();if(window.robotFaceStateSync)window.robotFaceStateSync();",null);web.onPause();}super.onPause();}
+    @Override protected void onResume(){super.onResume();visible=true;if(hardwareBroker!=null)hardwareBroker.resume();if(web!=null){web.onResume();web.evaluateJavascript("if(window.robotResume)window.robotResume();if(window.robotFaceStateSync)window.robotFaceStateSync();if(window.robotVisionStateSync)window.robotVisionStateSync()",null);}}
+    @Override protected void onPause(){visible=false;if(hardwareBroker!=null)hardwareBroker.pause();if(web!=null){web.evaluateJavascript("if(typeof stopVision==='function')stopVision();if(typeof stopMic==='function')stopMic();if(window.robotFaceStateSync)window.robotFaceStateSync();if(window.robotVisionStateSync)window.robotVisionStateSync();",null);web.onPause();}super.onPause();}
     @Override public void onBackPressed(){if(web!=null){new AlertDialog.Builder(this).setTitle("Robot").setItems(new String[]{"Regresar al rostro","Recuperación","Rostro flotante","Voz del robot","Cerrar aplicación"},(d,i)->{if(i==0)web.evaluateJavascript("document.getElementById('panel').hidden=true",null);if(i==1)recoveryScreen("Configuración y recuperación");if(i==2)configureFloatingFace(true);if(i==3)voiceDialog();if(i==4)finish();}).show();}else if(active!=null)openBrain(active);else super.onBackPressed();}
     @Override protected void onDestroy(){if(chipPopup!=null)chipPopup.dismiss();epoch++;disposeWeb();if(network!=null)network.close();if(hardwareBroker!=null)hardwareBroker.close();worker.shutdownNow();if(pendingPassword!=null)Arrays.fill(pendingPassword,'\0');super.onDestroy();}
 }

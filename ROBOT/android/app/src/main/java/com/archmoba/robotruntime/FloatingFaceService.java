@@ -62,7 +62,7 @@ public final class FloatingFaceService extends Service {
         if(Build.VERSION.SDK_INT>=30){try{android.view.Display d=getSystemService(DisplayManager.class).getDisplay(Display.DEFAULT_DISPLAY);if(d!=null)windowContext=createDisplayContext(d).createWindowContext(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,null);}catch(RuntimeException ignored){}}
         wm=(WindowManager)windowContext.getSystemService(WINDOW_SERVICE);size=dp(86);slop=ViewConfiguration.get(windowContext).getScaledTouchSlop();
         voice=new CompanionVoice(this,(state,detail)->{
-            voiceStatus=detail;if(bubble!=null){bubble.setVoiceState(state);bubble.setContentDescription(faces.getString("name","robot")+" · "+detail+" · Toca para abrir o arrastra para mover");}
+            voiceStatus=detail;if(bubble!=null){bubble.setVoiceState(state);bubble.setContentDescription(faces.getString("name","robot")+" · "+detail+" · Cámara apagada · Toca para abrir o arrastra para mover");}
             if((state==CompanionVoice.OFF||state==CompanionVoice.ERROR)&&micForeground)try{foreground(false);}catch(RuntimeException ignored){}
             if(notifications!=null)try{notifications.notify(NOTIFICATION,notification());}catch(RuntimeException ignored){}
         },()->faces.getString("name","ROBOT"),value->{if(bubble!=null)bubble.setLevel(value);});
@@ -183,7 +183,7 @@ public final class FloatingFaceService extends Service {
             Bitmap next=BitmapFactory.decodeByteArray(png,0,png.length);if(next==null)throw new IOException("Invalid bitmap");
             bubble.setImageBitmap(next);if(loadedBitmap!=null)loadedBitmap.recycle();loadedBitmap=next;loadedRevision=revision;
         }catch(Exception e){bubble.setImageBitmap(null);if(loadedBitmap!=null){loadedBitmap.recycle();loadedBitmap=null;}loadedRevision=revision;}
-        bubble.setContentDescription(faces.getString("name","robot")+" · "+voiceStatus+" · Toca para abrir o arrastra para mover");
+        bubble.setContentDescription(faces.getString("name","robot")+" · "+voiceStatus+" · Cámara apagada · Toca para abrir o arrastra para mover");
     }
     private void detach(){
         if(added&&bubble!=null)try{wm.removeViewImmediate(bubble);}catch(RuntimeException ignored){}

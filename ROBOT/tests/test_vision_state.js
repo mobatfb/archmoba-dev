@@ -1,0 +1,22 @@
+const assert=require("node:assert/strict"),fs=require("node:fs"),vm=require("node:vm");
+const source=fs.readFileSync("ROBOT/android/app/src/main/assets/vision-state.js","utf8");
+let timer,observer,indicator,videoEvent={},docEvent={},windowEvent={};
+const badge={style:{}},pause={textContent:"Pausar actividad y sentidos"};
+const track={readyState:"live",enabled:true,muted:false,label:"",getSettings(){return {facingMode:this.facing};},getCapabilities(){return {facingMode:this.caps||[]};}};
+const streamObj={getVideoTracks(){return [track];}};
+const video={srcObject:streamObj,readyState:2,paused:false,videoWidth:480,addEventListener(e,fn){videoEvent[e]=fn;}};
+const header={appendChild(i){indicator=i;}};
+const document={hidden:false,querySelector(){return header;},getElementById(id){return id==="badge"?badge:id==="pauseAll"?pause:id==="camera"?video:null;},createElement(){return {style:{},dataset:{},setAttribute(k,v){this[k]=v;}};},addEventListener(e,fn){docEvent[e]=fn;}};
+const s={document,streamObj,MutationObserver:class{constructor(fn){observer=fn;}observe(){}},setInterval(fn){timer=fn;},addEventListener(e,fn){windowEvent[e]=fn;}};
+s.window=s;vm.createContext(s);vm.runInContext("let ident={name:'Robot'},awake=true,stream=null;",s);vm.runInContext(source,s);
+function check(state){timer();assert.equal(indicator.dataset.vision,state);}
+check("off");vm.runInContext("stream=streamObj",s);
+track.facing="user";check("front");track.facing="environment";check("rear");
+track.facing=undefined;track.label="Camera 0, facing back";check("rear");track.label="Camera 1, facing front";check("front");
+track.label="camera 1";track.caps=["user","environment"];check("unknown");
+track.caps=["user"];check("front");track.caps=[];track.label="front/back";check("unknown");
+track.facing="user";track.muted=true;check("off");track.muted=false;track.enabled=false;check("off");track.enabled=true;track.readyState="ended";check("off");track.readyState="live";
+video.readyState=1;check("off");video.readyState=2;video.paused=true;check("off");video.paused=false;check("front");
+document.hidden=true;docEvent.visibilitychange();assert.equal(indicator.dataset.vision,"off");document.hidden=false;check("front");
+vm.runInContext("awake=false",s);check("off");vm.runInContext("awake=true",s);pause.textContent="Reanudar autonomía";check("off");pause.textContent="Pausar actividad y sentidos";check("front");
+windowEvent.pagehide();assert.equal(indicator.dataset.vision,"off");console.log("Vision indicator OK");
