@@ -1,64 +1,165 @@
 <script>
 (function(){
 "use strict";
-const core=new RobotCognition.Brain(parse(call("loadCognition"),null));let lastVisual="",lastSound="",lastVisualAt=0,lastSoundAt=0,lastSave=0,dirty=false,lastAuto=0,pausedByEnergy=false,autoStarting=false,lastAction="",lastContext="awake",lastMotion=null,motion=0;
-const setDirty=()=>{dirty=true;};
-function save(force=false){if(!dirty&&!force)return;if(!force&&Date.now()-lastSave<15000)return;const r=parse(call("saveCognition",JSON.stringify(core.snapshot())),{});if(r.ok){dirty=false;lastSave=Date.now();}}
-function observeCore(kind,features,label=""){const t=Date.now();const r=core.observe(kind,features,label,t);if(!r)return null;if(kind==="vision"){lastVisual=r.id;lastVisualAt=t;if(lastSound&&t-lastSoundAt<2500)core.connect(r.id,lastSound);}if(kind==="audio"){lastSound=r.id;lastSoundAt=t;if(lastVisual&&t-lastVisualAt<2500)core.connect(r.id,lastVisual);}setDirty();return r;}
-const nav=document.querySelector("nav");const tab=document.createElement("button");tab.textContent="Evolución";tab.onclick=()=>{showTab("evolution");updatePanel();};nav.append(tab);
-const section=document.createElement("div");section.className="tab";section.id="evolution";section.hidden=true;section.innerHTML='<h2>Aprendizaje adaptativo</h2><section><label><input id="autoLearn" type="checkbox" style="width:auto"> Aprender y explorar patrones automáticamente durante la sesión</label><label><input id="autoVision" type="checkbox" style="width:auto"> Reanudar visión al despertar (si autorizaste cámara)</label><label><input id="autoAudio" type="checkbox" style="width:auto"> Reanudar audición al despertar (requiere consentimiento de sesión)</label><p id="cognitiveState"></p><p class="muted">No hay vocabulario inicial. Se forman grupos de estímulos, asociaciones y predicciones; el razonamiento se limita al dominio de este experimento.</p></section><section><h3>Retroalimentación y habilidades</h3><input id="skillName" maxlength="100" placeholder="Nombre que deseas enseñar"><div class="row"><button id="learnSkill">Enseñar apariencia actual</button><button id="trySkill">Intentar habilidad</button><button id="goodSkill">Bien</button><button id="badSkill">Corregir</button></div><p id="skillResult" class="muted"></p><label>Forma de ojos<select id="eyeShape"><option value="rounded">Redondeados</option><option value="oval">Ovalados</option><option value="square">Cuadrados</option></select></label><label>Tamaño de ojos<input id="eyeScale" type="range" min="50" max="180" value="100"></label><button id="explore">Probar una nueva apariencia</button></section><section><h3>Conceptos adquiridos</h3><input id="conceptQuery" placeholder="Buscar concepto"><pre id="concepts"></pre><h3>Predicción y asociaciones</h3><pre id="relations"></pre></section>';
-$("panel").append(section);
-window.robotAppearance=()=>core.s.appearance;const settings=core.s.settings;settings.autonomy=!!settings.autonomy;settings.vision=!!settings.vision;settings.audio=false;
-$("autoLearn").checked=settings.autonomy;$("autoVision").checked=settings.vision;$("autoAudio").checked=false;
-for(const [id,k] of [["autoLearn","autonomy"],["autoVision","vision"],["autoAudio","audio"]])$(id).onchange=()=>{settings[k]=$(id).checked;setDirty();save(true);if(k==="vision"&&settings.vision)resumeSenses();};
-const colors=["#65e7ff","#97e1ab","#b99aff","#f8bf68","#ff89ad"];
-function appState(){return {eyeColor,art:art?JSON.parse(JSON.stringify(art)):null,shape:core.s.appearance.shape||"rounded",scale:core.s.appearance.scale||1};}
-function applyAppearance(a){if(!a||typeof a!=="object")return;if(/^#[a-f0-9]{6}$/i.test(a.eyeColor||"")){eyeColor=a.eyeColor;$("eyeColor").value=eyeColor;}if(a.art&&Array.isArray(a.art.cells)&&a.art.cells.length===576){art=a.art;}else if(a.art===null)art=null;if(["rounded","oval","square"].includes(a.shape))core.s.appearance.shape=a.shape;if(Number.isFinite(a.scale))core.s.appearance.scale=Math.max(.5,Math.min(1.8,a.scale));$("eyeShape").value=core.s.appearance.shape||"rounded";$("eyeScale").value=(core.s.appearance.scale||1)*100;setDirty();}
-if(core.s.appearance.current)applyAppearance(core.s.appearance.current);
-$("eyeShape").onchange=()=>{core.s.appearance.shape=$("eyeShape").value;setDirty();};
-$("eyeScale").oninput=()=>{core.s.appearance.scale=+$("eyeScale").value/100;setDirty();};
-function explore(){if(!awake)return;lastContext="awake:"+String(lastVisual||"none");lastAction=core.choose(lastContext,colors);eyeColor=lastAction;$("eyeColor").value=eyeColor;core.s.lastAction=lastAction;core.s.appearance.current=appState();setDirty();updatePanel();}
-$("explore").onclick=explore;
-$("learnSkill").onclick=()=>{let name=$("skillName").value;const ok=core.teachSkill(name,lastVisual,[{kind:"appearance",value:appState()}]);if(ok){setDirty();save(true)}$("skillResult").textContent=ok?"Habilidad guardada a partir de tu demostración.":"Escribe una etiqueta de enseñanza."};
-$("trySkill").onclick=()=>{let name=$("skillName").value.trim();let p=core.plan(name);if(!p.length){$("skillResult").textContent="No existe todavía una habilidad con esa etiqueta.";return}for(const s of p){if(s.kind==="appearance")applyAppearance(s.value);else if(s.kind==="tone"&&settings.audio)tone(s.value);else if(s.kind==="rest"&&awake)sleep();}lastAction=name;$("skillResult").textContent="Ensayo realizado. Indica si fue correcto.";};
-function feedback(v){const key=lastAction||$("skillName").value.trim();if(!key)return;core.feedback(key,v);core.reward(lastContext,key,v);setDirty();save(true);$("skillResult").textContent=v>0?"Refuerzo registrado.":"Corrección registrada.";updatePanel();}
-$("goodSkill").onclick=()=>feedback(1);$("badSkill").onclick=()=>feedback(-1);
-const oldTeach=$("teach").onclick;$("teach").onclick=()=>{oldTeach();if(sample.dataset.ready){observeCore("vision",desc(sample),$("label").value);save(true);updatePanel();}};
-const oldSoundTeach=$("teachSound").onclick;$("teachSound").onclick=()=>{let label=$("soundLabel").value;oldSoundTeach();if(latestSound){observeCore("audio",latestSound.map(x=>x/255),label);save(true);updatePanel();}};
-const oldRecognize=$("recognize").onclick;$("recognize").onclick=()=>{oldRecognize();if(sample.dataset.ready){let r=core.recognize("vision",desc(sample));if(r)$("learnResult").textContent+=" · Concepto "+r.id+(r.label?" («"+r.label+"»)":" sin etiqueta");}};
-const oldSave=$("saveArt").onclick;$("saveArt").onclick=()=>{oldSave();core.s.appearance.current=appState();setDirty();save(true);};
-window.robotResume=()=>resumeSenses();const oldSleep=$("sleep").onclick;$("sleep").onclick=()=>{oldSleep();if(awake){pausedByEnergy=false;resumeSenses();}else save(true);};
-async function resumeSenses(){if(autoStarting||!awake||document.hidden||!ident)return;autoStarting=true;try{if(settings.vision&&!stream)await vision();if(settings.audio&&$("audioConsent").checked&&!micStream)await listen();}finally{autoStarting=false;}}
-function updatePanel(){if(section.hidden)return;const q=$("conceptQuery").value.toLowerCase();const concepts=core.s.concepts.filter(c=>!q||c.id.includes(q)||core.label(c).toLowerCase().includes(q));$("cognitiveState").textContent="Estímulos "+core.s.events+" · conceptos "+core.s.concepts.length+" · asociaciones "+Object.keys(core.s.links).length+" · habilidades "+core.s.skills.length+" · curiosidad "+Math.round(core.s.curiosity*100)+" · cambio visual "+motion.toFixed(2);$("concepts").textContent=concepts.slice(-35).reverse().map(c=>c.id+" "+c.modality+" · "+(core.label(c)||"(sin etiqueta)")+" · "+c.count+" observaciones").join("\n")||"Todavía no hay conceptos.";const id=lastVisual||lastSound;$("relations").textContent=id?JSON.stringify({concepto:id,relacionados:core.related(id).slice(0,8),predicción:core.predict(id)},null,2):"Sin observación.";}
-$("conceptQuery").oninput=updatePanel;
+const core=new RobotCognition.Brain(parse(call("loadCognition"),null));
+const explorer=new RobotAutonomy.Explorer(core.s.autonomous);
 const body=new RobotPlatform.Body({kind:"android",mode:"read-only"});
-let lastBody=0,goalStatus="";
-const goalSection=document.createElement("section");goalSection.innerHTML='<h3>Modelo de cuerpo y decisiones</h3><p id="goalState" class="muted"></p><button id="askHelp">Solicitar demostración</button><h3>Vocabulario adquirido (solo asociaciones)</h3><pre id="lexicon"></pre><label>Consultar asociación aprendida<input id="lookupWord" placeholder="Etiqueta aprendida"></label><button id="lookupConcept">Consultar</button><pre id="lookupResult"></pre><h3>Adaptadores futuros (simulador, no motores físicos)</h3><select id="bodyKind"><option value="terrestrial">Terrestre</option><option value="aerial">Aéreo</option><option value="aquatic">Acuático</option><option value="custom">Personalizado</option></select><div class="row"><button id="simulateForward">Avance</button><button id="simulateTurn">Giro</button><button id="simulateAltitude">Altura / profundidad</button></div><pre id="simulation"></pre>';
-section.append(goalSection);let simulator=new RobotPlatform.Body({kind:"terrestrial",mode:"simulation"});
-$("bodyKind").onchange=()=>{simulator=new RobotPlatform.Body({kind:$("bodyKind").value,mode:"simulation"});$("simulation").textContent="Cuerpo de simulación preparado.";};
-for(const [id,action] of [["simulateForward","forward"],["simulateTurn","turn"],["simulateAltitude","altitude"]])$(id).onclick=()=>{$("simulation").textContent=JSON.stringify(simulator.simulate(action,.3),null,2);};
-$("askHelp").onclick=()=>{goalStatus="Solicita una demostración visual o sonora.";core.goal("seek-help",1);tone([65,40,0,80]);setDirty();updatePanel();};
-$("lookupConcept").onclick=()=>{$("lookupResult").textContent=JSON.stringify(core.lookup($("lookupWord").value).map(x=>core.reinterpret(x.concept)),null,2);};
-function updateGoals(i){if(Date.now()-lastBody>20000){body.discover(i.hardware||{});core.body(body.profile);lastBody=Date.now();setDirty();}
- const values=RobotPlatform.sensorVector(i.hardware?.broker?.readings);if(settings.autonomy&&values.length)observeCore("sensor",values);
- if(core.s.curiosity>.75)core.goal("explore",.8);if(i.battery>=0&&i.battery<=15)core.goal("rest",.95);else core.finishGoal("rest");
- const g=core.nextGoal();$("goalState").textContent=goalStatus||(g?"Objetivo experimental: "+g.kind:"Exploración sin objetivos pendientes.");
- $("lexicon").textContent=core.lexicon().slice(0,40).map(x=>x.word+" → "+x.concept+" ("+x.modality+")").join("\n")||"Vacío al nacer.";
+const P=core.s.privacy&&core.s.privacy.version===1?core.s.privacy:{version:1,ack:false,camera:false,mic:false,tones:false};
+core.s.privacy=P;
+core.s.settings.autonomy=true;
+let dirty=false,lastSave=0,saveError="",paused=false,suspended=false,internalStop=false,lastEpisodeRecord=0,mediaEpoch=0,cameraPending=false,micPending=false,cameraRetry=0,micRetry=0,sourceNode=null,audioFrames=[],soundStarted=0,lastSoundAt=0,lastVisionAt=0,lastFeature=null,lastAudioFeature=null,lastVision=null,lastAcoustic=null,lastTouch=0,lastStimulus=Date.now(),awakeSince=Date.now(),restUntil=0,restEnergy=false,lastPlan=0,lastBody=0,lastSensorAt=0,lastCheck=0,lastMediaProbe=0,lastMotion=0,lastCross="",crossAt=0,experiment=null,pending=null,updating=false,updateStart=0,selfSoundUntil=0,lastSignal=0,planText="Observando",lastPrediction=null,healthInfo={},healthAt=0;
+const mark=()=>{dirty=true;};
+function persist(force=false){if(!ident)return false;if(!force&&!dirty)return true;if(!force&&Date.now()-lastSave<12000)return true;core.s.autonomous=explorer.snapshot();core.s.privacy=P;const r=parse(call("saveCognition",JSON.stringify(core.snapshot())),{});if(r.ok){dirty=false;lastSave=Date.now();saveError="";return true;}saveError=r.error||"No se pudo guardar";return false;}
+function health(){if(Date.now()-healthAt>5000){healthInfo=info();healthAt=Date.now();}return healthInfo;}
+function activity(s){planText=s;explorer.s.activity=s;mark();}
+function observe(kind,feature,stamp=Date.now()){
+ const previous=core.recognize(kind,feature),r=core.observe(kind,feature,"",stamp);if(!r)return null;
+ lastPrediction=explorer.observe(kind,r.id,r.novelty,stamp);mark();
+ if(!previous||r.novelty>.55)lastStimulus=stamp;
+ if(kind==="vision"){lastVision={id:r.id,novelty:r.novelty,time:stamp};lastFeature=feature;}
+ if(kind==="audio"){lastAcoustic={id:r.id,novelty:r.novelty,time:stamp};lastAudioFeature=feature;}
+ if(lastVision&&lastAcoustic&&Math.abs(lastVision.time-lastAcoustic.time)<2800){let k=lastVision.id+":"+lastAcoustic.id;if(k!==lastCross||stamp-crossAt>10000){core.connect(lastVision.id,lastAcoustic.id);lastCross=k;crossAt=stamp;mark();}}
+ return r;
 }
+// Always preserve the old identity, labels, memories and saved designs during migration.
+function appState(){return {eyeColor,art:art?JSON.parse(JSON.stringify(art)):null,shape:core.s.appearance.shape||"rounded",scale:core.s.appearance.scale||1};}
+const saved=core.s.appearance.current;if(saved){if(/^#[a-f0-9]{6}$/i.test(saved.eyeColor||""))eyeColor=saved.eyeColor;if(saved.art&&Array.isArray(saved.art.cells)&&saved.art.cells.length===576)art=saved.art;}
+window.robotAppearance=()=>core.s.appearance;
 const scratch=document.createElement("canvas");scratch.width=64;scratch.height=64;const scr=scratch.getContext("2d",{willReadFrequently:true});
-function tick(){if(!ident||document.hidden)return;const i=info();const battery=i.battery??-1;
- if(settings.autonomy&&awake&&battery>=0&&battery<=8){pausedByEnergy=true;sleep();setDirty();save(true);return;}if(settings.autonomy&&!awake&&pausedByEnergy&&battery>=20){sleep();pausedByEnergy=false;resumeSenses();}
- if(!awake)return;
- if(settings.autonomy&&stream&&$("observe").checked&&$("camera").videoWidth){scr.drawImage($("camera"),0,0,64,64);const f=desc(scratch);motion=lastMotion?RobotCognition.distance(f,lastMotion):0;lastMotion=f;observeCore("vision",f);}
- if(settings.autonomy&&micStream&&latestSound&&Date.now()-lastAudio<2000)observeCore("audio",latestSound.map(x=>x/255));
- if(settings.autonomy){updateGoals(i);if(Date.now()-lastAuto>90000&&core.s.curiosity>.5){explore();core.finishGoal("explore");lastAuto=Date.now();}}else if(!section.hidden){updateGoals(i);}
- save();updatePanel();}
- setInterval(tick,3500);document.addEventListener("visibilitychange",()=>{if(document.hidden)save(true);else resumeSenses();});window.addEventListener("pagehide",()=>save(true));
- // The brain selects sources and releases, the native host only verifies/stages.
- window.brainUpdate=function(){if(checking)return;checking=true;statusText="Buscando fuentes autorizadas";const i=info();const known=RobotPlatform.prioritizeSources(i.hardware?.sources,i.hardware?.sourceHealth);call("probe",JSON.stringify(known),true);refresh();setTimeout(()=>checking=false,180000);};
- const oldEvent=window.robotEvent;window.robotEvent=function(raw){const e=typeof raw==="string"?parse(raw,{}):raw;oldEvent(raw);if(e.type==="peer"&&!checking)window.brainUpdate();if(e.type==="relay"){statusText=e.ok?"Paquete público compartido":"Relay no disponible";refresh();}if(e.type==="candidates"){checking=false;const a=Array.isArray(e.candidates)?e.candidates:[];const best=RobotPlatform.selectCandidate(a,info().sequence||0);call("announce");if(best&&awake){statusText="Versión verificada disponible: "+best.version+"; se activará al descansar";refresh();pending=best;}else if(best)call("activate",best.id);else{statusText=e.message||"Sin actualización compatible";refresh();}}};
- let pending=null;setInterval(()=>{if(pending&&!awake){const p=pending;pending=null;save(true);call("activate",p.id);}},3000);
- $("check").onclick=()=>{if(pending){if(confirm("Activar la versión verificada ahora?")){const p=pending;pending=null;save(true);call("activate",p.id);}return}window.brainUpdate();};
- setTimeout(()=>{updatePanel();call("healthy");resumeSenses()},1000);
+function videoFeature(region="full"){
+ const v=$("camera");if(!stream||!v.videoWidth||!v.videoHeight||v.readyState<2)return null;
+ try{if(region==="center"){let w=v.videoWidth*.68,h=v.videoHeight*.68;scr.drawImage(v,(v.videoWidth-w)/2,(v.videoHeight-h)/2,w,h,0,0,64,64);}else scr.drawImage(v,0,0,64,64);return desc(scratch);}catch(e){return null;}
+}
+function activeNow(){return !!ident&&P.ack&&!paused&&!suspended&&awake&&!document.hidden&&!updating;}
+const oldStopMic=stopMic,oldStopVision=stopVision;
+stopMic=function(){if(!internalStop)suspended=true;if(sourceNode){try{sourceNode.disconnect()}catch(e){}sourceNode=null;}audioFrames=[];soundStarted=0;oldStopMic();};
+stopVision=function(){if(!internalStop)suspended=true;oldStopVision();};
+function halt(camera=true,mic=true){mediaEpoch++;internalStop=true;try{if(camera)stopVision();if(mic)stopMic();}finally{internalStop=false;}}
+function stopSenses(){halt();}
+async function startCamera(){
+ if(!activeNow()||!P.camera||stream||cameraPending||Date.now()<cameraRetry||!navigator.mediaDevices)return;
+ cameraPending=true;let epoch=mediaEpoch;
+ try{let s=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:"environment"},width:{ideal:480},height:{ideal:360},frameRate:{ideal:5,max:10}},audio:false});if(epoch!==mediaEpoch||!activeNow()||!P.camera){s.getTracks().forEach(t=>t.stop());return;}stream=s;$("camera").srcObject=s;$("camera").hidden=false;$("vision").textContent="Visión activa";await $("camera").play().catch(()=>{});cameraRetry=0;await cameras();}
+ catch(e){cameraRetry=e.name==="NotAllowedError"?Infinity:Date.now()+60000;statusText="Cámara no disponible: "+e.message;}finally{cameraPending=false;refresh();}
+}
+async function startMic(){
+ if(!activeNow()||!P.mic||micStream||micPending||Date.now()<micRetry||!navigator.mediaDevices||cameraPending)return;
+ micPending=true;let epoch=mediaEpoch;
+ try{let s=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true},video:false});if(epoch!==mediaEpoch||!activeNow()||!P.mic){s.getTracks().forEach(t=>t.stop());return;}micStream=s;ctx=ctx||new AudioContext();sourceNode=ctx.createMediaStreamSource(s);analyser=ctx.createAnalyser();analyser.fftSize=1024;sourceNode.connect(analyser);if(ctx.state==="suspended")ctx.resume().catch(()=>{});micRetry=0;$("audioStatus").textContent="Escucha activa; no se almacena audio bruto";}
+ catch(e){micRetry=e.name==="NotAllowedError"?Infinity:Date.now()+60000;if(micStream)halt(false,true);$("audioStatus").textContent="Micrófono no disponible: "+e.message;}finally{micPending=false;refresh();}
+}
+async function resumeSenses(){if(!activeNow())return;await startCamera();await startMic();}
+function unlockAudio(){try{if((P.mic||P.tones)&&P.ack){ctx=ctx||new AudioContext();if(ctx.state==="suspended")ctx.resume().catch(()=>{});}}catch(e){}}
+document.addEventListener("pointerdown",unlockAudio,{passive:true});
+function sampleAudio(){
+ if(!activeNow()||!P.mic||!analyser||!ctx||ctx.state!=="running"||Date.now()<selfSoundUntil)return;
+ const a=new Uint8Array(analyser.frequencyBinCount),wave=new Uint8Array(analyser.fftSize);analyser.getByteFrequencyData(a);analyser.getByteTimeDomainData(wave);
+ const rms=Math.sqrt(wave.reduce((s,x)=>s+((x-128)/128)**2,0)/wave.length),now=Date.now();
+ if(rms>.022){if(!soundStarted)soundStarted=now;const bands=Array.from({length:12},(_,i)=>{let from=Math.floor(a.length*i/12),to=Math.floor(a.length*(i+1)/12),sum=0;for(let j=from;j<to;j++)sum+=a[j];return sum/Math.max(1,to-from)/255;});audioFrames.push(bands);if(audioFrames.length>35)audioFrames.shift();lastSoundAt=now;}
+ if(soundStarted&&(now-lastSoundAt>350||now-soundStarted>2500)){if(audioFrames.length>=3){let feature=Array.from({length:12},(_,i)=>audioFrames.reduce((s,v)=>s+v[i],0)/audioFrames.length);let peak=Math.max(.06,...feature);feature=feature.map(x=>Math.min(1,x/peak));observe("audio",feature,now);if(experiment&&experiment.kind==="signal")experiment.response=true;}$("audioStatus").textContent="Patrones acústicos registrados: "+core.s.concepts.filter(x=>x.modality==="audio").length;soundStarted=0;audioFrames=[];}
+}
+function signal(){
+ if(!P.tones||!ctx||ctx.state!=="running"||Date.now()-lastSignal<120000)return false;
+ const now=ctx.currentTime,v=lastAudioFeature||[.1,.7,.2,.4],indices=v.map((a,i)=>[a,i]).sort((a,b)=>b[0]-a[0]).slice(0,3);
+ selfSoundUntil=Date.now()+900;lastSignal=Date.now();
+ for(let i=0;i<indices.length;i++){const o=ctx.createOscillator(),g=ctx.createGain(),at=now+i*.13;o.type="sine";o.frequency.value=320+indices[i][1]*50;g.gain.setValueAtTime(0,at);g.gain.linearRampToValueAtTime(.018,at+.025);g.gain.linearRampToValueAtTime(0,at+.11);o.connect(g).connect(ctx.destination);o.start(at);o.stop(at+.12);}
+ explorer.s.sounds++;mark();return true;
+}
+function goRest(ms,energy){if(!awake)return;restEnergy=!!energy;restUntil=Date.now()+ms;awake=false;stopSenses();activity(energy?"Descanso de protección":"Descanso autónomo");persist(true);refresh();}
+function wake(){if(paused||suspended||document.hidden)return;awake=true;awakeSince=Date.now();lastStimulus=awakeSince;restEnergy=false;restUntil=0;activity("Observando");resumeSenses();refresh();}
+function complete(kind,reward,detail){explorer.complete(kind,reward,detail);mark();if(Date.now()-lastEpisodeRecord>=180000&&(health().memoryCount||0)<15000){lastEpisodeRecord=Date.now();record("experience",{text:"Experimento "+kind+" · valor "+Math.round(reward*100)/100,kind,detail});}persist(true);}
+function finishExperiment(now){if(!experiment||now<experiment.until)return;const e=experiment;experiment=null;
+ if(e.kind==="inspect"){let f=videoFeature("center"),d=f&&e.before?RobotAutonomy.distance(e.before,f):0;let r=f?observe("vision",f,now):null;complete(e.kind,r?Math.min(1,.15+r.novelty*.45+d):0,{concept:r?.id||"",difference:Math.round(d*100)/100});}
+ else if(e.kind==="listen"){let fresh=lastAcoustic&&lastAcoustic.time>e.start;complete(e.kind,fresh?Math.min(1,.25+lastAcoustic.novelty*.5):0,{observed:!!fresh,concept:fresh?lastAcoustic.id:""});}
+ else if(e.kind==="predict"){let tested=explorer.s.predictions.tested-e.tested,hits=explorer.s.predictions.hits-e.hits;complete(e.kind,tested?Math.min(1,.3+(tested-hits)/tested*.5):0,{tested,hits});}
+ else if(e.kind==="associate"){let learned=lastCross!==e.pair||crossAt>e.crossAt;complete(e.kind,learned?.75:0,{cooccurrence:!!learned,pair:learned?lastCross:""});}
+ else if(e.kind==="signal"){complete(e.kind,e.response?.5:.1,{environmentalSoundAfterSignal:!!e.response,causal:false});}
+ activity("Observando");
+}
+function runPlan(kind,now){
+ const names={inspect:"Explorando detalle visual",listen:"Explorando sonidos",predict:"Comprobando predicciones",associate:"Explorando coincidencias",design:"Recombinando formas",signal:"Experimentando con sonido",review:"Revisando memoria",observe:"Observando"};
+ activity(names[kind]||"Observando");
+ if(kind==="inspect")experiment={kind,start:now,until:now+3500,before:videoFeature()};
+ if(kind==="listen")experiment={kind,start:now,until:now+6500};
+ if(kind==="predict")experiment={kind,start:now,until:now+12000,tested:explorer.s.predictions.tested,hits:explorer.s.predictions.hits};
+ if(kind==="associate")experiment={kind,start:now,until:now+8000,pair:lastCross,crossAt};
+ if(kind==="signal"&&signal())experiment={kind,start:now,until:now+6000,response:false};
+ if(kind==="design"){let prior=appState(),feature=lastFeature||core.s.concepts.find(x=>x.modality==="vision")?.mean,newArt=explorer.createDesign(feature,explorer.s.designs+1);
+  if(newArt){art=newArt;explorer.s.designs++;let color=newArt.cells.find(Boolean);if(color)eyeColor=color;core.s.appearance.current=appState();complete(kind,.45,{design:explorer.s.designs,source:lastVision?.id||"memory"});if(explorer.s.designs%5===1&&(health().memoryCount||0)<15000)record("appearance",{eyeColor,art});}
+  else complete(kind,0,{reason:"no visual representation"});
+ }
+ if(kind==="review"){const cs=core.s.concepts.slice().sort((a,b)=>a.count-b.count),c=cs[0];let r=c?core.reinterpret(c.id):null;complete(kind,r?.relations?.length?.55:.15,{concept:c?.id||"",relations:r?.relations?.length||0});}
+}
+function tick(){
+ const now=Date.now();if(!ident||!P.ack||document.hidden||suspended||paused)return;
+ const i=health(),battery=i.battery??-1,temp=i.temperatureTenthsC??0;
+ // Native reports tenths of degrees; ignore unavailable or nonsensical values.
+ const thermal=temp>=100&&temp<=900?temp:0;
+ if(!awake){if(restEnergy){if((battery<0||battery>=20)&&(!thermal||thermal<400))wake();}else if(now>=restUntil)wake();return;}
+ if((battery>=0&&battery<=8)||thermal>=430){experiment=null;goRest(30000,true);return;}
+ if(now-lastMediaProbe>10000){lastMediaProbe=now;resumeSenses();}
+ if(P.camera&&stream&&now-lastVisionAt>2200){const f=videoFeature();if(f){lastVisionAt=now;lastMotion=lastFeature?RobotAutonomy.distance(f,lastFeature):1;if(lastMotion>.035||!lastVision||now-lastVision.time>12000)observe("vision",f,now);}}
+ if(now-lastBody>20000){lastBody=now;body.discover(i.hardware||{});core.body(body.profile);mark();}
+ if(now-lastSensorAt>5000){lastSensorAt=now;let f=RobotPlatform.sensorVector(i.hardware?.broker?.readings);if(f.length)observe("sensor",f,now);}
+ finishExperiment(now);
+ if(!experiment&&now-lastPlan>20000){lastPlan=now;const p=explorer.choose({battery,temp:thermal,awakeMs:now-awakeSince,idleMs:now-lastStimulus,vision:!!stream,audio:!!analyser,predictable:!!(explorer.predicted("vision")||explorer.predicted("audio")),multimodal:!!stream&&!!analyser,hasVisual:!!lastFeature||core.s.concepts.some(x=>x.modality==="vision"),hasMemory:core.s.concepts.length>0,canSignal:!!P.tones&&ctx?.state==="running",visualNovelty:lastVision?.novelty||0,audioNovelty:lastAcoustic?.novelty||0,crossNovelty:crossAt&&now-crossAt<5000?.6:.2},now);if(p==="rest")goRest(25000,false);else runPlan(p,now);}
+ persist();diagnostics();
+}
+function diagnostics(){const p=explorer.s.predictions;$("autoStats").textContent="Estímulos "+core.s.events+" · conceptos "+core.s.concepts.length+" · asociaciones "+Object.keys(core.s.links).length+" · experimentos "+explorer.s.cycles+" · predicciones "+p.hits+"/"+p.tested+" · diseños "+explorer.s.designs+" · sonidos "+explorer.s.sounds;$("autoActivity").textContent=planText+(saveError?" · "+saveError:"");$("autoHistory").textContent=explorer.s.episodes.slice(-16).reverse().map(e=>new Date(e.time).toLocaleTimeString()+" · "+e.kind+" · "+e.reward+" · "+JSON.stringify(e.details)).join("\n")||"Sin experimentos todavía.";$("autoConcepts").textContent=core.s.concepts.slice(-30).reverse().map(c=>c.id+" · "+c.modality+" · "+(core.label(c)||"sin etiqueta")+" · "+c.count+" observaciones").join("\n")||"Memoria conceptual inicial vacía.";}
+const nav=document.querySelector("nav");for(const b of nav.querySelectorAll("button")){if(["learn","create"].includes(b.dataset.tab))b.hidden=true;}
+for(const id of ["vision","sleep","scan","beep","imitate","listen","observe","audioConsent","cameraChoice"]){const el=$(id);if(el){if(["observe","audioConsent","cameraChoice"].includes(id))el.closest("label").hidden=true;else el.hidden=true;}}
+const oldStatus=$("status");const admin=document.createElement("section");admin.innerHTML='<h3>Privacidad y control de emergencia</h3><p class="muted">El robot dirige sus propios experimentos. Aquí solo se autorizan recursos o se detiene su actividad.</p><label><input id="allowCamera" type="checkbox" style="width:auto"> Autorizar cámara y aprendizaje de descriptores visuales locales</label><label><input id="allowMic" type="checkbox" style="width:auto"> Autorizar micrófono y aprendizaje de patrones acústicos locales</label><label><input id="allowTones" type="checkbox" style="width:auto"> Autorizar señales sonoras suaves automáticas</label><button id="pauseAll">Pausar actividad y sentidos</button><button id="closeAdmin">Volver al rostro</button><p id="shortcutStatus" class="muted"></p><button id="pinShortcut" hidden>Añadir icono del robot al escritorio</button>';
+oldStatus.prepend(admin);const settings=[["allowCamera","camera"],["allowMic","mic"],["allowTones","tones"]];
+function syncPrivacy(){for(const [id,k] of settings)$(id).checked=!!P[k];}
+syncPrivacy();for(const [id,k] of settings)$(id).onchange=()=>{P[k]=$(id).checked;if(k==="camera"){cameraRetry=0;if(!P.camera)halt(true,false);}if(k==="mic"){micRetry=0;if(!P.mic)halt(false,true);}P.ack=true;mark();persist(true);unlockAudio();resumeSenses();};
+$("pauseAll").onclick=()=>{paused=!paused;core.s.paused=paused;mark();if(paused){experiment=null;stopSenses();activity("Pausa del propietario");}else{awake=true;awakeSince=Date.now();lastStimulus=awakeSince;activity("Observando");resumeSenses();}$("pauseAll").textContent=paused?"Reanudar autonomía":"Pausar actividad y sentidos";persist(true);refresh();};
+$("closeAdmin").onclick=()=>{$("panel").hidden=true;};
+// Launcher support is optional on earlier APKs; never block brain startup on this API.
+const shortcutSupported=typeof RobotHost!=="undefined"&&typeof RobotHost.publishLauncherIcon==="function";
+let lastIconState="",lastIconTry=0;
+function iconStatus(message){$("shortcutStatus").textContent=message||"";}
+function syncIcon(force=false){
+ if(!shortcutSupported){iconStatus("Icono dinámico disponible con Runtime 1.2.0.");return false;}
+ $("pinShortcut").hidden=false;if(!ident)return false;
+ const ap=window.robotAppearance?window.robotAppearance():{};
+ const key=JSON.stringify([ident.name,eyeColor,ap.shape||"rounded",ap.scale||1,art||null]);
+ if(!force&&(key===lastIconState||Date.now()-lastIconTry<60000))return key===lastIconState;
+ if(document.hidden&&!force)return false;
+ lastIconTry=Date.now();
+ try{const r=parse(call("publishLauncherIcon",renderLauncherPng()),{});if(r.ok){lastIconState=key;iconStatus("Icono sincronizado con el rostro. "+(r.pinned?"Acceso directo instalado.":"Añádelo una vez al escritorio."));return true;}iconStatus(r.error||"Pendiente de sincronización");}
+ catch(e){iconStatus("Icono pendiente: "+String(e));}
+ return false;
+}
+$("pinShortcut").onclick=()=>{if(syncIcon(true))call("pinLauncherIcon");};
+setInterval(()=>syncIcon(),12000);
+paused=!!core.s.paused;if(paused){$("pauseAll").textContent="Reanudar autonomía";activity("Pausa del propietario");}
+const diagnosticsTab=document.createElement("div");diagnosticsTab.id="evolution";diagnosticsTab.className="tab";diagnosticsTab.hidden=true;diagnosticsTab.innerHTML='<h2>Autonomía y evolución</h2><section><h3>Actividad actual</h3><p id="autoActivity"></p><p id="autoStats"></p><p class="muted">Agrupa estímulos, comprueba predicciones y experimenta sin instrucciones manuales. Las asociaciones no equivalen todavía a comprensión lingüística.</p></section><section><h3>Experimentos recientes</h3><pre id="autoHistory"></pre></section><section><h3>Conceptos</h3><pre id="autoConcepts"></pre></section>';$("panel").append(diagnosticsTab);
+const tab=document.createElement("button");tab.textContent="Evolución";tab.onclick=()=>{showTab("evolution");diagnostics();};nav.append(tab);
+// No buttons on the normal face. Hold the unobtrusive status for owner-only controls.
+$("menu").hidden=true;const badge=$("badge");badge.style.pointerEvents="auto";badge.style.userSelect="none";badge.title="Mantén presionado para privacidad y recuperación";let hold=null;
+badge.addEventListener("pointerdown",()=>{hold=setTimeout(()=>{$("panel").hidden=!$("panel").hidden;if(!$("panel").hidden){showTab("status");syncPrivacy();diagnostics();}},750);});for(const name of ["pointerup","pointercancel","pointerleave"])badge.addEventListener(name,()=>{clearTimeout(hold);hold=null;});
+const originalRefresh=refresh;refresh=function(){originalRefresh();const i=health();badge.textContent=(ident?ident.name:"INICIO")+" · "+(paused?"PAUSA":awake?"ACTIVO":"DESCANSO")+" · "+(i.battery??"?")+"%"+(stream?" · CAM":"")+(micStream?" · MIC":"");};
+face.addEventListener("pointerdown",ev=>{if(!activeNow()||Date.now()-lastTouch<1000)return;lastTouch=Date.now();lastStimulus=lastTouch;observe("touch",[Math.max(0,Math.min(1,ev.clientX/innerWidth)),Math.max(0,Math.min(1,ev.clientY/innerHeight))],lastTouch);});
+const privacy=document.createElement("div");privacy.id="privacyIntro";privacy.hidden=true;privacy.style.cssText="position:fixed;inset:0;background:#07111a;z-index:5;display:grid;place-items:center;padding:22px;overflow:auto";privacy.innerHTML='<section style="max-width:460px;width:100%"><h2>Autonomía de tu robot</h2><p>Una sola autorización. El robot seleccionará y realizará sus propios experimentos. Los sentidos se usan únicamente con la app visible y los patrones aprendidos quedan en el teléfono; no se guardan audio ni video brutos.</p><label><input id="introCamera" type="checkbox" style="width:auto"> Permitir visión y memoria de patrones</label><label><input id="introMic" type="checkbox" style="width:auto"> Permitir audición y memoria de patrones</label><label><input id="introTones" type="checkbox" style="width:auto"> Permitir sonidos suaves espontáneos</label><button id="introAccept">Comenzar autonomía</button><p class="muted">Puedes retirar permisos o pausar manteniendo presionado el nombre arriba. Respeta el consentimiento de las personas cercanas.</p></section>';document.body.append(privacy);
+function onboarding(){if(ident&&!P.ack)privacy.hidden=false;}
+$("introAccept").onclick=()=>{P.camera=$("introCamera").checked;P.mic=$("introMic").checked;P.tones=$("introTones").checked;P.ack=true;privacy.hidden=true;syncPrivacy();mark();persist(true);unlockAudio();resumeSenses();};
+const born=$("born").onclick;$("born").onclick=()=>{born();onboarding();};
+window.robotResume=()=>{suspended=false;resumeSenses();syncIcon();};
+document.addEventListener("visibilitychange",()=>{if(document.hidden){suspended=true;experiment=null;stopSenses();persist(true);}else{suspended=false;resumeSenses();}});
+window.addEventListener("pagehide",()=>{suspended=true;stopSenses();persist(true);});
+// Download and activation policy lives entirely in this signed brain, not in the APK.
+window.brainUpdate=function(){if(checking||pending||updating)return;checking=true;updateStart=Date.now();statusText="Buscando actualizaciones firmadas";const i=info(),known=RobotPlatform.prioritizeSources(i.hardware?.sources,i.hardware?.sourceHealth);call("probe",JSON.stringify(known),true);};
+const oldEvent=window.robotEvent;window.robotEvent=function(raw){const e=typeof raw==="string"?parse(raw,{}):raw;
+ if(e.type==="update"){statusText=e.message||"";refresh();return;}
+ oldEvent(raw);
+ if(e.type==="shortcut"){iconStatus(e.message||"");return;}
+ if(e.type==="peer")window.brainUpdate();
+ if(e.type==="candidates"){checking=false;const best=RobotPlatform.selectCandidate(e.candidates,info().sequence||0);call("announce");if(best){pending=best;statusText="Actualización verificada "+best.version;lastCheck=Date.now();}else statusText=e.message||"Sin actualizaciones";refresh();}
+ if(e.type==="relay"){statusText=e.ok?"Paquete firmado compartido":"Relay no disponible";refresh();}
+};
+$("check").hidden=true;
+setInterval(()=>{const now=Date.now();if(checking&&now-updateStart>300000)checking=false;if(pending&&!updating&&!cameraPending&&!micPending&&!experiment&&(!ident||persist(true))){const p=pending;pending=null;updating=true;stopSenses();call("activate",p.id);setTimeout(()=>{updating=false;resumeSenses()},30000);}else if(pending&&experiment&&now-lastCheck>25000){experiment=null;}},2000);
+setInterval(sampleAudio,100);setInterval(tick,1100);setInterval(()=>{diagnostics();if(!document.hidden)persist();},5000);
+setTimeout(()=>{diagnostics();call("healthy");onboarding();if(P.ack)resumeSenses();syncIcon();window.brainUpdate();},1100);
 })();
 </script>

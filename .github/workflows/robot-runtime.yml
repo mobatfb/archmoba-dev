@@ -22,19 +22,22 @@ jobs:
       - name: Verify signed brain and reproduce modular bundle
         run: |
           python3 ROBOT/tools/verify_release.py ROBOT/channel/manifest.json
+          python3 ROBOT/tools/verify_release.py ROBOT/channel/manifest-v2-archive.json
           python3 ROBOT/tools/verify_release.py ROBOT/channel/manifest-v2.json
           python3 ROBOT/tools/build_brain.py --output /tmp/robot-brain.html
-          cmp /tmp/robot-brain.html ROBOT/releases/v2/brain.html
+          cmp /tmp/robot-brain.html ROBOT/releases/v3/brain.html
       - name: Test cognitive modules and public package relay
         run: |
           node ROBOT/tests/test_cognition.js
+          node ROBOT/tests/test_autonomy.js
+          node ROBOT/tests/test_launcher_icon.js
           python3 -m unittest discover -s ROBOT/tests -p 'test_*.py' -v
       - name: Check every brain script
         run: |
           python3 - <<'PY'
           from pathlib import Path
           import re, subprocess
-          for version in ('v1','v2'):
+          for version in ('v1','v2','v3'):
               html=Path(f'ROBOT/releases/{version}/brain.html').read_text()
               for i,source in enumerate(re.findall(r'<script>(.*?)</script>',html,re.S)):
                   p=Path(f'/tmp/brain-{version}-{i}.js')
@@ -46,12 +49,12 @@ jobs:
       - name: Build Android runtime
         run: gradle --no-daemon --project-dir ROBOT/android assembleDebug
       - name: Export signed offline brain
-        run: python3 ROBOT/tools/export_package.py /tmp/robot-brain-v2.json
+        run: python3 ROBOT/tools/export_package.py /tmp/robot-brain-v3.json
       - name: Upload APK and offline brain for supervised testing
         uses: actions/upload-artifact@v4
         with:
           name: robot-runtime-debug
           path: |
             ROBOT/android/app/build/outputs/apk/debug/app-debug.apk
-            /tmp/robot-brain-v2.json
+            /tmp/robot-brain-v3.json
           if-no-files-found: error

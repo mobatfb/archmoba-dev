@@ -45,12 +45,12 @@ public final class MainActivity extends Activity {
     private final Map<String,Candidate> candidates=new ConcurrentHashMap<>();
     private volatile int candidateEpoch=-1;
     private final Map<String,JSONObject> sourceHealth=new ConcurrentHashMap<>();
-    private HardwareBroker hardwareBroker;
+    private HardwareBroker hardwareBroker; private ShortcutPublisher shortcutPublisher;
     private long lastRelayPublish=0;
     @Override public void onCreate(Bundle state){
         super.onCreate(state);getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         try{
-            store=new ReleaseStore(this);personal=new PersonalStore(this);
+            store=new ReleaseStore(this);personal=new PersonalStore(this);shortcutPublisher=new ShortcutPublisher(this);
             hardwareBroker=new HardwareBroker(this);network=new PeerNetwork(this,()->store.shareable(),()->store.publicHints(),()->{if(active==null)requestUpdate(true);else event(obj("type","peer"));});
             active=store.start();
             if(active!=null)openBrain(active);else{recoveryScreen("Buscando el cerebro inicial firmado...");requestUpdate(true);}
@@ -231,7 +231,7 @@ public final class MainActivity extends Activity {
     private int temperature(){Intent i=registerReceiver(null,new IntentFilter(Intent.ACTION_BATTERY_CHANGED));return i==null?-1:i.getIntExtra(BatteryManager.EXTRA_TEMPERATURE,-1);}
     private final class Bridge{
         final int token;Bridge(int t){token=t;}boolean valid(){return token==epoch&&active!=null;}
-        @JavascriptInterface public String info(){if(!valid())return "{}";ReleaseStore.Bundle b=active;return obj("runtime","1.1.0","abi",ReleaseStore.ABI,"version",b.version,"sequence",b.sequence,"battery",battery(),"temperatureTenthsC",temperature(),"memoryCount",personal.count(),"hardware",hardware(),"peers",network.snapshot(),"updateStatus",updateStatus).toString();}
+        @JavascriptInterface public String info(){if(!valid())return "{}";ReleaseStore.Bundle b=active;return obj("runtime","1.2.0","abi",ReleaseStore.ABI,"version",b.version,"sequence",b.sequence,"battery",battery(),"temperatureTenthsC",temperature(),"memoryCount",personal.count(),"hardware",hardware(),"peers",network.snapshot(),"updateStatus",updateStatus).toString();}
         @JavascriptInterface public String identity(){return valid()?personal.identity():"null";}
         @JavascriptInterface public String birth(String n){try{return valid()?personal.birth(n):"null";}catch(Exception e){return "null";}}
         @JavascriptInterface public String remember(String j){try{return valid()?personal.remember(j):"{\"ok\":false}";}catch(Exception e){return obj("ok",false,"error",message(e)).toString();}}
@@ -245,6 +245,14 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public void activate(String id){if(valid())MainActivity.this.activate(id,token);}
         @JavascriptInterface public String capabilities(){return valid()?HardwareBroker.capabilities().toString():"{}";}
         @JavascriptInterface public String resource(String op,String raw){try{return valid()?hardwareBroker.request(op,new JSONObject(raw),visible).toString():"{}";}catch(Exception e){return obj("ok",false,"error",message(e)).toString();}}
+        @JavascriptInterface public String publishLauncherIcon(String png){
+            if(!valid()||!visible||shortcutPublisher==null)return obj("ok",false,"error","No disponible en esta sesión").toString();
+            try{JSONObject id=new JSONObject(personal.identity());return shortcutPublisher.publish(id.getString("name"),png).toString();}catch(Exception e){return obj("ok",false,"error","Identidad no inicializada").toString();}
+        }
+        @JavascriptInterface public void pinLauncherIcon(){
+            if(!valid()||!visible||shortcutPublisher==null)return;
+            worker.execute(()->{if(valid()&&visible)event(obj("type","shortcut","message",shortcutPublisher.pin()));});
+        }
         @JavascriptInterface public void hardwareSettings(){ui.post(()->{if(valid())hardwareBroker.settings(MainActivity.this);});}
         @JavascriptInterface public void sourceHints(){ui.post(()->{if(valid())hintDialog();});}
         @JavascriptInterface public void relaySettings(){ui.post(()->{if(valid())relayDialog();});}

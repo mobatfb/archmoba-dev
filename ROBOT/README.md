@@ -1,11 +1,11 @@
-# ROBOT — companion experimental, base 1.1.0 / brain 2.0.0-lab
+# ROBOT — companion experimental, base 1.1.0 / brain 3.0.0-autonomia
 
 ## Primer arranque
 La APK es un ejecutor Android (ABI 2), no contiene el rostro ni las reglas cognitivas. Descarga, verifica y carga el paquete firmado del canal ABI 2. El cerebro solicita sondeos y elige la versión que activa; el host verifica firmas, conserva la copia anterior y protege los permisos y datos. Identidad y estado cognitivo se guardan en el espacio privado de Android. Conservar la APK instalada y actualizar el cerebro, no reinstalar la APK con cada cambio.
 
 - Canal ABI 2: https://raw.githubusercontent.com/mobatfb/archmoba-dev/main/ROBOT/channel/manifest-v2.json
 - Canal legado ABI 1: https://raw.githubusercontent.com/mobatfb/archmoba-dev/main/ROBOT/channel/manifest.json
-- Instalar únicamente el APK 1.1.0 de esta base para usar el cerebro 2.0.0. La APK 1.0.0 experimental no puede cargar ABI 2.
+- Instalar únicamente el APK 1.1.0 de esta base para usar los cerebros ABI 2. La APK 1.0.0 experimental no puede cargar ABI 2.
 - Activar cámara, micrófono y aprendizaje desde el panel. El micrófono exige consentimiento de sesión. No se almacenan videos ni audios crudos automáticamente. El panel administrativo en español no implica que el robot conozca un idioma.
 - Memoria: exportar un respaldo cifrado y restaurarlo en una instalación sin identidad. No publicar memorias privadas en este repositorio público.
 
@@ -27,11 +27,17 @@ Gradle 8.7, Java 17, SDK 35. El workflow ROBOT - Android compila el APK debug, v
 ## Publicar un cerebro nuevo
 Cambiar los módulos. Generar un nuevo directorio releases/vN sin reescribir el publicado. Incrementar secuencia, comprobar compatibilidad ABI y firmar con la clave privada fuera del repositorio:
 ```bash
-python3 ROBOT/tools/build_brain.py --output ROBOT/releases/v3/brain.html
-python3 ROBOT/tools/sign_release.py --brain ROBOT/releases/v3/brain.html --key /ruta/privada/robot-signing-private.pem --abi 2 --sequence 3 --version 2.1.0-lab --brain-url https://raw.githubusercontent.com/mobatfb/archmoba-dev/main/ROBOT/releases/v3/brain.html --source https://raw.githubusercontent.com/mobatfb/archmoba-dev/main/ROBOT/channel/manifest-v2.json --output ROBOT/channel/manifest-v2.json
+python3 ROBOT/tools/build_brain.py --output ROBOT/releases/v4/brain.html
+python3 ROBOT/tools/sign_release.py --brain ROBOT/releases/v4/brain.html --key /ruta/privada/robot-signing-private.pem --abi 2 --sequence 4 --version 3.1.0-lab --brain-url https://raw.githubusercontent.com/mobatfb/archmoba-dev/main/ROBOT/releases/v4/brain.html --source https://raw.githubusercontent.com/mobatfb/archmoba-dev/main/ROBOT/channel/manifest-v2.json --output ROBOT/channel/manifest-v2.json
 python3 ROBOT/tools/verify_release.py
 ```
 Actualizar la comprobación reproducible del workflow para la versión nueva. Publicar paquete y manifiesto en un mismo commit. No guardar la clave privada en Git. Su custodia duradera debe establecerse antes de distribuir la APK definitiva. La firma protege autenticidad e integridad; no garantiza ausencia de errores. Rotación/revocación de raíz pendiente.
 
 ## Alcance
 Base funcional de laboratorio, no inteligencia general ni conciencia real. El aprendizaje de un idioma completo desde cero no está resuelto. Los cuerpos terrestres, aéreos y acuáticos son contratos y simulaciones, no actuadores reales. Bluetooth inventario, USB inventario, no control universal. El relay y las pruebas físicas de cámara, sensores, redes y actualizaciones en Android requieren validación real. Ver ROADMAP.md.
+
+## Autonomía 3.0.0
+El rostro no tiene botones de aprendizaje. El propietario autoriza una vez la cámara, la escucha y, opcionalmente, sonidos breves. Mantener pulsado el nombre 0,75 s abre el sistema de privacidad/pausa/diagnóstico. El cerebro muestrea y agrupa estímulos, elige pruebas según novedad, experiencia y error predictivo, revisa memoria, genera motivos abstractos a partir de estadísticas visuales, prueba coincidencias temporales y registra resultados sin etiquetas humanas. No atribuye emociones ni causalidad. Con permisos y app visible, reanuda sentidos tras descanso, pausa por batería/temperatura y conserva estado. Actualiza automáticamente paquetes firmados tras un punto seguro y guardado exitoso. AudioContext puede requerir un toque del propietario al abrir la app por reglas WebView. No hay escucha en segundo plano, reconocimiento semántico ni comprensión lingüística general. Los botones antiguos de enseñanza se ocultan, sin borrar recuerdos. El salto desde cerebro 2 puede requerir una última búsqueda y descanso para activar el paquete conforme a la política instalada previamente. No reinstalar la APK ABI 2.
+
+## Icono vivo (Runtime 1.2.0)
+El cerebro dibuja un PNG cuadrado de su apariencia mediante el mismo renderizador del rostro. La APK no contiene diseños de accesorios: solo valida el PNG, lo conserva localmente y usa ShortcutManager para publicar/actualizar un acceso directo dinámico con el nombre de la identidad. Mantener presionado el nombre, abrir Cuerpo y pulsar Añadir icono del robot al escritorio una sola vez. Confirmar la solicitud del launcher. Los cambios posteriores de apariencia se sincronizan automáticamente con reintentos limitados; no se publican parpadeos o cambios transitorios. No se modifica el icono estático del cajón ni se obliga al launcher a admitir accesos directos. Android puede limitar la frecuencia. Los Runtime 1.1.0 siguen ejecutando el cerebro 3.0 sin esta capacidad. IMPORTANTE: los APK debug de runners distintos pueden tener certificados distintos. Antes de actualizar, exportar el respaldo cifrado de la identidad y comprobar que es accesible; nunca desinstalar hasta tenerlo. Si Android rechaza la actualización por firma, restaurar el respaldo en una instalación limpia. Para producción configurar una firma Android estable custodiada por el propietario.

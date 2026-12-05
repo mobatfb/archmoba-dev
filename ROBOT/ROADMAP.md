@@ -15,3 +15,8 @@ Estados: **base** = existe código que implementa una parte concreta; **contrato
 | 118-126 | Cuerpo Android real como plataforma; perfiles, recursos, calibración y simulación de movimiento para otros cuerpos. Sin actuadores físicos. |
 | 127-135 | Permisos, firma, hash, límites de versión, almacenamiento privado, exportación cifrada y red voluntaria; auditoría, rotación de claves y seguridad física pendientes. |
 | 136-143 | Descubrimiento de pares LAN, consulta de fuentes conocidas y firmadas, registro de sugerencias verificables, selección por versión/latencia, propagación de paquetes y sugerencias, relay opcional. No búsqueda ilimitada de fuentes web ni red mundial autónoma desplegada. |
+
+## Autonomía 3.0.0 — avance de los requisitos 22–29, 56–65, 87–105
+El planificador selecciona experimentos perceptivos según novedad, historial y error de predicción. La adquisición de patrones, asociaciones, revisión de memoria, generación gráfica, descanso y activación de versiones firmadas se ejecutan automáticamente dentro de una sesión autorizada. No requiere etiquetar manualmente cada ejemplo. Es una base de autonomía limitada: no adquiere todavía un idioma completo, no identifica objetos de forma semántica, no controla actuadores físicos, no opera con los sentidos fuera de la app visible. La validación física se realiza en el teléfono.
+
+Runtime 1.2.0: puente de icono dinámico a partir del mismo renderizador del rostro (requisitos 87–96). Requiere prueba en launcher físico. Icono de paquete fijo separado; no GIF en cajón.

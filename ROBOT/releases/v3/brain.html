@@ -1,0 +1,375 @@
+<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data: blob:; media-src blob:; connect-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'"><title>Robot</title><style>
+*{box-sizing:border-box}html,body{margin:0;background:#040910;color:#d9e9f3;font:15px system-ui,sans-serif;height:100%;overscroll-behavior:none}button,input,select,textarea{font:inherit;color:inherit;border:1px solid #345363;border-radius:12px;background:#10202b;padding:12px}button{cursor:pointer}button:active{background:#235064}button:disabled{opacity:.45}input,select,textarea{width:100%;min-width:0}h2,h3,p{margin:8px 0}small,.muted{color:#95adbd}header{position:fixed;inset:0 0 auto;padding:14px 16px;display:flex;justify-content:space-between;z-index:2;pointer-events:none}header button{pointer-events:auto}#face{display:block;width:100%;height:100dvh;touch-action:none}#panel{position:fixed;inset:65px 0 0;overflow:auto;background:#07121beF;padding:14px 16px 40px;z-index:3}#birth{position:fixed;inset:0;display:grid;place-items:center;background:#07111a;z-index:4;padding:24px}#birth>div{max-width:460px;width:100%}section{border:1px solid #294250;background:#0c1822;border-radius:14px;padding:13px;margin:10px 0}nav,.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}nav button{flex:1}nav{position:sticky;top:0;background:#07121b;padding:8px 0;z-index:2}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px}canvas#sample{width:100%;max-height:210px;object-fit:contain;background:#02070a;border-radius:10px}video{width:100%;max-height:210px;object-fit:contain;display:block;background:#02070a;border-radius:10px}label{display:block;margin:8px 0}#sensorStatus{font-size:12px;color:#8adbdc}#events>div{border-bottom:1px solid #253d4b;padding:8px 0;overflow-wrap:anywhere}[hidden]{display:none!important}#badge{font-size:11px;align-self:center;background:#091a24;padding:8px;border-radius:12px}.danger{color:#ffa9a0}.accent{color:#65e7ff}a{color:#65e7ff}
+</style></head><body>
+<canvas id="face"></canvas><header><span id="badge">INICIO</span><button id="menu">Sistema</button></header>
+<div id="birth" hidden><div><h2 class="accent">Una nueva identidad</h2><p>El nombre pertenece a este robot. Su estado y experiencias se guardan localmente.</p><input id="name" maxlength="80" placeholder="Nombre del robot"><p class="muted">Sin vocabulario aprendido. No se habilitan la cámara ni el micrófono sin tu autorización.</p><button id="born">Iniciar existencia</button><p id="birthError" class="danger"></p></div></div>
+<div id="panel" hidden><nav><button data-tab="status">Cuerpo</button><button data-tab="learn">Aprender</button><button data-tab="create">Crear</button><button data-tab="memory">Memoria</button><button data-tab="update">Red</button></nav>
+<div id="status" class="tab"><h2>Recursos y percepción</h2><section><div id="sensorStatus"></div><label>Cámara disponible<select id="cameraChoice"><option value="">Automática</option></select></label><video id="camera" autoplay muted playsinline hidden></video><div class="row"><button id="vision">Activar visión</button><button id="sleep">Dormir</button><button id="scan">Redescubrir hardware</button><button id="hardwareSettings">Autorizar sensores / Bluetooth</button></div><label><input id="observe" type="checkbox" style="width:auto"> Conservar descriptores visuales anónimos de cambios (local)</label><p class="muted">La cámara está activa solo mientras la app está visible. No conserva video por defecto.</p></section><section><h3>Audición experimental</h3><label><input id="audioConsent" type="checkbox" style="width:auto"> Autorizar micrófono durante esta sesión</label><div class="row"><button id="listen">Activar escucha</button><button id="beep">Emitir sonido</button><button id="imitate">Imitar último patrón</button></div><p id="audioStatus" class="muted"></p><p class="muted">Mide características acústicas; no transcribe ni conoce idiomas. Sin audio bruto persistente.</p></section><section><h3>Inventario nativo</h3><pre id="hardware"></pre></section></div>
+<div id="learn" class="tab" hidden><h2>Aprendizaje por demostración</h2><section><p>Captura una muestra visual o abre una imagen autorizada. Asigna opcionalmente una etiqueta; las similitudes se calculan con descriptores visuales, no con un diccionario preentrenado.</p><canvas id="sample" width="128" height="128"></canvas><div class="row"><button id="capture">Capturar muestra</button><button id="importImage">Abrir imagen</button></div><label>Etiqueta de enseñanza (opcional)<input id="label" maxlength="100" placeholder="Ej. balón"></label><div class="row"><button id="teach">Guardar ejemplo</button><button id="recognize">Comparar con recuerdos</button></div><p id="learnResult" class="muted"></p></section><section><h3>Asociación y revisión</h3><p>El propietario puede asociar una etiqueta a una muestra acústica o guardar un acontecimiento; no equivale a comprensión gramatical.</p><input id="soundLabel" maxlength="100" placeholder="Etiqueta del último sonido"><button id="teachSound">Asociar patrón acústico</button><textarea id="note" maxlength="2000" placeholder="Experiencia, chiste o demostración autorizada"></textarea><button id="saveNote">Recordar experiencia</button></section></div>
+<div id="create" class="tab" hidden><h2>Laboratorio gráfico</h2><section><p>El motor recrea una imagen de referencia como mosaico de colores. Puedes situarla en cualquier zona; no hay catálogo de accesorios obligatorio.</p><div class="row"><button id="vectorize">Recrear muestra</button><button id="clearArt">Retirar decoración</button><button id="saveArt">Guardar apariencia</button></div><label>Posición horizontal <input id="artX" type="range" min="0" max="100" value="25"></label><label>Posición vertical <input id="artY" type="range" min="0" max="100" value="65"></label><label>Tamaño <input id="artSize" type="range" min="5" max="80" value="20"></label><label>Color de ojos<input id="eyeColor" type="color" value="#65e7ff"></label><button id="preview">Ver rostro</button><p class="muted">La colocación se enseña mediante estos controles; el lenguaje libre y la extracción de objetos complejos son experimentales.</p></section></div>
+<div id="memory" class="tab" hidden><h2>Memoria personal</h2><section><p id="identity"></p><p id="count"></p><input id="query" placeholder="Buscar etiqueta o experiencia"><button id="find">Buscar</button><div id="events"></div></section><section><h3>Recursos autorizados</h3><button id="importFile">Seleccionar archivo</button><input id="fileQuery" placeholder="Buscar por nombre o texto"><button id="findFile">Buscar recursos</button><pre id="files"></pre><p class="muted">Solo se indexan archivos que selecciones. El panel no abre ni ejecuta código arbitrario.</p></section><section><button id="backup">Exportar memoria cifrada</button><button id="restore">Importar en identidad nueva</button><p class="muted">El respaldo requiere contraseña y selección explícita de archivo. No sube recuerdos a la red.</p></section></div>
+<div id="update" class="tab" hidden><h2>Fuentes y comunidad</h2><section><p id="release"></p><p id="networkState"></p><button id="check">Buscar actualización</button><label>Fuente HTTPS de manifiesto firmado<input id="source" placeholder="https://.../manifest.json"></label><button id="addSource">Añadir fuente</button><button id="recovery">Recuperación nativa</button></section><section><h3>Comunidad local</h3><p>Descubre robots en la misma red y comparte únicamente paquetes y fuentes firmados. No comparte identidad ni memoria. Activación voluntaria en el panel nativo.</p><button id="community">Configurar comunidad</button><button id="relay">Configurar relay por internet</button><button id="sourceHints">Fuentes sugeridas por robots</button><pre id="peers"></pre></section></div>
+</div>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const parse=(x,f)=>{try{return JSON.parse(x)}catch(e){return f}};
+const call=(n,...a)=>{try{return RobotHost[n](...a)}catch(e){return ""}};
+const info=()=>parse(call("info"),{});
+let ident=parse(call("identity"),null), awake=true, stream=null, micStream=null, ctx=null, analyser=null, latestSound=null, art=null, pendingImage=false, pendingFile=false, checking=false, lastFrame=null,lastObs=0, lastAudio=0;
+let eyeColor="#65e7ff", lastBlink=0, nextBlink=0, statusText="";
+const face=$("face"), fc=face.getContext("2d"), sample=$("sample"), sc=sample.getContext("2d",{willReadFrequently:true});
+const allMem=()=>parse(call("searchMemory",""),[]);
+const record=(type,data)=>parse(call("remember",JSON.stringify({type,data})),{ok:false});
+const events=()=>{const q=$("query").value;const a=parse(call("searchMemory",q),[]);$("count").textContent="Registros: "+(info().memoryCount||0)+" · resultados "+a.length;$("events").replaceChildren();a.slice(0,80).forEach(m=>{const d=document.createElement("div");d.textContent=new Date(m.time).toLocaleString()+" · "+m.type+" · "+String(m.data.label||m.data.text||m.data.name||"patrón").slice(0,240);$("events").append(d)});};
+function showTab(n){document.querySelectorAll(".tab").forEach(el=>el.hidden=el.id!==n);if(n==="memory")events();if(n==="update")refresh();if(n==="status")refresh();}
+function refresh(){const i=info();$("release").textContent="APK ejecutora "+i.runtime+" · Cerebro "+i.version+" · revisión "+i.sequence;$("networkState").textContent=statusText||i.updateStatus||"En espera";$("hardware").textContent=JSON.stringify(i.hardware||{},null,2);$("peers").textContent=JSON.stringify(i.peers||[],null,2);$("sensorStatus").textContent="Batería "+(i.battery??"?")+"% · "+(awake?"activo":"descanso")+" · visión "+(stream?"activa":"apagada");$("identity").textContent=ident?ident.name+" · "+ident.id+" · "+new Date(ident.created).toLocaleString():"Sin identidad";$("badge").textContent=(ident?ident.name:"INICIO")+" · "+(awake?"ACTIVO":"DESCANSO")+" · "+(i.battery??"?")+"%"+(stream?" · CAM":"")+(micStream?" · MIC":"");}
+async function cameras(){if(!navigator.mediaDevices)return;try{const list=await navigator.mediaDevices.enumerateDevices();const sel=$("cameraChoice"),old=sel.value;sel.replaceChildren(new Option("Automática",""));list.filter(d=>d.kind==="videoinput").forEach((d,i)=>sel.append(new Option(d.label||"Cámara "+(i+1),d.deviceId)));if([...sel.options].some(o=>o.value===old))sel.value=old;}catch(e){statusText=String(e)}}
+function stopVision(){if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;$("camera").srcObject=null;$("camera").hidden=true;$("vision").textContent="Activar visión";refresh()}
+async function vision(){if(stream){stopVision();return}if(!awake)return;try{const id=$("cameraChoice").value;stream=await navigator.mediaDevices.getUserMedia({video:id?{deviceId:{exact:id},width:{ideal:640},height:{ideal:480},frameRate:{ideal:5,max:15}}:{facingMode:{ideal:"environment"},width:{ideal:640},height:{ideal:480},frameRate:{ideal:5,max:15}},audio:false});$("camera").srcObject=stream;$("camera").hidden=false;$("vision").textContent="Desactivar visión";await cameras();refresh()}catch(e){statusText="Visión: "+e.message;$("sensorStatus").textContent=statusText}}
+function stopMic(){if(micStream)micStream.getTracks().forEach(t=>t.stop());micStream=null;analyser=null;$("listen").textContent="Activar escucha";refresh()}
+async function listen(){if(micStream){stopMic();return}if(!$("audioConsent").checked||!awake){$("audioStatus").textContent="Autoriza primero la escucha.";return}try{micStream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true},video:false});ctx=ctx||new AudioContext();await ctx.resume();analyser=ctx.createAnalyser();analyser.fftSize=1024;ctx.createMediaStreamSource(micStream).connect(analyser);$("listen").textContent="Desactivar escucha";refresh()}catch(e){$("audioStatus").textContent=e.message}}
+function audioTick(){if(!analyser||!awake)return;let a=new Uint8Array(analyser.frequencyBinCount);analyser.getByteFrequencyData(a);let avg=a.reduce((s,v)=>s+v,0)/a.length;let bands=Array.from({length:12},(_,i)=>{let from=Math.floor(a.length*i/12),to=Math.floor(a.length*(i+1)/12);return Math.round(a.slice(from,to).reduce((s,v)=>s+v,0)/Math.max(1,to-from))});if(avg>8){latestSound=bands;$("audioStatus").textContent="Patrón sonoro detectado · intensidad "+Math.round(avg);lastAudio=Date.now()}else if(Date.now()-lastAudio>1500)$("audioStatus").textContent="Escuchando ambiente"; }
+function tone(bands){try{ctx=ctx||new AudioContext();ctx.resume();const now=ctx.currentTime;for(let i=0;i<Math.min(12,bands.length);i++){let o=ctx.createOscillator(),g=ctx.createGain();o.frequency.value=220+i*65;o.type="sine";g.gain.value=Math.min(.025,bands[i]/255*.025);o.connect(g).connect(ctx.destination);o.start(now);o.stop(now+.3)} }catch(e){}}
+function capture(){const v=$("camera");if(!stream||!v.videoWidth){$("learnResult").textContent="Activa una cámara y espera una imagen.";return false}sc.drawImage(v,0,0,128,128);sample.dataset.ready="1";return true;}
+function desc(canvas){let tmp=document.createElement("canvas");tmp.width=8;tmp.height=8;let c=tmp.getContext("2d",{willReadFrequently:true});c.drawImage(canvas,0,0,8,8);let pixels=c.getImageData(0,0,8,8).data;let hist=new Array(24).fill(0),gray=[];for(let i=0;i<pixels.length;i+=4){for(let k=0;k<3;k++)hist[k*8+Math.min(7,Math.floor(pixels[i+k]/32))]++;gray.push(Math.round((pixels[i]*.299+pixels[i+1]*.587+pixels[i+2]*.114)/16)/16)}return hist.map(v=>v/64).concat(gray);}
+function distance(a,b){if(!a||!b||a.length!==b.length)return 1;return Math.sqrt(a.reduce((s,v,i)=>s+(v-b[i])**2,0)/a.length)}
+function recognize(){if(!sample.dataset.ready){$("learnResult").textContent="Primero captura o importa una muestra.";return}let a=desc(sample),r=allMem().filter(m=>m.type==="visual-example"&&m.data.label).map(m=>({m,d:distance(a,m.data.feature)})).sort((x,y)=>x.d-y.d)[0];$("learnResult").textContent=r&&r.d<.16?"Similar a «"+r.m.data.label+"» (distancia "+r.d.toFixed(3)+", no certeza).":"No hay una asociación suficientemente similar."}
+function visualTick(){if(!awake||!stream||!$("observe").checked||Date.now()-lastObs<60000||!$("camera").videoWidth)return;let tmp=document.createElement("canvas");tmp.width=64;tmp.height=64;tmp.getContext("2d").drawImage($("camera"),0,0,64,64);let f=desc(tmp);if(!lastFrame||distance(f,lastFrame)>.13){record("visual-change",{feature:f});lastFrame=f;lastObs=Date.now()}}
+function applyArt(){if(!sample.dataset.ready){alert("Primero captura o importa una muestra.");return}let t=document.createElement("canvas");t.width=24;t.height=24;let c=t.getContext("2d",{willReadFrequently:true});c.drawImage(sample,0,0,24,24);let p=c.getImageData(0,0,24,24).data;let cells=[];for(let i=0;i<p.length;i+=4){let v=p[i+3]<40?null:"#"+[p[i],p[i+1],p[i+2]].map(x=>Math.min(255,Math.round(x/32)*32).toString(16).padStart(2,"0")).join("");cells.push(v)}art={cells,x:+$("artX").value/100,y:+$("artY").value/100,size:+$("artSize").value/100};}
+function setArt(){if(art){art.x=+$("artX").value/100;art.y=+$("artY").value/100;art.size=+$("artSize").value/100;}}
+// Same renderer for the live face and the Android shortcut. No camera pixels.
+function renderRobotFace(g,w,h,closed,isAwake){
+ g.fillStyle="#040910";g.fillRect(0,0,w,h);
+ let cx=w/2,cy=h*.43,s=Math.min(w,h),ap=window.robotAppearance?window.robotAppearance():{},z=Math.max(.5,Math.min(1.8,Number(ap.scale)||1));
+ g.fillStyle=eyeColor;g.strokeStyle=eyeColor;g.lineWidth=s*.012;g.lineCap="round";
+ for(const x of [cx-s*.20,cx+s*.20]){
+  g.beginPath();
+  if(closed){g.moveTo(x-s*.07,cy);g.quadraticCurveTo(x,cy+s*.06,x+s*.07,cy);g.stroke();}
+  else {let rx=s*.045*z,ry=s*.09*z;if(ap.shape==="square")g.rect(x-rx,cy-ry,2*rx,2*ry);else if(ap.shape==="oval"||!g.roundRect)g.ellipse(x,cy,rx,ry,0,0,Math.PI*2);else g.roundRect(x-rx,cy-ry,2*rx,2*ry,rx);g.fill();}
+ }
+ g.beginPath();g.moveTo(cx-s*.035,cy+s*.16);g.quadraticCurveTo(cx,cy+s*(isAwake?.21:.16),cx+s*.035,cy+s*.16);g.stroke();
+ if(art&&Array.isArray(art.cells)&&art.cells.length===576){let sz=s*art.size,k=sz/24;for(let i=0;i<576;i++)if(art.cells[i]){g.fillStyle=art.cells[i];g.fillRect(w*art.x-sz/2+(i%24)*k,h*art.y-sz/2+Math.floor(i/24)*k,k+.2,k+.2);}}
+}
+function draw(now){let dpr=Math.min(2,devicePixelRatio||1),w=innerWidth,h=innerHeight;if(face.width!==Math.round(w*dpr)||face.height!==Math.round(h*dpr)){face.width=Math.round(w*dpr);face.height=Math.round(h*dpr);}fc.setTransform(dpr,0,0,dpr,0,0);if(now>nextBlink){lastBlink=now;nextBlink=now+3000+Math.random()*4500;}renderRobotFace(fc,w,h,!awake||(awake&&now-lastBlink<170),awake);requestAnimationFrame(draw);}
+function renderLauncherPng(){const canvas=document.createElement("canvas");canvas.width=canvas.height=256;const g=canvas.getContext("2d");renderRobotFace(g,256,256,false,true);return canvas.toDataURL("image/png").split(",")[1];}
+function sleep(){awake=!awake;if(!awake){stopVision();stopMic();record("state",{name:"rest"})}$("sleep").textContent=awake?"Dormir":"Despertar";refresh()}
+function check(){if(typeof window.brainUpdate==="function"){window.brainUpdate();return;}if(checking)return;checking=true;statusText="Buscando fuentes verificadas";call("requestUpdate");refresh();setTimeout(()=>checking=false,20000)}
+window.robotEvent=(raw)=>{let e=typeof raw==="string"?parse(raw,{}):raw;if(e.type==="update"){checking=false;statusText=e.message||"";refresh()}if(e.type==="file"){if(e.mime&&e.mime.startsWith("image/")&&pendingImage){let img=new Image();img.onload=()=>{sc.clearRect(0,0,128,128);sc.drawImage(img,0,0,128,128);sample.dataset.ready="1";$("learnResult").textContent="Imagen cargada: "+e.name};img.src="data:"+e.mime+";base64,"+e.data;}pendingImage=false;pendingFile=false;$("files").textContent=e.name||e.error||""}if(e.type==="restored"){location.reload()}};
+$("born").onclick=()=>{let name=$("name").value.trim();if(!name)return;ident=parse(call("birth",name),null);if(!ident){$("birthError").textContent="No se pudo crear la identidad";return}$("birth").hidden=true;refresh()};
+$("menu").onclick=()=>{$("panel").hidden=!$("panel").hidden;refresh()};document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>showTab(b.dataset.tab));
+$("vision").onclick=vision;$("cameraChoice").onchange=async()=>{if(stream){stopVision();await vision()}};$("sleep").onclick=sleep;$("scan").onclick=async()=>{await cameras();refresh()};$("listen").onclick=listen;$("audioConsent").onchange=()=>{if(!$("audioConsent").checked)stopMic()};$("beep").onclick=()=>tone([100,70,0,80]);$("imitate").onclick=()=>latestSound&&tone(latestSound);
+$("capture").onclick=capture;$("importImage").onclick=()=>{pendingImage=true;call("pickFile","image/*")};$("teach").onclick=()=>{if(!sample.dataset.ready){$("learnResult").textContent="Falta una muestra.";return}const r=record("visual-example",{label:$("label").value.trim(),feature:desc(sample)});$("learnResult").textContent=r.ok?"Ejemplo guardado.":"No se pudo guardar."};$("recognize").onclick=recognize;
+$("teachSound").onclick=()=>{if(!latestSound){$("audioStatus").textContent="Todavía no hay patrón sonoro.";return}record("sound-example",{label:$("soundLabel").value.trim(),bands:latestSound});$("soundLabel").value=""};$("saveNote").onclick=()=>{let t=$("note").value.trim();if(t&&record("experience",{text:t}).ok)$("note").value=""};
+$("vectorize").onclick=applyArt;$("clearArt").onclick=()=>{art=null};$("saveArt").onclick=()=>{const r=record("appearance",{eyeColor,art});alert(r.ok?"Apariencia guardada localmente.":"No se pudo guardar la apariencia.")};["artX","artY","artSize"].forEach(id=>$(id).oninput=setArt);$("eyeColor").oninput=()=>eyeColor=$("eyeColor").value;$("preview").onclick=()=>{$("panel").hidden=true};
+$("find").onclick=events;$("importFile").onclick=()=>{pendingFile=true;call("pickFile","*/*")};$("findFile").onclick=()=>{$("files").textContent=JSON.stringify(parse(call("searchFiles",$("fileQuery").value),[]),null,2)};$("backup").onclick=()=>call("backup");$("restore").onclick=()=>call("restore");
+$("check").onclick=check;$("addSource").onclick=()=>call("addSource",$("source").value.trim());$("recovery").onclick=()=>call("recovery");$("community").onclick=()=>call("community");$("relay").onclick=()=>call("relaySettings");$("sourceHints").onclick=()=>call("sourceHints");$("hardwareSettings").onclick=()=>call("hardwareSettings");
+document.addEventListener("visibilitychange",()=>{if(document.hidden){stopVision();stopMic()}else{refresh();check()}});window.addEventListener("pagehide",()=>{stopVision();stopMic()});
+$("birth").hidden=!!ident;const previous=allMem().find(m=>m.type==="appearance");if(previous){eyeColor=previous.data.eyeColor||eyeColor;art=previous.data.art||null;$("eyeColor").value=eyeColor;if(art){$("artX").value=art.x*100;$("artY").value=art.y*100;$("artSize").value=art.size*100}}
+requestAnimationFrame(draw);cameras();refresh();setInterval(()=>{refresh()},5000);setInterval(check,1800000);
+</script><script>
+/* Brain core: learned prototypes, multimodal associations, policy and memory.
+   No vocabulary or pretrained language model. Labels are acquired from examples. */
+(function(root,factory){const api=factory();if(typeof module!=="undefined"&&module.exports)module.exports=api;else root.RobotCognition=api;})(typeof globalThis!=="undefined"?globalThis:this,function(){
+"use strict";
+const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
+const has=(o,k)=>Object.prototype.hasOwnProperty.call(o,k);
+const safeKey=k=>!["__proto__","constructor","prototype"].includes(String(k));
+function vector(v){return Array.isArray(v)&&v.length>0&&v.length<=512&&v.every(Number.isFinite)?v.map(x=>clamp(x,0,1)):null;}
+function distance(a,b){if(!a||!b||a.length!==b.length)return Infinity;return Math.sqrt(a.reduce((s,x,i)=>s+(x-b[i])**2,0)/a.length);}
+function initial(){return {schema:1,next:1,concepts:[],links:{},skills:[],preferences:{},policy:{},transitions:{},body:{},events:0,curiosity:0,previous:"",goals:[],settings:{autonomy:false,vision:false,audio:false},appearance:{},lastAction:""};}
+class Brain {
+ constructor(raw){this.s=raw&&raw.schema===1&&Array.isArray(raw.concepts)?Object.assign(initial(),raw):initial();}
+ snapshot(){return JSON.parse(JSON.stringify(this.s));}
+ observe(modality,input,label="",stamp=Date.now()){
+  const v=vector(input);if(!v||!["vision","audio","touch","sensor"].includes(modality))return null;
+  let best=null,d=Infinity;for(const c of this.s.concepts){if(c.modality===modality){let n=distance(c.mean,v);if(n<d){d=n;best=c;}}}
+  const threshold=modality==="audio"?.17:.14;
+  const novelty=Number.isFinite(d)?clamp(d/threshold,0,2):2;
+  if(!best||d>threshold){
+   if(this.s.concepts.length>=256){const same=this.s.concepts.filter(c=>c.modality===modality&&c.mean.length===v.length);if(!same.length)return null;best=same.sort((a,b)=>distance(a.mean,v)-distance(b.mean,v))[0];d=distance(best.mean,v);}
+   else {best={id:"c"+this.s.next++,modality,mean:v.slice(),count:0,labels:{},first:stamp,last:stamp,variance:0};this.s.concepts.push(best);}
+  }
+  const rate=1/Math.min(best.count+1,40);best.mean=best.mean.map((x,i)=>x+(v[i]-x)*rate);best.count++;best.last=stamp;best.variance=.9*best.variance+.1*(Number.isFinite(d)?d:0);
+  label=String(label).trim().slice(0,100);if(label&&safeKey(label)){if(Object.keys(best.labels).length<20||has(best.labels,label))best.labels[label]=(best.labels[label]||0)+1;}
+  this.s.events++;this.s.curiosity=.85*this.s.curiosity+.15*novelty;
+  if(this.s.previous&&this.s.previous!==best.id){const key=this.s.previous+">"+best.id;if(Object.keys(this.s.transitions).length<2048||has(this.s.transitions,key))this.s.transitions[key]=(this.s.transitions[key]||0)+1;}
+  this.s.previous=best.id;
+  return {id:best.id,novelty,known:best.count>1,label:this.label(best),count:best.count};
+ }
+ label(c){const pair=Object.entries(c.labels||{}).sort((a,b)=>b[1]-a[1])[0];return pair?pair[0]:"";}
+ recognize(modality,input){const v=vector(input);if(!v)return null;const list=this.s.concepts.filter(c=>c.modality===modality).map(c=>({c,d:distance(c.mean,v)})).sort((a,b)=>a.d-b.d);if(!list.length||list[0].d>(modality==="audio"?.19:.16))return null;const {c,d}=list[0];return{id:c.id,label:this.label(c),distance:d,count:c.count};}
+ connect(a,b,weight=1){if(!a||!b||a===b||!this.s.concepts.some(c=>c.id===a)||!this.s.concepts.some(c=>c.id===b))return false;const key=[a,b].sort().join(":");if(!has(this.s.links,key)&&Object.keys(this.s.links).length>=2048)return false;this.s.links[key]=clamp((this.s.links[key]||0)+weight,0,100);return true;}
+ related(id){return Object.entries(this.s.links).filter(([k])=>k.split(":").includes(id)).map(([k,w])=>({id:k.split(":").find(x=>x!==id),weight:w})).sort((a,b)=>b.weight-a.weight);}
+ predict(id){const r=Object.entries(this.s.transitions).filter(([k])=>k.startsWith(id+">")).map(([k,n])=>({id:k.split(">")[1],count:n})).sort((a,b)=>b.count-a.count);const sum=r.reduce((s,x)=>s+x.count,0);return r.slice(0,5).map(x=>({...x,probability:x.count/sum}));}
+ teachSkill(label,stimulus,steps){label=String(label).trim().slice(0,100);if(!label||!Array.isArray(steps)||!steps.length||steps.length>20)return false;let clean=steps.map(s=>({kind:String(s.kind),value:s.value}));if(clean.some(s=>!["appearance","tone","rest"].includes(s.kind)))return false;let old=this.s.skills.find(s=>s.label===label);if(old){old.steps=clean;old.stimulus=stimulus;old.trials++;}else if(this.s.skills.length<100)this.s.skills.push({label,stimulus,steps:clean,trials:1,reward:0});else return false;return true;}
+ feedback(label,value){const a=String(label).slice(0,100),r=clamp(Number(value)||0,-1,1);if(!safeKey(a))return;if(!has(this.s.preferences,a)&&Object.keys(this.s.preferences).length>=128)return;const old=this.s.preferences[a]||{count:0,value:0};old.count++;old.value+=(r-old.value)/old.count;this.s.preferences[a]=old;let skill=this.s.skills.find(x=>x.label===a);if(skill)skill.reward=old.value;}
+ choose(context,actions,random=Math.random){if(!Array.isArray(actions)||!actions.length)return null;const key=String(context).slice(0,120);let map=this.s.policy[key]||{};const epsilon=.16;if(random()<epsilon)return actions[Math.floor(random()*actions.length)%actions.length];return actions.slice().sort((a,b)=>((map[b]||0)+(this.s.preferences[b]?.value||0))-((map[a]||0)+(this.s.preferences[a]?.value||0)))[0];}
+ reward(context,action,value){context=String(context).slice(0,120);action=String(action).slice(0,80);if(!safeKey(context)||!safeKey(action))return;if(!has(this.s.policy,context)&&Object.keys(this.s.policy).length>=256)return;let map=this.s.policy[context]||(this.s.policy[context]={});map[action]=.8*(map[action]||0)+.2*clamp(Number(value)||0,-1,1);}
+ body(profile){if(profile&&typeof profile==="object")this.s.body=JSON.parse(JSON.stringify(profile));}
+ plan(label){let skill=this.s.skills.filter(s=>s.label.toLowerCase()===String(label).trim().toLowerCase()).sort((a,b)=>b.reward-a.reward)[0];return skill?JSON.parse(JSON.stringify(skill.steps)):[];}
+}
+// Base abstractions: goals, learned lexical associations and explainable relations.
+Brain.prototype.goal=function(kind,priority=0.5){if(!["explore","rest","seek-help","practice","remember","review-body"].includes(kind))return false;const existing=this.s.goals.find(g=>g.kind===kind);if(existing)existing.priority=clamp(priority,0,1);else if(this.s.goals.length<16)this.s.goals.push({kind,priority:clamp(priority,0,1),time:Date.now()});return true;};
+Brain.prototype.nextGoal=function(){return this.s.goals.slice().sort((a,b)=>b.priority-a.priority)[0]||null;};
+Brain.prototype.finishGoal=function(kind){this.s.goals=this.s.goals.filter(g=>g.kind!==kind);};
+Brain.prototype.lexicon=function(){return this.s.concepts.flatMap(c=>Object.entries(c.labels||{}).map(([word,count])=>({word,concept:c.id,modality:c.modality,count}))).sort((a,b)=>b.count-a.count);};
+Brain.prototype.lookup=function(word){return this.lexicon().filter(x=>x.word.toLowerCase()===String(word).trim().toLowerCase());};
+Brain.prototype.reinterpret=function(id){const c=this.s.concepts.find(x=>x.id===id);if(!c)return null;return{concept:id,label:this.label(c),relations:this.related(id).map(r=>{const other=this.s.concepts.find(x=>x.id===r.id);return {...r,label:other?this.label(other):""}}),prediction:this.predict(id)};};
+return {Brain,distance,vector,initial};
+});
+
+</script>
+<script>
+/* Portable base interfaces. No arbitrary network or actuator execution. */
+(function(root,factory){const api=factory();if(typeof module!=="undefined"&&module.exports)module.exports=api;else root.RobotPlatform=api;})(typeof globalThis!=="undefined"?globalThis:this,function(){
+"use strict";
+function prioritizeSources(sources,health){
+ const score=u=>{const s=health&&health[u];if(!s)return 1e6;if(!s.ok)return 2e6;return Math.max(0,Math.min(60000,Number(s.latency)||0));};
+ return [...new Set(Array.isArray(sources)?sources:[])].filter(u=>typeof u==="string"&&u.startsWith("https://")).sort((a,b)=>score(a)-score(b)).slice(0,16);
+}
+function selectCandidate(list,current){return (Array.isArray(list)?list:[]).filter(x=>x&&typeof x.id==="string"&&Number.isInteger(x.sequence)&&x.sequence>current).slice().sort((a,b)=>b.sequence-a.sequence||(a.latency||0)-(b.latency||0))[0]||null;}
+const bodyTypes=Object.freeze(["android","terrestrial","aerial","aquatic","custom"]);
+const safeModes=Object.freeze(["simulation","read-only"]);
+class Body {
+ constructor(profile){this.profile={schema:1,kind:bodyTypes.includes(profile?.kind)?profile.kind:"android",mode:safeModes.includes(profile?.mode)?profile.mode:"read-only",resources:[],calibration:{}};this.pose={x:0,y:0,z:0,heading:0};}
+ discover(inventory){const rows=[];for(const k of ["cameras","usb","sensors","audio"]){for(const [i,d] of (Array.isArray(inventory?.[k])?inventory[k]:[]).entries())rows.push({id:k+":"+i,type:k,descriptor:d,mode:"read-only"});}this.profile.resources=rows.slice(0,256);return rows;}
+ calibrate(key,values){if(typeof key!=="string"||!key||key.length>80||["__proto__","constructor","prototype"].includes(key)||!Array.isArray(values)||!values.every(Number.isFinite)||values.length>64)return false;this.profile.calibration[key]=values.slice();return true;}
+ // Future real drivers must implement a native safety controller, owner grant and independent stop.
+ // This method deliberately cannot move any physical actuator.
+ simulate(action,value){if(this.profile.mode!=="simulation"||this.profile.kind==="android")return {ok:false,reason:"No actuator driver"};const v=Number(value);if(!Number.isFinite(v)||Math.abs(v)>1)return {ok:false,reason:"Out of simulation bounds"};switch(action){case"forward":this.pose.x+=v*Math.cos(this.pose.heading);this.pose.y+=v*Math.sin(this.pose.heading);break;case"turn":this.pose.heading+=v;break;case"altitude":if(!["aerial","aquatic"].includes(this.profile.kind))return {ok:false,reason:"No vertical capability"};this.pose.z+=v;break;case"stop":break;default:return {ok:false,reason:"Unsupported capability"};}return {ok:true,pose:{...this.pose}};}
+}
+function normalizeSensor(value){return Math.max(0,Math.min(1,.5+Math.atan(Number(value)||0)/Math.PI));}
+function sensorVector(inventory){const entries=Object.entries(inventory||{}).sort(([a],[b])=>a.localeCompare(b));let v=[];for(const [,d] of entries)if(Array.isArray(d.values))v.push(...d.values.map(normalizeSensor));return v.slice(0,128);}
+function compareFiles(items,query){const q=String(query||"").trim().toLowerCase();return (Array.isArray(items)?items:[]).filter(f=>[f.name,f.mime,f.preview].some(s=>String(s||"").toLowerCase().includes(q)));}
+return {prioritizeSources,selectCandidate,Body,bodyTypes,sensorVector,compareFiles};
+});
+
+</script>
+<script>
+/* Intrinsic-motivation experiment planner. No pretrained language or human emotion classifier.
+   Each reward comes from measured novelty, prediction results or completion of a bounded internal task. */
+(function(root,factory){const api=factory();if(typeof module!=="undefined"&&module.exports)module.exports=api;else root.RobotAutonomy=api;})(typeof globalThis!=="undefined"?globalThis:this,function(){
+"use strict";
+const clamp=(x,a=0,b=1)=>Math.min(b,Math.max(a,Number.isFinite(x)?x:a));
+const copy=x=>JSON.parse(JSON.stringify(x));
+const kinds=["inspect","listen","predict","associate","design","signal","review"];
+function fresh(){return {schema:1,observations:0,episodes:[],stats:{},last:{},edges:{},predictions:{tested:0,hits:0,error:0},activity:"observe",designs:0,sounds:0,cycles:0};}
+function distance(a,b){if(!a||!b||a.length!==b.length)return 1;return Math.sqrt(a.reduce((s,x,i)=>s+(x-b[i])**2,0)/a.length);}
+function can(k,c){switch(k){case"inspect":return !!c.vision;case"listen":return !!c.audio;case"predict":return !!c.predictable;case"associate":return !!c.multimodal;case"design":return !!c.hasVisual;case"signal":return !!c.canSignal;case"review":return !!c.hasMemory;default:return false;}}
+class Explorer {
+ constructor(saved){this.s=saved&&saved.schema===1?Object.assign(fresh(),saved):fresh();this.s.episodes=Array.isArray(this.s.episodes)?this.s.episodes.slice(-80):[];this.s.stats=this.s.stats||{};this.s.last=this.s.last||{};this.s.edges=this.s.edges||{};this.s.predictions=this.s.predictions||fresh().predictions;}
+ snapshot(){return copy(this.s);}
+ choose(c,now=Date.now()){
+  if(c.paused||c.hidden)return "paused";
+  if((c.battery>=0&&c.battery<=8)||(c.temp>=430))return "rest";
+  if(c.awakeMs>=12*60*1000||c.idleMs>=4*60*1000)return "rest";
+  let best=null,score=-Infinity;
+  for(const k of kinds){if(!can(k,c))continue;const x=this.s.stats[k]||{trials:0,mean:.35,last:0};
+   if(x.last&&now-x.last<(k==="signal"?120000:k==="design"?60000:10000))continue;
+   const novelty=k==="inspect"?clamp(c.visualNovelty):k==="listen"?clamp(c.audioNovelty):k==="predict"?clamp(this.s.predictions.error):k==="associate"?clamp(c.crossNovelty):0.15;
+   const ucb=.28*Math.sqrt(Math.log(2+this.s.cycles)/(1+x.trials));
+   const recency=clamp((now-(x.last||0))/180000)*.18;
+   const s=x.mean+ucb+novelty*.4+recency+(x.trials===0?.23:0);
+   if(s>score){score=s;best=k;}
+  }
+  return best||"observe";
+ }
+ complete(kind,reward,details,now=Date.now()){
+  if(!kinds.includes(kind))return;
+  const x=this.s.stats[kind]||{trials:0,mean:0,last:0};x.trials++;x.mean+= (clamp(reward)-x.mean)/x.trials;x.last=now;this.s.stats[kind]=x;this.s.cycles++;this.s.activity=kind;
+  this.s.episodes.push({kind,reward:Math.round(clamp(reward)*100)/100,time:now,details:details||{}});if(this.s.episodes.length>80)this.s.episodes.shift();
+ }
+ predicted(modality){
+  const old=this.s.last[modality];if(!old)return null;const key=modality+":"+old.id+">";let top=null,n=0,total=0;for(const [k,v] of Object.entries(this.s.edges)){if(k.startsWith(key)){total+=v;if(v>n){n=v;top=k.slice(key.length);}}}return top?{id:top,probability:n/total}:null;
+ }
+ observe(modality,id,novelty,now=Date.now()){
+  if(!["vision","audio","sensor","touch"].includes(modality)||typeof id!=="string"||!/^c\d+$/.test(id))return null;
+  // Test on the next observation BEFORE updating the transition table.
+  const expected=this.predicted(modality),old=this.s.last[modality],p=this.s.predictions;
+  if(expected&&old&&now-old.time<=60000){p.tested++;if(expected.id===id)p.hits++;p.error=.85*p.error+.15*(expected.id===id?0:1);}
+  if(old&&now-old.time<=60000){const key=modality+":"+old.id+">"+id;if(Object.prototype.hasOwnProperty.call(this.s.edges,key)||Object.keys(this.s.edges).length<2048)this.s.edges[key]=Math.min(100000,(this.s.edges[key]||0)+1);}
+  this.s.last[modality]={id,time:now,novelty:clamp(novelty,0,2)};this.s.observations++;
+  return expected?{expected:expected.id,actual:id,hit:expected.id===id}:null;
+ }
+ createDesign(feature,serial){
+  // Recombine low-resolution statistics into an abstract, symmetric graphic, not a photo.
+  if(!Array.isArray(feature)||feature.length<24)return null;
+  const v=feature.slice(0,88).map(x=>clamp(x)),h=(v.slice(0,24).reduce((s,x,i)=>s+x*(i+1),0)*41+serial*47)%360;
+  const colors=[hsl(h,.70,.48),hsl((h+42)%360,.62,.65),hsl((h+185)%360,.72,.49)];
+  let cells=new Array(576).fill(null);
+  for(let y=0;y<24;y++)for(let x=0;x<24;x++){let xx=Math.abs(x-11.5)/11.5,yy=Math.abs(y-11.5)/11.5;let f=v[(Math.floor(xx*7)+8*Math.floor(yy*7)+24)%v.length];if(Math.hypot(xx,yy)<.91&&(Math.sin((xx+yy)*7+serial*.7)+f*2>.7))cells[y*24+x]=colors[Math.min(2,Math.floor(f*3))];}
+  return {cells,x:serial%2?.76:.24,y:.64,size:.16};
+ }
+}
+function hsl(h,s,l){const f=n=>{const k=(n+h/30)%12,a=s*Math.min(l,1-l);return Math.round(255*(l-a*Math.max(-1,Math.min(k-3,9-k,1)))).toString(16).padStart(2,"0");};return "#"+f(0)+f(8)+f(4);}
+return {Explorer,distance,clamp};
+});
+
+</script>
+<script>
+(function(){
+"use strict";
+const core=new RobotCognition.Brain(parse(call("loadCognition"),null));
+const explorer=new RobotAutonomy.Explorer(core.s.autonomous);
+const body=new RobotPlatform.Body({kind:"android",mode:"read-only"});
+const P=core.s.privacy&&core.s.privacy.version===1?core.s.privacy:{version:1,ack:false,camera:false,mic:false,tones:false};
+core.s.privacy=P;
+core.s.settings.autonomy=true;
+let dirty=false,lastSave=0,saveError="",paused=false,suspended=false,internalStop=false,lastEpisodeRecord=0,mediaEpoch=0,cameraPending=false,micPending=false,cameraRetry=0,micRetry=0,sourceNode=null,audioFrames=[],soundStarted=0,lastSoundAt=0,lastVisionAt=0,lastFeature=null,lastAudioFeature=null,lastVision=null,lastAcoustic=null,lastTouch=0,lastStimulus=Date.now(),awakeSince=Date.now(),restUntil=0,restEnergy=false,lastPlan=0,lastBody=0,lastSensorAt=0,lastCheck=0,lastMediaProbe=0,lastMotion=0,lastCross="",crossAt=0,experiment=null,pending=null,updating=false,updateStart=0,selfSoundUntil=0,lastSignal=0,planText="Observando",lastPrediction=null,healthInfo={},healthAt=0;
+const mark=()=>{dirty=true;};
+function persist(force=false){if(!ident)return false;if(!force&&!dirty)return true;if(!force&&Date.now()-lastSave<12000)return true;core.s.autonomous=explorer.snapshot();core.s.privacy=P;const r=parse(call("saveCognition",JSON.stringify(core.snapshot())),{});if(r.ok){dirty=false;lastSave=Date.now();saveError="";return true;}saveError=r.error||"No se pudo guardar";return false;}
+function health(){if(Date.now()-healthAt>5000){healthInfo=info();healthAt=Date.now();}return healthInfo;}
+function activity(s){planText=s;explorer.s.activity=s;mark();}
+function observe(kind,feature,stamp=Date.now()){
+ const previous=core.recognize(kind,feature),r=core.observe(kind,feature,"",stamp);if(!r)return null;
+ lastPrediction=explorer.observe(kind,r.id,r.novelty,stamp);mark();
+ if(!previous||r.novelty>.55)lastStimulus=stamp;
+ if(kind==="vision"){lastVision={id:r.id,novelty:r.novelty,time:stamp};lastFeature=feature;}
+ if(kind==="audio"){lastAcoustic={id:r.id,novelty:r.novelty,time:stamp};lastAudioFeature=feature;}
+ if(lastVision&&lastAcoustic&&Math.abs(lastVision.time-lastAcoustic.time)<2800){let k=lastVision.id+":"+lastAcoustic.id;if(k!==lastCross||stamp-crossAt>10000){core.connect(lastVision.id,lastAcoustic.id);lastCross=k;crossAt=stamp;mark();}}
+ return r;
+}
+// Always preserve the old identity, labels, memories and saved designs during migration.
+function appState(){return {eyeColor,art:art?JSON.parse(JSON.stringify(art)):null,shape:core.s.appearance.shape||"rounded",scale:core.s.appearance.scale||1};}
+const saved=core.s.appearance.current;if(saved){if(/^#[a-f0-9]{6}$/i.test(saved.eyeColor||""))eyeColor=saved.eyeColor;if(saved.art&&Array.isArray(saved.art.cells)&&saved.art.cells.length===576)art=saved.art;}
+window.robotAppearance=()=>core.s.appearance;
+const scratch=document.createElement("canvas");scratch.width=64;scratch.height=64;const scr=scratch.getContext("2d",{willReadFrequently:true});
+function videoFeature(region="full"){
+ const v=$("camera");if(!stream||!v.videoWidth||!v.videoHeight||v.readyState<2)return null;
+ try{if(region==="center"){let w=v.videoWidth*.68,h=v.videoHeight*.68;scr.drawImage(v,(v.videoWidth-w)/2,(v.videoHeight-h)/2,w,h,0,0,64,64);}else scr.drawImage(v,0,0,64,64);return desc(scratch);}catch(e){return null;}
+}
+function activeNow(){return !!ident&&P.ack&&!paused&&!suspended&&awake&&!document.hidden&&!updating;}
+const oldStopMic=stopMic,oldStopVision=stopVision;
+stopMic=function(){if(!internalStop)suspended=true;if(sourceNode){try{sourceNode.disconnect()}catch(e){}sourceNode=null;}audioFrames=[];soundStarted=0;oldStopMic();};
+stopVision=function(){if(!internalStop)suspended=true;oldStopVision();};
+function halt(camera=true,mic=true){mediaEpoch++;internalStop=true;try{if(camera)stopVision();if(mic)stopMic();}finally{internalStop=false;}}
+function stopSenses(){halt();}
+async function startCamera(){
+ if(!activeNow()||!P.camera||stream||cameraPending||Date.now()<cameraRetry||!navigator.mediaDevices)return;
+ cameraPending=true;let epoch=mediaEpoch;
+ try{let s=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:"environment"},width:{ideal:480},height:{ideal:360},frameRate:{ideal:5,max:10}},audio:false});if(epoch!==mediaEpoch||!activeNow()||!P.camera){s.getTracks().forEach(t=>t.stop());return;}stream=s;$("camera").srcObject=s;$("camera").hidden=false;$("vision").textContent="Visión activa";await $("camera").play().catch(()=>{});cameraRetry=0;await cameras();}
+ catch(e){cameraRetry=e.name==="NotAllowedError"?Infinity:Date.now()+60000;statusText="Cámara no disponible: "+e.message;}finally{cameraPending=false;refresh();}
+}
+async function startMic(){
+ if(!activeNow()||!P.mic||micStream||micPending||Date.now()<micRetry||!navigator.mediaDevices||cameraPending)return;
+ micPending=true;let epoch=mediaEpoch;
+ try{let s=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true},video:false});if(epoch!==mediaEpoch||!activeNow()||!P.mic){s.getTracks().forEach(t=>t.stop());return;}micStream=s;ctx=ctx||new AudioContext();sourceNode=ctx.createMediaStreamSource(s);analyser=ctx.createAnalyser();analyser.fftSize=1024;sourceNode.connect(analyser);if(ctx.state==="suspended")ctx.resume().catch(()=>{});micRetry=0;$("audioStatus").textContent="Escucha activa; no se almacena audio bruto";}
+ catch(e){micRetry=e.name==="NotAllowedError"?Infinity:Date.now()+60000;if(micStream)halt(false,true);$("audioStatus").textContent="Micrófono no disponible: "+e.message;}finally{micPending=false;refresh();}
+}
+async function resumeSenses(){if(!activeNow())return;await startCamera();await startMic();}
+function unlockAudio(){try{if((P.mic||P.tones)&&P.ack){ctx=ctx||new AudioContext();if(ctx.state==="suspended")ctx.resume().catch(()=>{});}}catch(e){}}
+document.addEventListener("pointerdown",unlockAudio,{passive:true});
+function sampleAudio(){
+ if(!activeNow()||!P.mic||!analyser||!ctx||ctx.state!=="running"||Date.now()<selfSoundUntil)return;
+ const a=new Uint8Array(analyser.frequencyBinCount),wave=new Uint8Array(analyser.fftSize);analyser.getByteFrequencyData(a);analyser.getByteTimeDomainData(wave);
+ const rms=Math.sqrt(wave.reduce((s,x)=>s+((x-128)/128)**2,0)/wave.length),now=Date.now();
+ if(rms>.022){if(!soundStarted)soundStarted=now;const bands=Array.from({length:12},(_,i)=>{let from=Math.floor(a.length*i/12),to=Math.floor(a.length*(i+1)/12),sum=0;for(let j=from;j<to;j++)sum+=a[j];return sum/Math.max(1,to-from)/255;});audioFrames.push(bands);if(audioFrames.length>35)audioFrames.shift();lastSoundAt=now;}
+ if(soundStarted&&(now-lastSoundAt>350||now-soundStarted>2500)){if(audioFrames.length>=3){let feature=Array.from({length:12},(_,i)=>audioFrames.reduce((s,v)=>s+v[i],0)/audioFrames.length);let peak=Math.max(.06,...feature);feature=feature.map(x=>Math.min(1,x/peak));observe("audio",feature,now);if(experiment&&experiment.kind==="signal")experiment.response=true;}$("audioStatus").textContent="Patrones acústicos registrados: "+core.s.concepts.filter(x=>x.modality==="audio").length;soundStarted=0;audioFrames=[];}
+}
+function signal(){
+ if(!P.tones||!ctx||ctx.state!=="running"||Date.now()-lastSignal<120000)return false;
+ const now=ctx.currentTime,v=lastAudioFeature||[.1,.7,.2,.4],indices=v.map((a,i)=>[a,i]).sort((a,b)=>b[0]-a[0]).slice(0,3);
+ selfSoundUntil=Date.now()+900;lastSignal=Date.now();
+ for(let i=0;i<indices.length;i++){const o=ctx.createOscillator(),g=ctx.createGain(),at=now+i*.13;o.type="sine";o.frequency.value=320+indices[i][1]*50;g.gain.setValueAtTime(0,at);g.gain.linearRampToValueAtTime(.018,at+.025);g.gain.linearRampToValueAtTime(0,at+.11);o.connect(g).connect(ctx.destination);o.start(at);o.stop(at+.12);}
+ explorer.s.sounds++;mark();return true;
+}
+function goRest(ms,energy){if(!awake)return;restEnergy=!!energy;restUntil=Date.now()+ms;awake=false;stopSenses();activity(energy?"Descanso de protección":"Descanso autónomo");persist(true);refresh();}
+function wake(){if(paused||suspended||document.hidden)return;awake=true;awakeSince=Date.now();lastStimulus=awakeSince;restEnergy=false;restUntil=0;activity("Observando");resumeSenses();refresh();}
+function complete(kind,reward,detail){explorer.complete(kind,reward,detail);mark();if(Date.now()-lastEpisodeRecord>=180000&&(health().memoryCount||0)<15000){lastEpisodeRecord=Date.now();record("experience",{text:"Experimento "+kind+" · valor "+Math.round(reward*100)/100,kind,detail});}persist(true);}
+function finishExperiment(now){if(!experiment||now<experiment.until)return;const e=experiment;experiment=null;
+ if(e.kind==="inspect"){let f=videoFeature("center"),d=f&&e.before?RobotAutonomy.distance(e.before,f):0;let r=f?observe("vision",f,now):null;complete(e.kind,r?Math.min(1,.15+r.novelty*.45+d):0,{concept:r?.id||"",difference:Math.round(d*100)/100});}
+ else if(e.kind==="listen"){let fresh=lastAcoustic&&lastAcoustic.time>e.start;complete(e.kind,fresh?Math.min(1,.25+lastAcoustic.novelty*.5):0,{observed:!!fresh,concept:fresh?lastAcoustic.id:""});}
+ else if(e.kind==="predict"){let tested=explorer.s.predictions.tested-e.tested,hits=explorer.s.predictions.hits-e.hits;complete(e.kind,tested?Math.min(1,.3+(tested-hits)/tested*.5):0,{tested,hits});}
+ else if(e.kind==="associate"){let learned=lastCross!==e.pair||crossAt>e.crossAt;complete(e.kind,learned?.75:0,{cooccurrence:!!learned,pair:learned?lastCross:""});}
+ else if(e.kind==="signal"){complete(e.kind,e.response?.5:.1,{environmentalSoundAfterSignal:!!e.response,causal:false});}
+ activity("Observando");
+}
+function runPlan(kind,now){
+ const names={inspect:"Explorando detalle visual",listen:"Explorando sonidos",predict:"Comprobando predicciones",associate:"Explorando coincidencias",design:"Recombinando formas",signal:"Experimentando con sonido",review:"Revisando memoria",observe:"Observando"};
+ activity(names[kind]||"Observando");
+ if(kind==="inspect")experiment={kind,start:now,until:now+3500,before:videoFeature()};
+ if(kind==="listen")experiment={kind,start:now,until:now+6500};
+ if(kind==="predict")experiment={kind,start:now,until:now+12000,tested:explorer.s.predictions.tested,hits:explorer.s.predictions.hits};
+ if(kind==="associate")experiment={kind,start:now,until:now+8000,pair:lastCross,crossAt};
+ if(kind==="signal"&&signal())experiment={kind,start:now,until:now+6000,response:false};
+ if(kind==="design"){let prior=appState(),feature=lastFeature||core.s.concepts.find(x=>x.modality==="vision")?.mean,newArt=explorer.createDesign(feature,explorer.s.designs+1);
+  if(newArt){art=newArt;explorer.s.designs++;let color=newArt.cells.find(Boolean);if(color)eyeColor=color;core.s.appearance.current=appState();complete(kind,.45,{design:explorer.s.designs,source:lastVision?.id||"memory"});if(explorer.s.designs%5===1&&(health().memoryCount||0)<15000)record("appearance",{eyeColor,art});}
+  else complete(kind,0,{reason:"no visual representation"});
+ }
+ if(kind==="review"){const cs=core.s.concepts.slice().sort((a,b)=>a.count-b.count),c=cs[0];let r=c?core.reinterpret(c.id):null;complete(kind,r?.relations?.length?.55:.15,{concept:c?.id||"",relations:r?.relations?.length||0});}
+}
+function tick(){
+ const now=Date.now();if(!ident||!P.ack||document.hidden||suspended||paused)return;
+ const i=health(),battery=i.battery??-1,temp=i.temperatureTenthsC??0;
+ // Native reports tenths of degrees; ignore unavailable or nonsensical values.
+ const thermal=temp>=100&&temp<=900?temp:0;
+ if(!awake){if(restEnergy){if((battery<0||battery>=20)&&(!thermal||thermal<400))wake();}else if(now>=restUntil)wake();return;}
+ if((battery>=0&&battery<=8)||thermal>=430){experiment=null;goRest(30000,true);return;}
+ if(now-lastMediaProbe>10000){lastMediaProbe=now;resumeSenses();}
+ if(P.camera&&stream&&now-lastVisionAt>2200){const f=videoFeature();if(f){lastVisionAt=now;lastMotion=lastFeature?RobotAutonomy.distance(f,lastFeature):1;if(lastMotion>.035||!lastVision||now-lastVision.time>12000)observe("vision",f,now);}}
+ if(now-lastBody>20000){lastBody=now;body.discover(i.hardware||{});core.body(body.profile);mark();}
+ if(now-lastSensorAt>5000){lastSensorAt=now;let f=RobotPlatform.sensorVector(i.hardware?.broker?.readings);if(f.length)observe("sensor",f,now);}
+ finishExperiment(now);
+ if(!experiment&&now-lastPlan>20000){lastPlan=now;const p=explorer.choose({battery,temp:thermal,awakeMs:now-awakeSince,idleMs:now-lastStimulus,vision:!!stream,audio:!!analyser,predictable:!!(explorer.predicted("vision")||explorer.predicted("audio")),multimodal:!!stream&&!!analyser,hasVisual:!!lastFeature||core.s.concepts.some(x=>x.modality==="vision"),hasMemory:core.s.concepts.length>0,canSignal:!!P.tones&&ctx?.state==="running",visualNovelty:lastVision?.novelty||0,audioNovelty:lastAcoustic?.novelty||0,crossNovelty:crossAt&&now-crossAt<5000?.6:.2},now);if(p==="rest")goRest(25000,false);else runPlan(p,now);}
+ persist();diagnostics();
+}
+function diagnostics(){const p=explorer.s.predictions;$("autoStats").textContent="Estímulos "+core.s.events+" · conceptos "+core.s.concepts.length+" · asociaciones "+Object.keys(core.s.links).length+" · experimentos "+explorer.s.cycles+" · predicciones "+p.hits+"/"+p.tested+" · diseños "+explorer.s.designs+" · sonidos "+explorer.s.sounds;$("autoActivity").textContent=planText+(saveError?" · "+saveError:"");$("autoHistory").textContent=explorer.s.episodes.slice(-16).reverse().map(e=>new Date(e.time).toLocaleTimeString()+" · "+e.kind+" · "+e.reward+" · "+JSON.stringify(e.details)).join("\n")||"Sin experimentos todavía.";$("autoConcepts").textContent=core.s.concepts.slice(-30).reverse().map(c=>c.id+" · "+c.modality+" · "+(core.label(c)||"sin etiqueta")+" · "+c.count+" observaciones").join("\n")||"Memoria conceptual inicial vacía.";}
+const nav=document.querySelector("nav");for(const b of nav.querySelectorAll("button")){if(["learn","create"].includes(b.dataset.tab))b.hidden=true;}
+for(const id of ["vision","sleep","scan","beep","imitate","listen","observe","audioConsent","cameraChoice"]){const el=$(id);if(el){if(["observe","audioConsent","cameraChoice"].includes(id))el.closest("label").hidden=true;else el.hidden=true;}}
+const oldStatus=$("status");const admin=document.createElement("section");admin.innerHTML='<h3>Privacidad y control de emergencia</h3><p class="muted">El robot dirige sus propios experimentos. Aquí solo se autorizan recursos o se detiene su actividad.</p><label><input id="allowCamera" type="checkbox" style="width:auto"> Autorizar cámara y aprendizaje de descriptores visuales locales</label><label><input id="allowMic" type="checkbox" style="width:auto"> Autorizar micrófono y aprendizaje de patrones acústicos locales</label><label><input id="allowTones" type="checkbox" style="width:auto"> Autorizar señales sonoras suaves automáticas</label><button id="pauseAll">Pausar actividad y sentidos</button><button id="closeAdmin">Volver al rostro</button><p id="shortcutStatus" class="muted"></p><button id="pinShortcut" hidden>Añadir icono del robot al escritorio</button>';
+oldStatus.prepend(admin);const settings=[["allowCamera","camera"],["allowMic","mic"],["allowTones","tones"]];
+function syncPrivacy(){for(const [id,k] of settings)$(id).checked=!!P[k];}
+syncPrivacy();for(const [id,k] of settings)$(id).onchange=()=>{P[k]=$(id).checked;if(k==="camera"){cameraRetry=0;if(!P.camera)halt(true,false);}if(k==="mic"){micRetry=0;if(!P.mic)halt(false,true);}P.ack=true;mark();persist(true);unlockAudio();resumeSenses();};
+$("pauseAll").onclick=()=>{paused=!paused;core.s.paused=paused;mark();if(paused){experiment=null;stopSenses();activity("Pausa del propietario");}else{awake=true;awakeSince=Date.now();lastStimulus=awakeSince;activity("Observando");resumeSenses();}$("pauseAll").textContent=paused?"Reanudar autonomía":"Pausar actividad y sentidos";persist(true);refresh();};
+$("closeAdmin").onclick=()=>{$("panel").hidden=true;};
+// Launcher support is optional on earlier APKs; never block brain startup on this API.
+const shortcutSupported=typeof RobotHost!=="undefined"&&typeof RobotHost.publishLauncherIcon==="function";
+let lastIconState="",lastIconTry=0;
+function iconStatus(message){$("shortcutStatus").textContent=message||"";}
+function syncIcon(force=false){
+ if(!shortcutSupported){iconStatus("Icono dinámico disponible con Runtime 1.2.0.");return false;}
+ $("pinShortcut").hidden=false;if(!ident)return false;
+ const ap=window.robotAppearance?window.robotAppearance():{};
+ const key=JSON.stringify([ident.name,eyeColor,ap.shape||"rounded",ap.scale||1,art||null]);
+ if(!force&&(key===lastIconState||Date.now()-lastIconTry<60000))return key===lastIconState;
+ if(document.hidden&&!force)return false;
+ lastIconTry=Date.now();
+ try{const r=parse(call("publishLauncherIcon",renderLauncherPng()),{});if(r.ok){lastIconState=key;iconStatus("Icono sincronizado con el rostro. "+(r.pinned?"Acceso directo instalado.":"Añádelo una vez al escritorio."));return true;}iconStatus(r.error||"Pendiente de sincronización");}
+ catch(e){iconStatus("Icono pendiente: "+String(e));}
+ return false;
+}
+$("pinShortcut").onclick=()=>{if(syncIcon(true))call("pinLauncherIcon");};
+setInterval(()=>syncIcon(),12000);
+paused=!!core.s.paused;if(paused){$("pauseAll").textContent="Reanudar autonomía";activity("Pausa del propietario");}
+const diagnosticsTab=document.createElement("div");diagnosticsTab.id="evolution";diagnosticsTab.className="tab";diagnosticsTab.hidden=true;diagnosticsTab.innerHTML='<h2>Autonomía y evolución</h2><section><h3>Actividad actual</h3><p id="autoActivity"></p><p id="autoStats"></p><p class="muted">Agrupa estímulos, comprueba predicciones y experimenta sin instrucciones manuales. Las asociaciones no equivalen todavía a comprensión lingüística.</p></section><section><h3>Experimentos recientes</h3><pre id="autoHistory"></pre></section><section><h3>Conceptos</h3><pre id="autoConcepts"></pre></section>';$("panel").append(diagnosticsTab);
+const tab=document.createElement("button");tab.textContent="Evolución";tab.onclick=()=>{showTab("evolution");diagnostics();};nav.append(tab);
+// No buttons on the normal face. Hold the unobtrusive status for owner-only controls.
+$("menu").hidden=true;const badge=$("badge");badge.style.pointerEvents="auto";badge.style.userSelect="none";badge.title="Mantén presionado para privacidad y recuperación";let hold=null;
+badge.addEventListener("pointerdown",()=>{hold=setTimeout(()=>{$("panel").hidden=!$("panel").hidden;if(!$("panel").hidden){showTab("status");syncPrivacy();diagnostics();}},750);});for(const name of ["pointerup","pointercancel","pointerleave"])badge.addEventListener(name,()=>{clearTimeout(hold);hold=null;});
+const originalRefresh=refresh;refresh=function(){originalRefresh();const i=health();badge.textContent=(ident?ident.name:"INICIO")+" · "+(paused?"PAUSA":awake?"ACTIVO":"DESCANSO")+" · "+(i.battery??"?")+"%"+(stream?" · CAM":"")+(micStream?" · MIC":"");};
+face.addEventListener("pointerdown",ev=>{if(!activeNow()||Date.now()-lastTouch<1000)return;lastTouch=Date.now();lastStimulus=lastTouch;observe("touch",[Math.max(0,Math.min(1,ev.clientX/innerWidth)),Math.max(0,Math.min(1,ev.clientY/innerHeight))],lastTouch);});
+const privacy=document.createElement("div");privacy.id="privacyIntro";privacy.hidden=true;privacy.style.cssText="position:fixed;inset:0;background:#07111a;z-index:5;display:grid;place-items:center;padding:22px;overflow:auto";privacy.innerHTML='<section style="max-width:460px;width:100%"><h2>Autonomía de tu robot</h2><p>Una sola autorización. El robot seleccionará y realizará sus propios experimentos. Los sentidos se usan únicamente con la app visible y los patrones aprendidos quedan en el teléfono; no se guardan audio ni video brutos.</p><label><input id="introCamera" type="checkbox" style="width:auto"> Permitir visión y memoria de patrones</label><label><input id="introMic" type="checkbox" style="width:auto"> Permitir audición y memoria de patrones</label><label><input id="introTones" type="checkbox" style="width:auto"> Permitir sonidos suaves espontáneos</label><button id="introAccept">Comenzar autonomía</button><p class="muted">Puedes retirar permisos o pausar manteniendo presionado el nombre arriba. Respeta el consentimiento de las personas cercanas.</p></section>';document.body.append(privacy);
+function onboarding(){if(ident&&!P.ack)privacy.hidden=false;}
+$("introAccept").onclick=()=>{P.camera=$("introCamera").checked;P.mic=$("introMic").checked;P.tones=$("introTones").checked;P.ack=true;privacy.hidden=true;syncPrivacy();mark();persist(true);unlockAudio();resumeSenses();};
+const born=$("born").onclick;$("born").onclick=()=>{born();onboarding();};
+window.robotResume=()=>{suspended=false;resumeSenses();syncIcon();};
+document.addEventListener("visibilitychange",()=>{if(document.hidden){suspended=true;experiment=null;stopSenses();persist(true);}else{suspended=false;resumeSenses();}});
+window.addEventListener("pagehide",()=>{suspended=true;stopSenses();persist(true);});
+// Download and activation policy lives entirely in this signed brain, not in the APK.
+window.brainUpdate=function(){if(checking||pending||updating)return;checking=true;updateStart=Date.now();statusText="Buscando actualizaciones firmadas";const i=info(),known=RobotPlatform.prioritizeSources(i.hardware?.sources,i.hardware?.sourceHealth);call("probe",JSON.stringify(known),true);};
+const oldEvent=window.robotEvent;window.robotEvent=function(raw){const e=typeof raw==="string"?parse(raw,{}):raw;
+ if(e.type==="update"){statusText=e.message||"";refresh();return;}
+ oldEvent(raw);
+ if(e.type==="shortcut"){iconStatus(e.message||"");return;}
+ if(e.type==="peer")window.brainUpdate();
+ if(e.type==="candidates"){checking=false;const best=RobotPlatform.selectCandidate(e.candidates,info().sequence||0);call("announce");if(best){pending=best;statusText="Actualización verificada "+best.version;lastCheck=Date.now();}else statusText=e.message||"Sin actualizaciones";refresh();}
+ if(e.type==="relay"){statusText=e.ok?"Paquete firmado compartido":"Relay no disponible";refresh();}
+};
+$("check").hidden=true;
+setInterval(()=>{const now=Date.now();if(checking&&now-updateStart>300000)checking=false;if(pending&&!updating&&!cameraPending&&!micPending&&!experiment&&(!ident||persist(true))){const p=pending;pending=null;updating=true;stopSenses();call("activate",p.id);setTimeout(()=>{updating=false;resumeSenses()},30000);}else if(pending&&experiment&&now-lastCheck>25000){experiment=null;}},2000);
+setInterval(sampleAudio,100);setInterval(tick,1100);setInterval(()=>{diagnostics();if(!document.hidden)persist();},5000);
+setTimeout(()=>{diagnostics();call("healthy");onboarding();if(P.ack)resumeSenses();syncIcon();window.brainUpdate();},1100);
+})();
+</script>
+</body></html>
