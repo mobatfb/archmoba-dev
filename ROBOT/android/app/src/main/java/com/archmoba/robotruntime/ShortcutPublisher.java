@@ -54,16 +54,18 @@ final class ShortcutPublisher {
         Bitmap b=BitmapFactory.decodeByteArray(bytes,0,bytes.length);if(b==null)throw new IOException("Imagen inválida");return b;
     }
     synchronized JSONObject publish(String name,String encoded){
-        if(manager==null)return result(false,"Launcher sin soporte",false);
         if(encoded==null||encoded.length()>350000)return result(false,"Icono demasiado grande",false);
         try{
             byte[] png=Base64.decode(encoded,Base64.DEFAULT);
             Bitmap b=bitmap(png);String hash=ReleaseStore.hex(MessageDigest.getInstance("SHA-256").digest(png))+":"+label(name);
+            // The overlay must receive the generated face even if the launcher rejects shortcuts.
+            if(!hash.equals(preferences.getString("faceRevision",""))||!image.isFile()){
+                ReleaseStore.write(image,png);preferences.edit().putString("name",label(name)).putString("faceRevision",hash).apply();
+            }
+            if(manager==null)return result(true,"Rostro local sincronizado; launcher sin soporte",false);
             if(hash.equals(preferences.getString("applied",""))&&image.isFile()&&(dynamic()||pinned()))return result(true,"",pinned());
             long now=SystemClock.elapsedRealtime();if(lastAttempt>0&&now-lastAttempt<5000)return result(false,"Sincronización limitada; se reintentará",pinned());
             lastAttempt=now;
-            ReleaseStore.write(image,png);
-            preferences.edit().putString("name",label(name)).commit();
             ShortcutInfo shortcut=shortcut(name,b);
             boolean ok=dynamic()?manager.updateShortcuts(Collections.singletonList(shortcut)):manager.addDynamicShortcuts(Collections.singletonList(shortcut));
             if(ok)preferences.edit().putString("applied",hash).apply();

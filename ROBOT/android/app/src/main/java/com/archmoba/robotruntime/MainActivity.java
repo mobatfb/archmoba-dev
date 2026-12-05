@@ -13,6 +13,7 @@ import android.hardware.usb.*;
 import android.media.*;
 import android.net.Uri;
 import android.provider.OpenableColumns;
+import android.provider.Settings;
 import android.text.InputType;
 import android.util.Base64;
 import android.view.*;
@@ -47,6 +48,7 @@ public final class MainActivity extends Activity {
     private final Map<String,JSONObject> sourceHealth=new ConcurrentHashMap<>();
     private HardwareBroker hardwareBroker; private ShortcutPublisher shortcutPublisher;
     private long lastRelayPublish=0;
+    private boolean overlayPromptOpen=false,overlaySettingsPending=false;
     @Override public void onCreate(Bundle state){
         super.onCreate(state);getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         try{
@@ -231,7 +233,7 @@ public final class MainActivity extends Activity {
     private int temperature(){Intent i=registerReceiver(null,new IntentFilter(Intent.ACTION_BATTERY_CHANGED));return i==null?-1:i.getIntExtra(BatteryManager.EXTRA_TEMPERATURE,-1);}
     private final class Bridge{
         final int token;Bridge(int t){token=t;}boolean valid(){return token==epoch&&active!=null;}
-        @JavascriptInterface public String info(){if(!valid())return "{}";ReleaseStore.Bundle b=active;return obj("runtime","1.2.0","abi",ReleaseStore.ABI,"version",b.version,"sequence",b.sequence,"battery",battery(),"temperatureTenthsC",temperature(),"memoryCount",personal.count(),"hardware",hardware(),"peers",network.snapshot(),"updateStatus",updateStatus).toString();}
+        @JavascriptInterface public String info(){if(!valid())return "{}";ReleaseStore.Bundle b=active;return obj("runtime","1.3.0","abi",ReleaseStore.ABI,"version",b.version,"sequence",b.sequence,"battery",battery(),"temperatureTenthsC",temperature(),"memoryCount",personal.count(),"hardware",hardware(),"peers",network.snapshot(),"updateStatus",updateStatus).toString();}
         @JavascriptInterface public String identity(){return valid()?personal.identity():"null";}
         @JavascriptInterface public String birth(String n){try{return valid()?personal.birth(n):"null";}catch(Exception e){return "null";}}
         @JavascriptInterface public String remember(String j){try{return valid()?personal.remember(j):"{\"ok\":false}";}catch(Exception e){return obj("ok",false,"error",message(e)).toString();}}
@@ -264,8 +266,38 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public void backup(){ui.post(()->{if(valid())passwordDialog(true);});}
         @JavascriptInterface public void restore(){ui.post(()->{if(valid())passwordDialog(false);});}
     }
+    private void configureFloatingFace(boolean manual){
+        if(isFinishing()||overlayPromptOpen)return;
+        SharedPreferences p=FloatingFaceService.settings(this);
+        if(manual&&FloatingFaceService.enabled(this)&&Settings.canDrawOverlays(this)){
+            new AlertDialog.Builder(this).setTitle("Rostro flotante").setMessage("El rostro permanece visible fuera de la aplicación.").setPositiveButton("Mantener",(d,w)->FloatingFaceService.startIfAllowed(this)).setNegativeButton("Desactivar",(d,w)->FloatingFaceService.disable(this)).show();return;
+        }
+        if(!manual&&p.getBoolean(FloatingFaceService.ASKED,false))return;
+        overlayPromptOpen=true;
+        new AlertDialog.Builder(this).setTitle("Rostro flotante")
+          .setMessage("Permite que el robot esté contigo sobre otras aplicaciones. Podrás moverlo y tocarlo para abrirlo. No usará cámara ni micrófono en segundo plano.")
+          .setPositiveButton("Activar",(d,w)->{
+            p.edit().putBoolean(FloatingFaceService.ASKED,true).putBoolean(FloatingFaceService.ENABLED,true).apply();
+            if(Settings.canDrawOverlays(this)){startFloatingFace();return;}
+            try{overlaySettingsPending=true;startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,Uri.parse("package:"+getPackageName())));}
+            catch(RuntimeException ex){overlaySettingsPending=false;FloatingFaceService.disable(this);toast("Autoriza Mostrar sobre otras aplicaciones desde Ajustes.");}
+          }).setNegativeButton("Ahora no",(d,w)->{p.edit().putBoolean(FloatingFaceService.ASKED,true).apply();FloatingFaceService.disable(this);})
+          .setOnDismissListener(d->overlayPromptOpen=false).show();
+    }
+    private void startFloatingFace(){
+        if(!FloatingFaceService.startIfAllowed(this)){toast("Android no pudo iniciar el rostro flotante. Revisa el permiso.");return;}
+        // The service remains controllable from this menu even when notification permission is denied.
+    }
+    @Override protected void onStart(){super.onStart();FloatingFaceService.hostVisible(true);}
+    @Override protected void onStop(){super.onStop();FloatingFaceService.hostVisible(false);}
+    @Override protected void onPostResume(){
+        super.onPostResume();
+        if(overlaySettingsPending){overlaySettingsPending=false;if(!Settings.canDrawOverlays(this)){FloatingFaceService.disable(this);toast("Rostro flotante sin autorización. Puedes activarlo en el menú.");}}
+        if(FloatingFaceService.enabled(this)&&Settings.canDrawOverlays(this))startFloatingFace();
+        else if(!FloatingFaceService.settings(this).getBoolean(FloatingFaceService.ASKED,false))ui.postDelayed(()->{if(visible&&!isFinishing())configureFloatingFace(false);},800);
+    }
     @Override protected void onResume(){super.onResume();visible=true;if(hardwareBroker!=null)hardwareBroker.resume();if(web!=null){web.onResume();web.evaluateJavascript("if(window.robotResume)window.robotResume()",null);}}
     @Override protected void onPause(){visible=false;if(hardwareBroker!=null)hardwareBroker.pause();if(web!=null){web.evaluateJavascript("if(typeof stopVision==='function')stopVision();if(typeof stopMic==='function')stopMic();",null);web.onPause();}super.onPause();}
-    @Override public void onBackPressed(){if(web!=null){new AlertDialog.Builder(this).setTitle("Robot").setItems(new String[]{"Regresar al rostro","Recuperación","Cerrar aplicación"},(d,i)->{if(i==0)web.evaluateJavascript("document.getElementById('panel').hidden=true",null);if(i==1)recoveryScreen("Configuración y recuperación");if(i==2)finish();}).show();}else if(active!=null)openBrain(active);else super.onBackPressed();}
+    @Override public void onBackPressed(){if(web!=null){new AlertDialog.Builder(this).setTitle("Robot").setItems(new String[]{"Regresar al rostro","Recuperación","Rostro flotante","Cerrar aplicación"},(d,i)->{if(i==0)web.evaluateJavascript("document.getElementById('panel').hidden=true",null);if(i==1)recoveryScreen("Configuración y recuperación");if(i==2)configureFloatingFace(true);if(i==3)finish();}).show();}else if(active!=null)openBrain(active);else super.onBackPressed();}
     @Override protected void onDestroy(){epoch++;disposeWeb();if(network!=null)network.close();if(hardwareBroker!=null)hardwareBroker.close();worker.shutdownNow();if(pendingPassword!=null)Arrays.fill(pendingPassword,'\0');super.onDestroy();}
 }

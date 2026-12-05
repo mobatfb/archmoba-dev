@@ -31,6 +31,8 @@ jobs:
           node ROBOT/tests/test_cognition.js
           node ROBOT/tests/test_autonomy.js
           node ROBOT/tests/test_launcher_icon.js
+          javac -d /tmp/robot-position ROBOT/android/app/src/main/java/com/archmoba/robotruntime/FloatingPosition.java ROBOT/tests/FloatingPositionTest.java
+          java -cp /tmp/robot-position com.archmoba.robotruntime.FloatingPositionTest
           python3 -m unittest discover -s ROBOT/tests -p 'test_*.py' -v
       - name: Check every brain script
         run: |
