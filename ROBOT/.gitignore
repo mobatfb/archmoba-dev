@@ -1,0 +1,9 @@
+*.pem
+*.jks
+*.keystore
+*.brain
+*.brain.enc
+android/.gradle/
+android/local.properties
+android/**/build/
+__pycache__/
