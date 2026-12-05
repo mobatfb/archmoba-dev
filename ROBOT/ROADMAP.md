@@ -1,18 +1,17 @@
-# Trazabilidad de los 143 requisitos
-| Requisitos de la conversación | Estado MVP / siguiente validación |
+# Trazabilidad de los 143 requisitos (base)
+Estados: **base** = existe código que implementa una parte concreta; **contrato** = punto de extensión o simulación, no función física; **investigación** = no resuelto. Las pruebas de CI no sustituyen pruebas en teléfonos.
+| Puntos originales | Base incluida y límites |
 |---|---|
-| 1-16 | Host, arranque, firma, módulos de presentación en paquete HTML, actualización y recuperación; probar Android y migración de fuente. La descarga es del paquete completo, no delta. |
-| 17-30 | Identidad, memoria, asociaciones visuales y acústicas; razonamiento general, iniciativa, lenguaje, aprendizaje causal y personalidad emergente son investigación. |
-| 31-43 | Registros locales de ejemplos, experiencias, apariencias; respaldo cifrado manual. Memorias espacial/social/procedimental y reinterpretación avanzada pendientes. |
-| 44-55 | Inventario Camera2/USB/sensores, cámaras WebView, selección. UVC directo, Bluetooth activo, control de ESP32, protocolos aprendidos y selección autónoma pendiente. |
-| 56-65 | Visión visible, escucha autorizada, descriptores visuales/acústicos; fusión y seguimiento de objetos pendientes. |
-| 66-76 | Tonos e imitación espectral, etiquetas de demostración. Habla, lectura, gramática y humor autónomos pendientes. |
-| 77-86 | Búsqueda local de registros, SAF e índice de texto, recreación gráfica simple; investigación libre, video/semántica y creatividad general pendientes. |
-| 87-96 | Canvas, color y parpadeo, decoración general mediante mosaico, apariencia persistente. Aprendizaje de instrucciones gráficas abiertas pendiente. |
-| 97-106 | Batería, temperatura y sueño manual. Gestión autónoma, reactivación por estímulos y recarga física pendientes. |
-| 107-117 | UUID individual, opt-in LAN, transferencia de código firmado, no recuerdos. P2P remoto/gossip global y habilidades compartidas pendientes. |
-| 118-126 | Android como cuerpo inicial. Otros cuerpos y calibración física pendientes. |
-| 127-135 | Permisos, firma, separación datos, backups cifrados, red LAN opt-in, sin carga de código no firmado. Auditoría y pruebas de seguridad/Android pendientes. |
-| 136-143 | Descubrimiento NSD, fuentes autenticadas de manifiestos, registro local y distribución de copia firmada; sin búsqueda web global, scoring avanzado ni gossip mundial. |
- 
-Objetivos futuros no son funciones terminadas. Separar control físico en tiempo real y seguridad independiente. No usar el nombre de un objeto como prueba de comprensión. No afirmar consciencia.
+| 1-16 | Host ABI 2, cargador, firma, módulos, selección de versión por el cerebro, copia local, recuperación, fuentes manuales/firmadas. Paquete completo, no delta; compatibilidad ABI 1 separada. |
+| 17-30 | Identidad, memoria, prototipos incrementales, asociaciones, transiciones, curiosidad métrica, objetivos simples, exploración y refuerzo. Razonamiento general, personalidad emergente, iniciativa ilimitada y conciencia: investigación. |
+| 31-43 | Registros, conceptos, habilidades de demostración, asociaciones, preferencias, perfil corporal, creaciones y respaldo local cifrado. Memoria espacial/social avanzada y respaldo remoto privado pendiente. |
+| 44-55 | Inventario de cámaras, USB, sensores, audio, Bluetooth emparejado con permiso; lectura de sensores. Selección cámara WebView. UVC directa, protocolos Arduino/ESP32 y actuadores: contratos pendientes de drivers. |
+| 56-65 | Cámara/micrófono con consentimiento, descriptores y agrupación, cambio visual, asociaciones multimodales por proximidad temporal. No reconocimiento general de objetos. |
+| 66-76 | Tonos y patrones acústicos, etiquetas enseñadas, léxico adquirido y consulta de asociaciones. Habla espontánea, gramática, chistes y comprensión libre: investigación. |
+| 77-86 | Exploración SAF autorizada, índice de texto, búsqueda y recreación visual en mosaico, creaciones guardadas. Investigación web y generación creativa general pendientes. |
+| 87-96 | Canvas, color, tamaño, forma, parpadeo, decoración, preferencias de apariencia, ensayo y refuerzo. No interpretación autónoma de órdenes lingüísticas complejas. |
+| 97-106 | Batería, temperatura, descanso, reanudación autorizada, umbrales de energía, señales de ayuda. Recarga física y activación en segundo plano pendientes. |
+| 107-117 | Identidades separadas, NSD y transferencia de paquetes, fuentes firmadas y sugerencias públicas, relay opcional. P2P global directo, Bluetooth/Wi-Fi Direct y habilidades compartidas pendientes. |
+| 118-126 | Cuerpo Android real como plataforma; perfiles, recursos, calibración y simulación de movimiento para otros cuerpos. Sin actuadores físicos. |
+| 127-135 | Permisos, firma, hash, límites de versión, almacenamiento privado, exportación cifrada y red voluntaria; auditoría, rotación de claves y seguridad física pendientes. |
+| 136-143 | Descubrimiento de pares LAN, consulta de fuentes conocidas y firmadas, registro de sugerencias verificables, selección por versión/latencia, propagación de paquetes y sugerencias, relay opcional. No búsqueda ilimitada de fuentes web ni red mundial autónoma desplegada. |

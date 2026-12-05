@@ -19,24 +19,39 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
-      - name: Verify signed brain
-        run: python3 ROBOT/tools/verify_release.py
-      - name: Check brain JavaScript syntax
+      - name: Verify signed brain and reproduce modular bundle
+        run: |
+          python3 ROBOT/tools/verify_release.py ROBOT/channel/manifest.json
+          python3 ROBOT/tools/verify_release.py ROBOT/channel/manifest-v2.json
+          python3 ROBOT/tools/build_brain.py --output /tmp/robot-brain.html
+          cmp /tmp/robot-brain.html ROBOT/releases/v2/brain.html
+      - name: Test cognitive modules and public package relay
+        run: |
+          node ROBOT/tests/test_cognition.js
+          python3 -m unittest discover -s ROBOT/tests -p 'test_*.py' -v
+      - name: Check every brain script
         run: |
           python3 - <<'PY'
           from pathlib import Path
-          import re
-          html=Path('ROBOT/releases/v1/brain.html').read_text()
-          Path('/tmp/robot-brain.js').write_text(re.search(r'<script>(.*?)</script>',html,re.S).group(1))
+          import re, subprocess
+          for version in ('v1','v2'):
+              html=Path(f'ROBOT/releases/{version}/brain.html').read_text()
+              for i,source in enumerate(re.findall(r'<script>(.*?)</script>',html,re.S)):
+                  p=Path(f'/tmp/brain-{version}-{i}.js')
+                  p.write_text(source)
+                  subprocess.run(['node','--check',str(p)],check=True)
           PY
-          node --check /tmp/robot-brain.js
       - name: Prepare SDK
         run: python3 apkbdev/tools/prepare_sdk.py
       - name: Build Android runtime
         run: gradle --no-daemon --project-dir ROBOT/android assembleDebug
-      - name: Upload APK for supervised testing
+      - name: Export signed offline brain
+        run: python3 ROBOT/tools/export_package.py /tmp/robot-brain-v2.json
+      - name: Upload APK and offline brain for supervised testing
         uses: actions/upload-artifact@v4
         with:
           name: robot-runtime-debug
-          path: ROBOT/android/app/build/outputs/apk/debug/app-debug.apk
+          path: |
+            ROBOT/android/app/build/outputs/apk/debug/app-debug.apk
+            /tmp/robot-brain-v2.json
           if-no-files-found: error

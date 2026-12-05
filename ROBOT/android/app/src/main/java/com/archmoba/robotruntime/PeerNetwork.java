@@ -11,14 +11,14 @@ import java.util.function.Supplier;
 
 final class PeerNetwork {
     static final String TYPE="_archrobot._tcp.";
-    static final int MAGIC=0x52425431;
-    final NsdManager nsd; final Supplier<ReleaseStore.Bundle> provider; final Runnable found;
+    static final int MAGIC=0x52425431, HINT_MAGIC=0x52425432;
+    final NsdManager nsd; final Supplier<ReleaseStore.Bundle> provider; final Supplier<JSONArray> hints; final Runnable found;
     final Map<String,InetSocketAddress> peers=new ConcurrentHashMap<>();
     final ExecutorService workers=Executors.newFixedThreadPool(3);
     final ArrayDeque<NsdServiceInfo> queue=new ArrayDeque<>();
     volatile boolean running=false; boolean resolving=false;
     ServerSocket server; NsdManager.DiscoveryListener discovery; NsdManager.RegistrationListener registration; volatile String ownName="";
-    PeerNetwork(Context context,Supplier<ReleaseStore.Bundle> p,Runnable f){nsd=(NsdManager)context.getSystemService(Context.NSD_SERVICE);provider=p;found=f;}
+    PeerNetwork(Context context,Supplier<ReleaseStore.Bundle> p,Supplier<JSONArray> h,Runnable f){nsd=(NsdManager)context.getSystemService(Context.NSD_SERVICE);provider=p;hints=h;found=f;}
     static boolean local(InetAddress a){return a!=null&&(a.isSiteLocalAddress()||a.isLinkLocalAddress()||a.isLoopbackAddress());}
     synchronized void start()throws IOException{
         if(running)return;if(nsd==null)throw new IOException("NSD no disponible");
@@ -52,7 +52,7 @@ final class PeerNetwork {
     void accept(){
         while(running){try{Socket socket=server.accept();if(!local(socket.getInetAddress())){socket.close();continue;}socket.setSoTimeout(2500);
             try(Socket s=socket;DataInputStream in=new DataInputStream(s.getInputStream());DataOutputStream out=new DataOutputStream(s.getOutputStream())){
-                if(!running||in.readInt()!=MAGIC)continue;ReleaseStore.Bundle b=provider.get();if(b==null){out.writeInt(0);out.flush();continue;}
+                if(!running)continue;int protocol=in.readInt();if(protocol==HINT_MAGIC){byte[] payload=hints.get().toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);if(payload.length<=32768){out.writeInt(payload.length);out.write(payload);out.flush();}continue;}if(protocol!=MAGIC)continue;ReleaseStore.Bundle b=provider.get();if(b==null){out.writeInt(0);out.flush();continue;}
                 out.writeInt(b.manifest.length);out.write(b.manifest);out.writeInt(b.html.length);out.write(b.html);out.flush();
             }catch(IOException ignored){}
         }catch(IOException e){if(!running)break;}}
@@ -64,6 +64,9 @@ final class PeerNetwork {
             try(Socket s=new Socket()){
                 s.connect(a,2000);s.setSoTimeout(5000);DataOutputStream out=new DataOutputStream(s.getOutputStream());out.writeInt(MAGIC);out.flush();DataInputStream in=new DataInputStream(s.getInputStream());int n=in.readInt();if(n<=0||n>ReleaseStore.MANIFEST_LIMIT)continue;
                 byte[] m=new byte[n];in.readFully(m);store.verifyManifest(m);int h=in.readInt();if(h<=0||h>ReleaseStore.BRAIN_LIMIT)continue;byte[] html=new byte[h];in.readFully(html);result.add(store.verify(m,html));
+            }catch(Exception ignored){}
+            try(Socket hintSocket=new Socket()){
+                hintSocket.connect(a,1500);hintSocket.setSoTimeout(2000);DataOutputStream out=new DataOutputStream(hintSocket.getOutputStream());out.writeInt(HINT_MAGIC);out.flush();DataInputStream in=new DataInputStream(hintSocket.getInputStream());int n=in.readInt();if(n>0&&n<=32768){byte[] raw=new byte[n];in.readFully(raw);store.receiveHints(new JSONArray(new String(raw,java.nio.charset.StandardCharsets.UTF_8)));}
             }catch(Exception ignored){}
         }return result;
     }

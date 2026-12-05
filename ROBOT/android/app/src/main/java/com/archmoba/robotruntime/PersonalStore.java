@@ -22,7 +22,7 @@ final class PersonalStore {
     static void validate(JSONObject s)throws Exception{
         if(s.getInt("schema")!=1)throw new IOException("Esquema desconocido");
         if(!s.isNull("identity")){JSONObject id=s.getJSONObject("identity");UUID.fromString(id.getString("id"));if(id.getString("name").isEmpty()||id.getString("name").length()>80)throw new IOException("Identidad inválida");id.getLong("created");}
-        if(s.getJSONArray("memories").length()>20000||s.getJSONArray("files").length()>500)throw new IOException("Límite de registros");
+        if(s.getJSONArray("memories").length()>20000||s.getJSONArray("files").length()>500)throw new IOException("Límite de registros");if(s.has("cognition")&&(s.getJSONObject("cognition").getInt("schema")!=1||s.getJSONObject("cognition").getJSONArray("concepts").length()>256))throw new IOException("Estado cognitivo incompatible");
     }
     private synchronized void save(JSONObject s)throws Exception{
         byte[] b=s.toString().getBytes(StandardCharsets.UTF_8);if(b.length>LIMIT)throw new IOException("Memoria llena; exporta tus datos");
@@ -34,6 +34,13 @@ final class PersonalStore {
         if(!state.isNull("identity"))return identity();
         name=name.trim();if(name.isEmpty()||name.length()>80)throw new IllegalArgumentException("Nombre inválido");
         JSONObject s=copy(),id=new JSONObject().put("id",UUID.randomUUID().toString()).put("name",name).put("created",System.currentTimeMillis());s.put("identity",id);save(s);return id.toString();
+    }
+    synchronized String loadCognition(){JSONObject o=state.optJSONObject("cognition");return o==null?"null":o.toString();}
+    synchronized String saveCognition(String raw)throws Exception{
+        if(state.isNull("identity"))throw new IOException("Sin identidad");
+        if(raw==null||raw.getBytes(StandardCharsets.UTF_8).length>6*1024*1024)throw new IOException("Estado cognitivo demasiado grande");
+        JSONObject next=new JSONObject(raw);if(next.getInt("schema")!=1||next.getJSONArray("concepts").length()>256)throw new IOException("Esquema cognitivo inválido");
+        JSONObject s=copy();s.put("cognition",next);save(s);return "{\"ok\":true}";
     }
     synchronized int count(){return state.optJSONArray("memories").length();}
     synchronized String remember(String raw)throws Exception{
