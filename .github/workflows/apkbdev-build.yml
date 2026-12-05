@@ -35,6 +35,8 @@ jobs:
         run: |
           if git diff --name-only HEAD^ HEAD | grep -q '^apkbdev/projects/himnos-policiales/'; then
             echo 'PROJECT_SLUG=himnos-policiales' >> "$GITHUB_ENV"
+          elif git diff --name-only HEAD^ HEAD | grep -q '^apkbdev/projects/actividades-registro/'; then
+            echo 'PROJECT_SLUG=actividades-registro' >> "$GITHUB_ENV"
           elif git diff --name-only HEAD^ HEAD | grep -q '^apkbdev/projects/tvapp/'; then
             echo 'PROJECT_SLUG=tvapp' >> "$GITHUB_ENV"
           fi
