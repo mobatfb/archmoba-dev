@@ -30,9 +30,10 @@ public final class FloatingFaceService extends Service {
     private WindowManager wm; private Context windowContext;
     private FaceBubble bubble; private WindowManager.LayoutParams lp;
     private SharedPreferences prefs,faces;
-    private boolean added=false,receiverRegistered=false;
+    private boolean added=false,dragging=false,touching=false,receiverRegistered=false;
     private float xFraction=.94f,yFraction=.42f;
-    private int size,maxX,maxY;
+    private float downX,downY;
+    private int startX,startY,slop,size,maxX,maxY;
     private String loadedRevision=null;
     private Bitmap loadedBitmap;
     private final Runnable check=new Runnable(){@Override public void run(){sync();if(instance==FloatingFaceService.this)handler.postDelayed(this,3000);}};
@@ -59,9 +60,9 @@ public final class FloatingFaceService extends Service {
         xFraction=prefs.getFloat("x",.94f);yFraction=prefs.getFloat("y",.42f);
         windowContext=this;
         if(Build.VERSION.SDK_INT>=30){try{android.view.Display d=getSystemService(DisplayManager.class).getDisplay(Display.DEFAULT_DISPLAY);if(d!=null)windowContext=createDisplayContext(d).createWindowContext(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,null);}catch(RuntimeException ignored){}}
-        wm=(WindowManager)windowContext.getSystemService(WINDOW_SERVICE);size=dp(86);
+        wm=(WindowManager)windowContext.getSystemService(WINDOW_SERVICE);size=dp(86);slop=ViewConfiguration.get(windowContext).getScaledTouchSlop();
         voice=new CompanionVoice(this,(state,detail)->{
-            voiceStatus=detail;if(bubble!=null){bubble.setVoiceState(state);bubble.setContentDescription(faces.getString("name","robot")+" · "+detail+" · Toca para abrir");}
+            voiceStatus=detail;if(bubble!=null){bubble.setVoiceState(state);bubble.setContentDescription(faces.getString("name","robot")+" · "+detail+" · Toca para abrir o arrastra para mover");}
             if((state==CompanionVoice.OFF||state==CompanionVoice.ERROR)&&micForeground)try{foreground(false);}catch(RuntimeException ignored){}
             if(notifications!=null)try{notifications.notify(NOTIFICATION,notification());}catch(RuntimeException ignored){}
         },()->faces.getString("name","ROBOT"),value->{if(bubble!=null)bubble.setLevel(value);});
@@ -110,7 +111,7 @@ public final class FloatingFaceService extends Service {
         if(hostVisible){voice.hostShown();detach();return;}
         voice.hostHidden();
         if(!added)attach();
-        else {bounds();lp.x=FloatingPosition.pixel(xFraction,maxX);lp.y=FloatingPosition.pixel(yFraction,maxY);updateWindow();}
+        else if(!touching){bounds();lp.x=FloatingPosition.pixel(xFraction,maxX);lp.y=FloatingPosition.pixel(yFraction,maxY);updateWindow();}
     }
     private void bounds(){
         int width,height;
@@ -127,12 +128,41 @@ public final class FloatingFaceService extends Service {
             bubble=new FaceBubble(windowContext);bubble.setVoiceState(voice.state());
             bubble.setContentDescription("Abrir robot");bubble.setClickable(true);
             bubble.setOnClickListener(v->{try{startActivity(openIntent(this));}catch(RuntimeException ignored){}});
+            bubble.setOnTouchListener((v,event)->touch(v,event));
             lp=new WindowManager.LayoutParams(size,size,WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,PixelFormat.TRANSLUCENT);
             lp.gravity=Gravity.TOP|Gravity.LEFT;
             if(Build.VERSION.SDK_INT>=30){lp.setFitInsetsTypes(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());lp.setFitInsetsIgnoringVisibility(true);}
             lp.x=FloatingPosition.pixel(xFraction,maxX);lp.y=FloatingPosition.pixel(yFraction,maxY);
             loadedRevision=null;refreshFace();wm.addView(bubble,lp);added=true;
         }catch(RuntimeException e){detach();}
+    }
+    private boolean touch(View v,MotionEvent event){
+        if(lp==null)return false;
+        switch(event.getActionMasked()){
+            case MotionEvent.ACTION_DOWN:
+                touching=true;dragging=false;downX=event.getRawX();downY=event.getRawY();startX=lp.x;startY=lp.y;return true;
+            case MotionEvent.ACTION_MOVE:{
+                if(!touching)return true;
+                float dx=event.getRawX()-downX,dy=event.getRawY()-downY;
+                if(dragging||FloatingPosition.moved(dx,dy,slop)){
+                    dragging=true;lp.x=FloatingPosition.clamp(startX+Math.round(dx),0,maxX);lp.y=FloatingPosition.clamp(startY+Math.round(dy),0,maxY);updateWindow();
+                }
+                return true;
+            }
+            case MotionEvent.ACTION_UP:
+                if(!touching)return true;
+                if(dragging)savePosition();
+                else if(!FloatingPosition.moved(event.getRawX()-downX,event.getRawY()-downY,slop))v.performClick();
+                touching=false;dragging=false;return true;
+            case MotionEvent.ACTION_CANCEL:
+                if(dragging)savePosition();touching=false;dragging=false;return true;
+            default:return true;
+        }
+    }
+    private void savePosition(){
+        if(lp==null)return;
+        xFraction=FloatingPosition.fraction(lp.x,maxX);yFraction=FloatingPosition.fraction(lp.y,maxY);
+        prefs.edit().putFloat("x",xFraction).putFloat("y",yFraction).apply();
     }
     private void updateWindow(){if(added&&bubble!=null)try{wm.updateViewLayout(bubble,lp);}catch(RuntimeException e){detach();}}
     private void refreshFace(){
@@ -145,11 +175,11 @@ public final class FloatingFaceService extends Service {
             Bitmap next=BitmapFactory.decodeByteArray(png,0,png.length);if(next==null)throw new IOException("Invalid bitmap");
             bubble.setImageBitmap(next);if(loadedBitmap!=null)loadedBitmap.recycle();loadedBitmap=next;loadedRevision=revision;
         }catch(Exception e){bubble.setImageBitmap(null);loadedRevision=null;}
-        bubble.setContentDescription(faces.getString("name","robot")+" · "+voiceStatus+" · Toca para abrir");
+        bubble.setContentDescription(faces.getString("name","robot")+" · "+voiceStatus+" · Toca para abrir o arrastra para mover");
     }
     private void detach(){
         if(added&&bubble!=null)try{wm.removeViewImmediate(bubble);}catch(RuntimeException ignored){}
-        added=false;if(bubble!=null)bubble.setImageBitmap(null);bubble=null;lp=null;loadedRevision=null;
+        added=false;touching=false;dragging=false;if(bubble!=null)bubble.setImageBitmap(null);bubble=null;lp=null;loadedRevision=null;
         if(loadedBitmap!=null){loadedBitmap.recycle();loadedBitmap=null;}
     }
     @Override public void onConfigurationChanged(Configuration config){super.onConfigurationChanged(config);if(added){detach();sync();}}

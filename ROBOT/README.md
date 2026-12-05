@@ -52,3 +52,6 @@ Voz: verde = reconocimiento preparado o voz detectada; amarillo = preparando o p
 
 ## Flotante de solo apertura (Runtime 1.4.1)
 El rostro flotante conserva animación, marco luminoso e indicadores reales de voz, pero no muestra el chip ni ofrece menús, pulsación larga o arrastre. Conserva la última posición guardada, limitada a la pantalla. Su única acción táctil es abrir la aplicación completa. El microchip y el menú de exportación/importación cifrada y voz permanecen exclusivamente dentro de la actividad. No se cambian identidad, cerebro firmado ni permisos de voz.
+
+## Arrastre restaurado (Runtime 1.4.2)
+El flotante conserva el diseño limpio de 1.4.1. Un toque abre la aplicación completa y arrastrar mueve la burbuja sin abrir la aplicación; recuerda su posición. Sin chip ni menú externo, sin acciones de pulsación larga. El chip permanece dentro de la aplicación. No cambia el cerebro firmado ni la memoria.
