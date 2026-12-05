@@ -13,7 +13,6 @@ final class FaceBubble extends View {
     void setImageBitmap(Bitmap b){image=b;invalidate();}
     void setVoiceState(int s){state=s;invalidate();}
     void setLevel(float v){volume=v;invalidate();}
-    boolean chipHit(float x,float y){return x>=getWidth()*.68f&&y>=getHeight()*.68f;}
     private void fill(int c){p.reset();p.setAntiAlias(true);p.setFilterBitmap(true);p.setColor(c);}
     private void stroke(int c,float w){fill(c);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(w);p.setStrokeCap(Paint.Cap.ROUND);}
     @Override protected void onDraw(Canvas c){
@@ -41,7 +40,6 @@ final class FaceBubble extends View {
         int status=state==CompanionVoice.READY||state==CompanionVoice.HEARING?0xff64f2a2:state==CompanionVoice.ERROR?0xffffa76b:state==CompanionVoice.THINKING?0xffb29aff:state==CompanionVoice.TALKING?cyan:state==CompanionVoice.ARMED?0xffffd36c:0xff8995a0;
         fill(0xff071019);c.drawCircle(78,22,6,p);fill(status);c.drawCircle(78,22,3.1f,p);
         if(state==CompanionVoice.OFF||state==CompanionVoice.ERROR){stroke(0xff071019,1.3f);c.drawLine(75,19,81,25,p);}
-        fill(0xff0a1e2c);c.drawRoundRect(72,72,96,96,7,7,p);stroke(0xff65e7ff,1.2f);c.drawRoundRect(72,72,96,96,7,7,p);ChipMenu.icon(c,84,84,19,0xff65e7ff);
         c.restore();if(isAttachedToWindow()&&getWindowVisibility()==VISIBLE)postInvalidateDelayed(state==CompanionVoice.TALKING||state==CompanionVoice.HEARING?33:80);
     }
 }

@@ -50,10 +50,9 @@ public final class MainActivity extends Activity {
     private long lastRelayPublish=0;
     private boolean overlayPromptOpen=false,overlaySettingsPending=false;
     private int pendingVoice=0;
-    private String pendingChipAction=null;
     private PopupWindow chipPopup;
     @Override public void onCreate(Bundle state){
-        super.onCreate(state);pendingChipAction=chipAction(getIntent());getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        super.onCreate(state);getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         try{
             store=new ReleaseStore(this);personal=new PersonalStore(this);shortcutPublisher=new ShortcutPublisher(this);
             hardwareBroker=new HardwareBroker(this);network=new PeerNetwork(this,()->store.shareable(),()->store.publicHints(),()->{if(active==null)requestUpdate(true);else event(obj("type","peer"));});
@@ -240,7 +239,7 @@ public final class MainActivity extends Activity {
     private int temperature(){Intent i=registerReceiver(null,new IntentFilter(Intent.ACTION_BATTERY_CHANGED));return i==null?-1:i.getIntExtra(BatteryManager.EXTRA_TEMPERATURE,-1);}
     private final class Bridge{
         final int token;Bridge(int t){token=t;}boolean valid(){return token==epoch&&active!=null;}
-        @JavascriptInterface public String info(){if(!valid())return "{}";ReleaseStore.Bundle b=active;return obj("runtime","1.4.0","abi",ReleaseStore.ABI,"version",b.version,"sequence",b.sequence,"battery",battery(),"temperatureTenthsC",temperature(),"memoryCount",personal.count(),"hardware",hardware(),"peers",network.snapshot(),"updateStatus",updateStatus).toString();}
+        @JavascriptInterface public String info(){if(!valid())return "{}";ReleaseStore.Bundle b=active;return obj("runtime","1.4.1","abi",ReleaseStore.ABI,"version",b.version,"sequence",b.sequence,"battery",battery(),"temperatureTenthsC",temperature(),"memoryCount",personal.count(),"hardware",hardware(),"peers",network.snapshot(),"updateStatus",updateStatus).toString();}
         @JavascriptInterface public String identity(){return valid()?personal.identity():"null";}
         @JavascriptInterface public String birth(String n){try{return valid()?personal.birth(n):"null";}catch(Exception e){return "null";}}
         @JavascriptInterface public String remember(String j){try{return valid()?personal.remember(j):"{\"ok\":false}";}catch(Exception e){return obj("ok",false,"error",message(e)).toString();}}
@@ -282,7 +281,7 @@ public final class MainActivity extends Activity {
         if(!manual&&p.getBoolean(FloatingFaceService.ASKED,false))return;
         overlayPromptOpen=true;
         new AlertDialog.Builder(this).setTitle("Rostro flotante")
-          .setMessage("Permite que el robot esté contigo sobre otras aplicaciones. Podrás moverlo y tocarlo para abrirlo. No usa cámara. El micrófono permanece apagado salvo que autorices una sesión de voz por separado.")
+          .setMessage("Permite que el robot esté contigo sobre otras aplicaciones. Tócalo para abrir la aplicación completa. No usa cámara. El micrófono permanece apagado salvo que autorices una sesión de voz por separado.")
           .setPositiveButton("Activar",(d,w)->{
             p.edit().putBoolean(FloatingFaceService.ASKED,true).putBoolean(FloatingFaceService.ENABLED,true).apply();
             if(Settings.canDrawOverlays(this)){startFloatingFace();return;}
@@ -290,18 +289,6 @@ public final class MainActivity extends Activity {
             catch(RuntimeException ex){overlaySettingsPending=false;FloatingFaceService.disable(this);toast("Autoriza Mostrar sobre otras aplicaciones desde Ajustes.");}
           }).setNegativeButton("Ahora no",(d,w)->{p.edit().putBoolean(FloatingFaceService.ASKED,true).apply();FloatingFaceService.disable(this);})
           .setOnDismissListener(d->overlayPromptOpen=false).show();
-    }
-    private static String chipAction(Intent i){
-        if(i==null)return null;String a=i.getAction();
-        return FloatingFaceService.EXPORT.equals(a)||FloatingFaceService.IMPORT.equals(a)||FloatingFaceService.VOICE_MENU.equals(a)?a:null;
-    }
-    @Override protected void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);pendingChipAction=chipAction(i);if(visible)ui.post(this::consumeChipAction);}
-    private void consumeChipAction(){
-        if(!visible||isFinishing()||personal==null||pendingChipAction==null)return;
-        String a=pendingChipAction;pendingChipAction=null;setIntent(new Intent(this,MainActivity.class));
-        if(FloatingFaceService.EXPORT.equals(a))passwordDialog(true);
-        else if(FloatingFaceService.IMPORT.equals(a))passwordDialog(false);
-        else if(FloatingFaceService.VOICE_MENU.equals(a))voiceDialog();
     }
     private void showChipMenu(View anchor){
         if(chipPopup!=null)chipPopup.dismiss();
@@ -341,7 +328,6 @@ public final class MainActivity extends Activity {
     @Override protected void onPostResume(){
         super.onPostResume();
         startPendingVoice();
-        ui.post(this::consumeChipAction);
         if(overlaySettingsPending){overlaySettingsPending=false;if(!Settings.canDrawOverlays(this)){FloatingFaceService.disable(this);toast("Rostro flotante sin autorización. Puedes activarlo en el menú.");}}
         if(FloatingFaceService.enabled(this)&&Settings.canDrawOverlays(this))startFloatingFace();
         else if(!FloatingFaceService.settings(this).getBoolean(FloatingFaceService.ASKED,false))ui.postDelayed(()->{if(visible&&!isFinishing())configureFloatingFace(false);},800);

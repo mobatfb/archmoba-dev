@@ -5,14 +5,11 @@ import android.content.*;
 import android.content.pm.ServiceInfo;
 import android.content.res.Configuration;
 import android.graphics.*;
-import android.graphics.drawable.GradientDrawable;
 import android.hardware.display.DisplayManager;
-import android.net.Uri;
 import android.os.*;
 import android.provider.Settings;
 import android.util.AtomicFile;
 import android.view.*;
-import android.widget.LinearLayout;
 import android.widget.Toast;
 import android.Manifest;
 import android.content.pm.PackageManager;
@@ -23,10 +20,8 @@ public final class FloatingFaceService extends Service {
     static final String PREFS="floating-face", ENABLED="enabled", ASKED="asked";
     static final String STOP="com.archmoba.robotruntime.FLOAT_STOP";
     static final String OPEN="com.archmoba.robotruntime.FLOAT_OPEN";
-    static final String EXPORT="com.archmoba.robotruntime.CONSCIOUSNESS_EXPORT",IMPORT="com.archmoba.robotruntime.CONSCIOUSNESS_IMPORT",VOICE_MENU="com.archmoba.robotruntime.VOICE_MENU";
     static final String VOICE_START="com.archmoba.robotruntime.VOICE_START",VOICE_STOP="com.archmoba.robotruntime.VOICE_STOP";
     private CompanionVoice voice;private String voiceStatus="Micrófono apagado";private NotificationManager notifications;private boolean micForeground=false;
-    private LinearLayout menu;private WindowManager.LayoutParams menuLp;
     private static final String CHANNEL="robot-floating-face";
     private static final int NOTIFICATION=1301;
     private static FloatingFaceService instance;
@@ -35,10 +30,9 @@ public final class FloatingFaceService extends Service {
     private WindowManager wm; private Context windowContext;
     private FaceBubble bubble; private WindowManager.LayoutParams lp;
     private SharedPreferences prefs,faces;
-    private boolean added=false,dragging=false,receiverRegistered=false;
+    private boolean added=false,receiverRegistered=false;
     private float xFraction=.94f,yFraction=.42f;
-    private float downX,downY;
-    private int startX,startY,slop,size,maxX,maxY;
+    private int size,maxX,maxY;
     private String loadedRevision=null;
     private Bitmap loadedBitmap;
     private final Runnable check=new Runnable(){@Override public void run(){sync();if(instance==FloatingFaceService.this)handler.postDelayed(this,3000);}};
@@ -65,9 +59,9 @@ public final class FloatingFaceService extends Service {
         xFraction=prefs.getFloat("x",.94f);yFraction=prefs.getFloat("y",.42f);
         windowContext=this;
         if(Build.VERSION.SDK_INT>=30){try{android.view.Display d=getSystemService(DisplayManager.class).getDisplay(Display.DEFAULT_DISPLAY);if(d!=null)windowContext=createDisplayContext(d).createWindowContext(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,null);}catch(RuntimeException ignored){}}
-        wm=(WindowManager)windowContext.getSystemService(WINDOW_SERVICE);size=dp(86);slop=ViewConfiguration.get(windowContext).getScaledTouchSlop();
+        wm=(WindowManager)windowContext.getSystemService(WINDOW_SERVICE);size=dp(86);
         voice=new CompanionVoice(this,(state,detail)->{
-            voiceStatus=detail;if(bubble!=null){bubble.setVoiceState(state);bubble.setContentDescription(faces.getString("name","robot")+" · "+detail+" · chip de conciencia");}
+            voiceStatus=detail;if(bubble!=null){bubble.setVoiceState(state);bubble.setContentDescription(faces.getString("name","robot")+" · "+detail+" · Toca para abrir");}
             if((state==CompanionVoice.OFF||state==CompanionVoice.ERROR)&&micForeground)try{foreground(false);}catch(RuntimeException ignored){}
             if(notifications!=null)try{notifications.notify(NOTIFICATION,notification());}catch(RuntimeException ignored){}
         },()->faces.getString("name","ROBOT"),value->{if(bubble!=null)bubble.setLevel(value);});
@@ -116,7 +110,7 @@ public final class FloatingFaceService extends Service {
         if(hostVisible){voice.hostShown();detach();return;}
         voice.hostHidden();
         if(!added)attach();
-        else if(!dragging){bounds();lp.x=FloatingPosition.pixel(xFraction,maxX);lp.y=FloatingPosition.pixel(yFraction,maxY);updateWindow();}
+        else {bounds();lp.x=FloatingPosition.pixel(xFraction,maxX);lp.y=FloatingPosition.pixel(yFraction,maxY);updateWindow();}
     }
     private void bounds(){
         int width,height;
@@ -133,55 +127,12 @@ public final class FloatingFaceService extends Service {
             bubble=new FaceBubble(windowContext);bubble.setVoiceState(voice.state());
             bubble.setContentDescription("Abrir robot");bubble.setClickable(true);
             bubble.setOnClickListener(v->{try{startActivity(openIntent(this));}catch(RuntimeException ignored){}});
-            bubble.setOnTouchListener((v,event)->touch(v,event));
             lp=new WindowManager.LayoutParams(size,size,WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,PixelFormat.TRANSLUCENT);
             lp.gravity=Gravity.TOP|Gravity.LEFT;
             if(Build.VERSION.SDK_INT>=30){lp.setFitInsetsTypes(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());lp.setFitInsetsIgnoringVisibility(true);}
             lp.x=FloatingPosition.pixel(xFraction,maxX);lp.y=FloatingPosition.pixel(yFraction,maxY);
             loadedRevision=null;refreshFace();wm.addView(bubble,lp);added=true;
         }catch(RuntimeException e){detach();}
-    }
-    private boolean touch(View v,MotionEvent event){
-        if(lp==null)return false;
-        switch(event.getActionMasked()){
-            case MotionEvent.ACTION_DOWN:
-                downX=event.getRawX();downY=event.getRawY();startX=lp.x;startY=lp.y;dragging=false;return true;
-            case MotionEvent.ACTION_MOVE:{
-                float dx=event.getRawX()-downX,dy=event.getRawY()-downY;
-                if(dragging||FloatingPosition.moved(dx,dy,slop)){closeMenu();dragging=true;lp.x=FloatingPosition.clamp(startX+Math.round(dx),0,maxX);lp.y=FloatingPosition.clamp(startY+Math.round(dy),0,maxY);updateWindow();}
-                return true;
-            }
-            case MotionEvent.ACTION_UP:
-                if(dragging)savePosition();else if(bubble!=null&&bubble.chipHit(event.getX(),event.getY()))toggleMenu();else v.performClick();dragging=false;return true;
-            case MotionEvent.ACTION_CANCEL:
-                if(dragging)savePosition();dragging=false;return true;
-            default:return true;
-        }
-    }
-    private void toggleMenu(){
-        if(menu!=null){closeMenu();return;}
-        if(!added||!unlocked())return;
-        try{
-            menu=ChipMenu.panel(windowContext,action->{
-                closeMenu();String a="export".equals(action)?EXPORT:"import".equals(action)?IMPORT:VOICE_MENU;
-                try{startActivity(openIntent(this).setAction(a));}catch(RuntimeException ignored){}
-            });
-            int width=Math.min(dp(280),maxX+size-dp(12));
-            menu.measure(View.MeasureSpec.makeMeasureSpec(width,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(0,View.MeasureSpec.UNSPECIFIED));
-            int height=menu.getMeasuredHeight(),space=maxY+size;
-            menuLp=new WindowManager.LayoutParams(width,-2,WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL|WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,PixelFormat.TRANSLUCENT);
-            menuLp.gravity=Gravity.TOP|Gravity.LEFT;
-            if(Build.VERSION.SDK_INT>=30){menuLp.setFitInsetsTypes(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());menuLp.setFitInsetsIgnoringVisibility(true);}
-            menuLp.x=FloatingPosition.clamp(lp.x+size-width,0,Math.max(0,maxX+size-width));menuLp.y=lp.y+size+dp(5)+height<=space?lp.y+size+dp(5):Math.max(0,lp.y-height-dp(5));
-            menu.setOnTouchListener((v,e)->{if(e.getActionMasked()==MotionEvent.ACTION_OUTSIDE){closeMenu();return true;}return false;});
-            wm.addView(menu,menuLp);
-        }catch(RuntimeException e){closeMenu();}
-    }
-    private void closeMenu(){if(menu!=null){try{wm.removeViewImmediate(menu);}catch(RuntimeException ignored){}menu=null;menuLp=null;}}
-    private void savePosition(){
-        if(lp==null)return;
-        xFraction=FloatingPosition.fraction(lp.x,maxX);yFraction=FloatingPosition.fraction(lp.y,maxY);
-        prefs.edit().putFloat("x",xFraction).putFloat("y",yFraction).apply();
     }
     private void updateWindow(){if(added&&bubble!=null)try{wm.updateViewLayout(bubble,lp);}catch(RuntimeException e){detach();}}
     private void refreshFace(){
@@ -194,12 +145,11 @@ public final class FloatingFaceService extends Service {
             Bitmap next=BitmapFactory.decodeByteArray(png,0,png.length);if(next==null)throw new IOException("Invalid bitmap");
             bubble.setImageBitmap(next);if(loadedBitmap!=null)loadedBitmap.recycle();loadedBitmap=next;loadedRevision=revision;
         }catch(Exception e){bubble.setImageBitmap(null);loadedRevision=null;}
-        bubble.setContentDescription(faces.getString("name","robot")+" · "+voiceStatus+" · chip de conciencia");
+        bubble.setContentDescription(faces.getString("name","robot")+" · "+voiceStatus+" · Toca para abrir");
     }
     private void detach(){
-        closeMenu();
         if(added&&bubble!=null)try{wm.removeViewImmediate(bubble);}catch(RuntimeException ignored){}
-        added=false;dragging=false;if(bubble!=null)bubble.setImageBitmap(null);bubble=null;lp=null;loadedRevision=null;
+        added=false;if(bubble!=null)bubble.setImageBitmap(null);bubble=null;lp=null;loadedRevision=null;
         if(loadedBitmap!=null){loadedBitmap.recycle();loadedBitmap=null;}
     }
     @Override public void onConfigurationChanged(Configuration config){super.onConfigurationChanged(config);if(added){detach();sync();}}
