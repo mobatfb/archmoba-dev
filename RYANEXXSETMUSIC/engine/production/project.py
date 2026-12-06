@@ -46,7 +46,7 @@ def create(projects,vocal,beat,name=None,extras=(),reference=None):
         if support and (root/"originals"/(label+".wav")).exists():raise ValueError("Duplicate support filename")
         tracks.append({"id":f"track{j+1}","role":role,"support_voice":support,**copy_input(root,src,label)})
     ref=copy_input(root,reference,"reference") if reference else None
-    p={"schema":"rxxmprj/2.0","engine":"0.5.2","project":root.name,
+    p={"schema":"rxxmprj/2.0","engine":"0.5.5","project":root.name,
        "created_utc":datetime.now(timezone.utc).isoformat(),"tracks":tracks,"reference":ref,
        "revisions":[],"status":"inputs_ready"}
     manifest=root/(root.name+".rxxmprj");save(manifest,p)

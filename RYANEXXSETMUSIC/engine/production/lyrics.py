@@ -30,6 +30,23 @@ def make_lrc(segments,offset):
         lines.append(f"[{m:02d}:{sec:02d}.{fraction:02d}]{s['text']}")
     return "\n".join(lines)+"\n"
 
+def srt_timestamp(ms):
+    h,rest=divmod(ms,3600000)
+    m,rest=divmod(rest,60000)
+    sec,ms=divmod(rest,1000)
+    return f"{h:02d}:{m:02d}:{sec:02d},{ms:03d}"
+
+def make_srt(segments,offset=0.):
+    if not math.isfinite(offset):raise ValueError("Nonfinite subtitle offset")
+    lines=[]
+    for s in valid_segments(segments):
+        start=max(0,round((s["start"]+offset)*1000))
+        end=round((s["end"]+offset)*1000)
+        if end<=0:continue
+        end=max(start+1,end)
+        lines.append(f"{len(lines)+1}\n{srt_timestamp(start)} --> {srt_timestamp(end)}\n{s['text']}")
+    return "\n\n".join(lines)+("\n" if lines else "")
+
 def valid_segments(rows):
     clean=[]
     for s in rows:
@@ -81,12 +98,16 @@ def generate(root,reports,title,source,offset_seconds,manager,enabled=True,langu
     data["requested_language"]=language
     data["file"]="LETRA.txt"
     data["timeline_offset_seconds"]=float(offset_seconds)
-    data["timestamps_note"]="Segment times estimated from original voice, shifted to project timeline in LRC. Not word-level karaoke."
+    data["timestamps_note"]="Segment times estimated from original voice, shifted to project timeline in LRC/SRT. Not word-level karaoke."
     segments=data.get("segments",[]) if data.get("status")=="transcribed" else []
     if segments:
         atomic_text(reports/"LETRA.lrc",make_lrc(segments,offset_seconds))
         data["lrc"]=str((reports/"LETRA.lrc").relative_to(root))
-    else:data.pop("lrc",None)
+        atomic_text(reports/"LETRA.srt",make_srt(segments,offset_seconds))
+        data["srt"]=str((reports/"LETRA.srt").relative_to(root))
+    else:
+        data.pop("lrc",None)
+        data.pop("srt",None)
     shutil.copyfile(target,reports/"LETRA.txt")
     save(meta_path,data);save(reports/"LYRICS.json",data)
     return data,target.read_text(encoding="utf-8")

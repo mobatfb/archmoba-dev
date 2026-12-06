@@ -154,7 +154,7 @@ def produce(manifest,pitch=None,key=None,candidates=5,separation="auto",neural_m
             advanced["reference_selection"]=reference_choice
             log("Transcribing original lead vocal / preserving existing lyrics")
             lyric_meta,lyric_text=lyrics.generate(root,reports,p["project"],project.resolve(root,p["tracks"][0]["path"]),offsets[0]/RATE,router.manager,neural_enabled,lyrics_language)
-            rev={"id":name,"status":"technical_pass","engine":"0.5.4","ffmpeg":run(["ffmpeg","-version"]).stdout.splitlines()[0],
+            rev={"id":name,"status":"technical_pass","engine":"0.5.5","ffmpeg":run(["ffmpeg","-version"]).stdout.splitlines()[0],
                  "sample_rate":RATE,"length_samples":samples,"offset_samples":offsets,
                  "analysis":[compact(a) for a in analyses],"advanced":advanced,"plan":choice,
                  "neural":nreport,"neural_models":router.events,"separation":sreport,

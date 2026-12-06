@@ -60,3 +60,7 @@ Generate an MP4 from an existing master, animated template and synchronized SRT.
 ## Adaptive vocal balance (0.5.4)
 
 New autonomous productions automatically evaluate vocal-to-effective-beat RMS, section dominance and 300–4500 Hz presence; bounded vocal bus correction and candidate ranking prioritize balanced rap/hip-hop mixes without changing the performance. See [docs/VOCAL_BALANCE.md](docs/VOCAL_BALANCE.md).
+
+## Standalone lyric extraction (0.5.5)
+
+Run `python letra.py "voz.wav" --language es` to extract TXT, LRC and SRT without a beat or a new master. Install local Whisper first; `--output` selects the output directory. Prior artist corrections are preserved and missing recognition produces a pending status, not invented text. See [docs/LYRICS.md](docs/LYRICS.md).
