@@ -78,7 +78,7 @@ def group(paths,dest,samples):
     ff([*args,"-filter_complex",graph,"-map","[out]","-ar",RATE,"-ac",2,"-c:a","pcm_f32le",str(dest)])
     return dest
 
-def mix(tracks,tmp,unmask,samples):
+def mix(tracks,tmp,unmask,samples,balance_policy=None):
     leads=[];supports=[];instruments=[]
     for role,path in tracks:
         (leads if role=="vocal" else supports if role in ("backing","adlib","harmony") else instruments).append(path)
@@ -101,5 +101,31 @@ def mix(tracks,tmp,unmask,samples):
     else:v=group([lead],tmp/"vocals.wav",samples)
     b=group(instruments,tmp/"instrumental.wav",samples)
     raw=tmp/"raw-mix.wav";graph=dynamic_unmasking.graph(unmask)
-    ff([*input_args(v),*input_args(b),"-filter_complex",graph,"-map","[out]","-ar",RATE,"-ac",2,"-c:a","pcm_f32le",str(raw)])
+    if balance_policy is None:
+        ff([*input_args(v),*input_args(b),"-filter_complex",graph,"-map","[out]","-ar",RATE,"-ac",2,"-c:a","pcm_f32le",str(raw)])
+        return raw,graph,support_meta
+    from . import vocal_balance
+    effective=tmp/"instrumental-effective.wav"
+    graph=dynamic_unmasking.graph(unmask,beat_tap=True)
+    def render():
+        ff([*input_args(v),*input_args(b),"-filter_complex",graph,
+            "-map","[out]","-ar",RATE,"-ac",2,"-c:a","pcm_f32le",str(raw),
+            "-map","[beatcheck]","-ar",RATE,"-ac",2,"-c:a","pcm_f32le",str(effective)])
+        return vocal_balance.inspect(v,effective,tmp,RATE)
+    initial=render();current=initial;total=0.;passes=[]
+    for _ in range(2):
+        trim=vocal_balance.correction(current,balance_policy,balance_policy["max_cut_db"]+total)
+        if not trim:break
+        # Apply the same bus trim to lead and support exports to preserve their relative levels.
+        for source in [v,lead]+([sb] if supports else []):
+            dest=source.with_name(source.stem+"-balance.wav")
+            write(source,dest,f"volume={trim:.4f}dB")
+            dest.replace(source)
+        total+=trim
+        current=render()
+        passes.append({"gain_db":trim,"measurements":current})
+    support_meta["vocal_balance"]={"policy":balance_policy,"initial":initial,"final":current,
+                                  "bus_gain_db":total,"passes":passes,
+                                  "warnings":vocal_balance.warnings(current,balance_policy),
+                                  "effective_beat":"post_ducking"}
     return raw,graph,support_meta

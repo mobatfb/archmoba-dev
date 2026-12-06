@@ -45,7 +45,7 @@ def produce(manifest,pitch=None,key=None,candidates=5,separation="auto",neural_m
             advanced={"descriptors":describe(v,b),"sections":sections(b),"masking":masking(v,b)}
             choice=copy.deepcopy(last["plan"]) if last else plan(v,b)
             if not last:
-                choice["mix"]["unmask"]=min(.75,max(.25,choice["mix"]["unmask"]+.25*(advanced["masking"]["overlap_index"]-.35)))
+                choice["mix"]["unmask"]=min(.45,max(.15,choice["mix"]["unmask"]+.15*(advanced["masking"]["overlap_index"]-.35)))
             if not last:advanced["musical"]=enrich(v,b,choice,advanced)
             else:advanced["musical"]=last.get("advanced",{}).get("musical",{})
             vp=choice["tracks"]["vocal"]
@@ -154,14 +154,14 @@ def produce(manifest,pitch=None,key=None,candidates=5,separation="auto",neural_m
             advanced["reference_selection"]=reference_choice
             log("Transcribing original lead vocal / preserving existing lyrics")
             lyric_meta,lyric_text=lyrics.generate(root,reports,p["project"],project.resolve(root,p["tracks"][0]["path"]),offsets[0]/RATE,router.manager,neural_enabled,lyrics_language)
-            rev={"id":name,"status":"technical_pass","engine":"0.5.2","ffmpeg":run(["ffmpeg","-version"]).stdout.splitlines()[0],
+            rev={"id":name,"status":"technical_pass","engine":"0.5.4","ffmpeg":run(["ffmpeg","-version"]).stdout.splitlines()[0],
                  "sample_rate":RATE,"length_samples":samples,"offset_samples":offsets,
                  "analysis":[compact(a) for a in analyses],"advanced":advanced,"plan":choice,
                  "neural":nreport,"neural_models":router.events,"separation":sreport,
                  "lyrics":{k:v for k,v in lyric_meta.items() if k!="segments"},"cover":cover_meta,"tracks":track_reports,
                  "candidates":alternatives,"selected":selected,"exports":exports,
                  "before_mix_metrics":before_q,"ab_gain_difference_db":delta,
-                 "support_mix":selected.get("support_mix"),
+                 "support_mix":selected.get("support_mix"),"vocal_balance":selected.get("vocal_balance"),
                  "support_count":sum(t["role"] in ("backing","adlib","harmony") for t in p["tracks"]),
                  "support_timing":"Shared vocal timeline; starts must be aligned when recording/exporting",
                  "replay_of":last["id"] if last else None,

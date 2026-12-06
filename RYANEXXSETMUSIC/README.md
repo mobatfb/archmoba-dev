@@ -56,3 +56,7 @@ All WAV/MP3/FLAC exports carry the default studio cover, without audio re-encodi
 ## Reactive lyric video (0.5.3)
 
 Generate an MP4 from an existing master, animated template and synchronized SRT. The frame-synchronous spectrum uses actual stereo audio and accentuates bass and transients; see [docs/VIDEO.md](docs/VIDEO.md). The existing audio render is unchanged.
+
+## Adaptive vocal balance (0.5.4)
+
+New autonomous productions automatically evaluate vocal-to-effective-beat RMS, section dominance and 300–4500 Hz presence; bounded vocal bus correction and candidate ranking prioritize balanced rap/hip-hop mixes without changing the performance. See [docs/VOCAL_BALANCE.md](docs/VOCAL_BALANCE.md).
