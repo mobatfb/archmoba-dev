@@ -240,17 +240,18 @@ public final class MainActivity extends Activity {
         worker.execute(()->{try{
             if(code==PICK){handleFile(uri);}
             else if(code==EXPORT&&password!=null){try(OutputStream out=getContentResolver().openOutputStream(uri,"wt")){if(out==null)throw new IOException("Sin destino");personal.exportTo(out,password,policy);}toast("Respaldo cifrado guardado");}
-            else if(code==RESTORE&&password!=null){try(InputStream in=getContentResolver().openInputStream(uri)){if(in==null)throw new IOException("Sin origen");personal.restoreFrom(in,password,policy);}toast("Identidad restaurada");if(web!=null)event(obj("type","restored"));else if(active!=null)ui.post(()->openBrain(active));}
+            else if(code==RESTORE&&password!=null){try(InputStream in=getContentResolver().openInputStream(uri)){if(in==null)throw new IOException("Sin origen");personal.restoreFrom(in,password,policy);}ui.post(()->{if(body!=null)body.memoryRestored();});toast("Identidad restaurada");if(web!=null)event(obj("type","restored"));else if(active!=null)ui.post(()->openBrain(active));}
             else if(code==PACKAGE){byte[] raw=ReleaseStore.read(getContentResolver().openInputStream(uri),12*1024*1024);JSONObject pack=new JSONObject(new String(raw,StandardCharsets.UTF_8));byte[] m=Base64.decode(pack.getString("manifest"),Base64.DEFAULT);byte[] h=Base64.decode(pack.getString("brain"),Base64.DEFAULT);ReleaseStore.Bundle b=store.verify(m,h);if(store.install(b,true)){ui.post(()->openBrain(b));}else toast("Paquete anterior o ya instalado");}
         }catch(Exception e){toast(message(e));event(obj("type","file","error",message(e)));}finally{if(password!=null)Arrays.fill(password,'\0');}});
     }
     private void handleFile(Uri uri)throws Exception{
         String name="archivo";try(Cursor c=getContentResolver().query(uri,new String[]{OpenableColumns.DISPLAY_NAME},null,null,null)){if(c!=null&&c.moveToFirst())name=c.getString(0);}if(name==null)name="archivo";if(name.length()>240)name=name.substring(0,240);
-        String mime=getContentResolver().getType(uri);if(mime==null)mime="application/octet-stream";byte[] data=ReleaseStore.read(getContentResolver().openInputStream(uri),8*1024*1024);
+        String mime=getContentResolver().getType(uri);if(mime==null)mime="application/octet-stream";
         if(Arrays.asList("image/jpeg","image/png","image/webp","image/gif").contains(mime)){
+            byte[] data=ReleaseStore.read(getContentResolver().openInputStream(uri),8*1024*1024);
             BitmapFactory.Options opts=new BitmapFactory.Options();opts.inJustDecodeBounds=true;BitmapFactory.decodeByteArray(data,0,data.length,opts);if(opts.outWidth<1||opts.outHeight<1)throw new IOException("Imagen inválida");opts.inJustDecodeBounds=false;opts.inSampleSize=1;while(Math.max(opts.outWidth,opts.outHeight)/opts.inSampleSize>1024)opts.inSampleSize*=2;Bitmap b=BitmapFactory.decodeByteArray(data,0,data.length,opts);if(b==null)throw new IOException("Imagen inválida");ByteArrayOutputStream out=new ByteArrayOutputStream();b.compress(Bitmap.CompressFormat.PNG,100,out);b.recycle();byte[] png=out.toByteArray();if(png.length>4*1024*1024)throw new IOException("Imagen demasiado grande");
             personal.index(name,mime,"");event(obj("type","file","name",name,"mime","image/png","data",Base64.encodeToString(png,Base64.NO_WRAP)));
-        }else{String text=mime.startsWith("text/")?new String(data,0,Math.min(data.length,64000),StandardCharsets.UTF_8):"";personal.index(name,mime,text);event(obj("type","file","name",name,"mime",mime));}
+        }else{JSONObject info=FileEngine.inspect(this,uri,mime);personal.index(name,mime,info.optString("text",""),info);event(obj("type","file","name",name,"mime",mime,"metadata",info));}
     }
     private JSONObject hardware(){
         JSONArray cams=new JSONArray(),usb=new JSONArray(),sensors=new JSONArray(),audio=new JSONArray();
@@ -278,8 +279,13 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public String saveCognition(String raw){try{return valid()?personal.saveCognition(raw):"{\"ok\":false}";}catch(Exception e){return obj("ok",false,"error",message(e)).toString();}}
         @JavascriptInterface public void probe(String ordered,boolean peers){if(valid())MainActivity.this.probe(ordered,peers,token);}
         @JavascriptInterface public void activate(String id){if(valid())MainActivity.this.activate(id,token);}
-        @JavascriptInterface public String capabilities(){if(!valid())return "{}";JSONObject caps=HardwareBroker.capabilities();try{caps.put("bodyApi",1);caps.put("body",body.status());}catch(Exception ignored){}return caps.toString();}
-        @JavascriptInterface public String resource(String op,String raw){try{return valid()?(op.startsWith("body.")?body.request(op,new JSONObject(raw),visible):hardwareBroker.request(op,new JSONObject(raw),visible)).toString():"{}";}catch(Exception e){return obj("ok",false,"error",message(e)).toString();}}
+        @JavascriptInterface public String capabilities(){if(!valid())return "{}";JSONObject caps=HardwareBroker.capabilities();try{caps.put("bodyApi",2);caps.put("body",body.status());}catch(Exception ignored){}return caps.toString();}
+        @JavascriptInterface public String resource(String op,String raw){try{
+            if(!valid()||op==null||raw==null||raw.length()>262144)return "{}";
+            JSONObject arg=new JSONObject(raw);
+            if("body.peripheral.authorize".equals(op)){if(!visible)return obj("ok",false,"error","Requiere pantalla visible").toString();ui.post(()->{if(valid()&&visible)body.authorizePeripheral(MainActivity.this,arg);});return obj("ok",true,"queued",true).toString();}
+            return (op.startsWith("body.")?body.request(op,arg,visible):hardwareBroker.request(op,arg,visible)).toString();
+        }catch(Exception e){return obj("ok",false,"error",message(e)).toString();}}
         @JavascriptInterface public boolean reportBrainFace(String state,String png){
             return valid()&&BrainFaceState.publish(MainActivity.this,state,png);
         }

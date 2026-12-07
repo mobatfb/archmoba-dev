@@ -1,5 +1,8 @@
 package com.archmoba.robotruntime;
 import android.Manifest;
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.app.PendingIntent;
 import android.bluetooth.*;
 import android.content.*;
 import android.content.pm.PackageManager;
@@ -23,7 +26,8 @@ final class PeripheralHub {
     private volatile JSONObject result=new JSONObject();
     private long last=0;
     PeripheralHub(Context c){this.c=c;prefs=c.getSharedPreferences("peripheral-owner",Context.MODE_PRIVATE);}
-    void active(boolean enabled){if(active!=enabled){active=enabled;generation++;if(!enabled)result=new JSONObject();}}
+    synchronized void active(boolean enabled){if(active!=enabled){active=enabled;generation++;if(!enabled)result=new JSONObject();}}
+    JSONObject result(){return result;}
     private static JSONObject obj(Object... pairs){JSONObject j=new JSONObject();try{for(int i=0;i<pairs.length;i+=2)j.put((String)pairs[i],pairs[i+1]);}catch(Exception ignored){}return j;}
     private boolean bluetoothAllowed(){return Build.VERSION.SDK_INT<31||c.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)==PackageManager.PERMISSION_GRANTED;}
     JSONObject inventory(){
@@ -35,6 +39,29 @@ final class PeripheralHub {
     private JSONObject network(){
         try{android.net.ConnectivityManager cm=c.getSystemService(android.net.ConnectivityManager.class);android.net.Network n=cm.getActiveNetwork();android.net.NetworkCapabilities cap=cm.getNetworkCapabilities(n);return obj("connected",cap!=null,"wifi",cap!=null&&cap.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI),"internet",cap!=null&&cap.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED));}catch(Exception e){return obj("connected",false);}
     }
+    private boolean promptOpen=false;
+    private long lastPrompt=0;
+    void authorize(Activity a,JSONObject arg){
+        if(a.isFinishing()||a.isDestroyed()||!active||promptOpen||SystemClock.elapsedRealtime()-lastPrompt<3000)return;
+        String kind=arg.optString("transport"),id=arg.optString("id");if(id.length()>180||id.isEmpty())return;
+        if("usb".equals(kind)){
+            UsbManager manager=c.getSystemService(UsbManager.class);UsbDevice device=manager==null?null:manager.getDeviceList().get(id);
+            if(device==null||manager.hasPermission(device))return;
+            String key="usbAsked:"+device.getVendorId()+":"+device.getProductId();if(prefs.getBoolean(key,false))return;
+            lastPrompt=SystemClock.elapsedRealtime();prefs.edit().putBoolean(key,true).apply();
+            Intent callback=new Intent("com.archmoba.robotruntime.USB_PERMISSION").setPackage(c.getPackageName());
+            // Android's system permission dialog is required; results are read with hasPermission().
+            try{manager.requestPermission(device,PendingIntent.getBroadcast(c,device.getDeviceId(),callback,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_MUTABLE));}catch(Exception e){prefs.edit().remove(key).apply();}
+        }else if("wifi".equals(kind)){
+            try{validateEndpoint(id);}catch(Exception e){return;}
+            if(id.equals(prefs.getString("httpsEndpoint",""))||id.equals(prefs.getString("deniedEndpoint","")))return;
+            promptOpen=true;lastPrompt=SystemClock.elapsedRealtime();
+            new AlertDialog.Builder(a).setTitle("Autorizar dispositivo Wi-Fi").setMessage("FUTUREO podrá consultar el estado de este dispositivo por HTTPS, sin enviar recuerdos ni comandos:\\n"+id)
+                .setPositiveButton("Autorizar",(d,w)->prefs.edit().putString("httpsEndpoint",id).apply())
+                .setNegativeButton("No permitir",(d,w)->prefs.edit().putString("deniedEndpoint",id).apply())
+                .setOnDismissListener(d->promptOpen=false).show();
+        }
+    }
     synchronized JSONObject request(JSONObject arg){
         if(!active||busy||SystemClock.elapsedRealtime()-last<2000)return obj("ok",false,"error","Transporte ocupado o en pausa");
         final String kind=arg.optString("transport"),id=arg.optString("id");if(id.length()>180||!Arrays.asList("usb","ble","wifi").contains(kind))return obj("ok",false,"error","Adaptador inválido");
@@ -42,7 +69,7 @@ final class PeripheralHub {
         worker.execute(()->{JSONObject next;try{
             if(ticket!=generation||!active)throw new IOException("En pausa");
             if("usb".equals(kind))next=usb(id);
-            else if("ble".equals(kind))next=ble(id,ticket);
+            else if("ble".equals(kind))next=ble(id,ticket,arg.optString("service"),arg.optString("characteristic"));
             else next=wifi(id);
         }catch(Exception e){next=obj("ok",false,"error","Dispositivo no disponible o no autorizado");}
         synchronized(this){if(ticket==generation)result=next;busy=false;}});
@@ -56,25 +83,36 @@ final class PeripheralHub {
             return obj("ok",true,"vendor",d.getVendorId(),"product",d.getProductId(),"descriptorBytes",descriptor==null?0:descriptor.length,"interfaces",interfaces);
         }finally{conn.close();}
     }
-    private JSONObject ble(String id,long ticket)throws Exception{
+    private JSONObject ble(String id,long ticket,String service,String characteristic)throws Exception{
         if(!bluetoothAllowed()||!BluetoothAdapter.checkBluetoothAddress(id))throw new IOException("Bluetooth");
         BluetoothManager manager=c.getSystemService(BluetoothManager.class);BluetoothAdapter a=manager.getAdapter();BluetoothDevice selected=null;
         for(BluetoothDevice d:a.getBondedDevices())if(id.equalsIgnoreCase(d.getAddress())){selected=d;break;}
         if(selected==null)throw new IOException("Dispositivo no emparejado");
         // Only inspect GATT services on an already paired device; no characteristic writes.
-        CountDownLatch done=new CountDownLatch(1);JSONArray services=new JSONArray();boolean[] success={false};
+        CountDownLatch done=new CountDownLatch(1);JSONArray services=new JSONArray();boolean[] success={false};final byte[][] value={null};
+        final UUID serviceId=service.isEmpty()?null:UUID.fromString(service),characteristicId=characteristic.isEmpty()?null:UUID.fromString(characteristic);if((serviceId==null)!=(characteristicId==null))throw new IOException("UUID");
         BluetoothGattCallback cb=new BluetoothGattCallback(){
             @Override public void onConnectionStateChange(BluetoothGatt g,int status,int state){if(status==BluetoothGatt.GATT_SUCCESS&&state==BluetoothProfile.STATE_CONNECTED&&ticket==generation&&active){try{if(!g.discoverServices())done.countDown();}catch(Exception e){done.countDown();}}else done.countDown();}
-            @Override public void onServicesDiscovered(BluetoothGatt g,int status){if(status==BluetoothGatt.GATT_SUCCESS&&ticket==generation&&active){for(BluetoothGattService s:g.getServices()){JSONArray cs=new JSONArray();for(BluetoothGattCharacteristic ch:s.getCharacteristics())cs.put(obj("uuid",ch.getUuid().toString(),"properties",ch.getProperties()));services.put(obj("uuid",s.getUuid().toString(),"characteristics",cs));}success[0]=true;}done.countDown();}
+            @Override public void onServicesDiscovered(BluetoothGatt g,int status){
+                if(status==BluetoothGatt.GATT_SUCCESS&&ticket==generation&&active){
+                    for(BluetoothGattService s:g.getServices()){JSONArray cs=new JSONArray();for(BluetoothGattCharacteristic ch:s.getCharacteristics())cs.put(obj("uuid",ch.getUuid().toString(),"properties",ch.getProperties()));services.put(obj("uuid",s.getUuid().toString(),"characteristics",cs));}
+                    if(serviceId!=null){try{BluetoothGattService s=g.getService(serviceId);BluetoothGattCharacteristic ch=s==null?null:s.getCharacteristic(characteristicId);if(ch!=null&&(ch.getProperties()&BluetoothGattCharacteristic.PROPERTY_READ)!=0&&g.readCharacteristic(ch))return;}catch(Exception ignored){}}
+                    else success[0]=true;
+                }done.countDown();
+            }
+            private void received(int status,byte[] bytes){if(status==BluetoothGatt.GATT_SUCCESS&&ticket==generation&&active&&bytes!=null&&bytes.length<=512){value[0]=bytes.clone();success[0]=true;}done.countDown();}
+            @Override public void onCharacteristicRead(BluetoothGatt g,BluetoothGattCharacteristic ch,int status){received(status,ch.getValue());}
+            @Override public void onCharacteristicRead(BluetoothGatt g,BluetoothGattCharacteristic ch,byte[] bytes,int status){received(status,bytes);}
         };
         BluetoothGatt g=selected.connectGatt(c,false,cb,BluetoothDevice.TRANSPORT_LE);if(g==null)throw new IOException("BLE");
-        try{if(!done.await(8,TimeUnit.SECONDS)||!success[0])throw new IOException("BLE timeout");return obj("ok",true,"services",services);}
+        try{if(!done.await(8,TimeUnit.SECONDS)||!success[0])throw new IOException("BLE timeout");return obj("ok",true,"services",services,"valueBase64",value[0]==null?JSONObject.NULL:android.util.Base64.encodeToString(value[0],android.util.Base64.NO_WRAP));}
         finally{try{g.disconnect();}finally{g.close();}}
     }
+    private static URI validateEndpoint(String endpoint)throws Exception{URI uri=new URI(endpoint);if(!"https".equals(uri.getScheme())||uri.getHost()==null||uri.getUserInfo()!=null||uri.getFragment()!=null||uri.getRawQuery()!=null||!"/status".equals(uri.getPath()))throw new IOException("URL");return uri;}
     private JSONObject wifi(String id)throws Exception{
         // Fixed owner-local endpoint, read-only HTTPS. No discovery scans, arbitrary ports or traffic to strangers.
         String endpoint=prefs.getString("httpsEndpoint","");if(endpoint.isEmpty()||!endpoint.equals(id))throw new IOException("Endpoint no autorizado");
-        URI uri=new URI(endpoint);if(!"https".equals(uri.getScheme())||uri.getHost()==null||uri.getUserInfo()!=null||uri.getFragment()!=null||uri.getRawQuery()!=null||!"/status".equals(uri.getPath()))throw new IOException("URL");
+        URI uri=validateEndpoint(endpoint);
         javax.net.ssl.HttpsURLConnection connection=(javax.net.ssl.HttpsURLConnection)uri.toURL().openConnection();connection.setInstanceFollowRedirects(false);connection.setConnectTimeout(3000);connection.setReadTimeout(3000);
         try{if(connection.getResponseCode()!=200)throw new IOException("HTTPS");return obj("ok",true,"status",new JSONObject(new String(ReleaseStore.read(connection.getInputStream(),16384),java.nio.charset.StandardCharsets.UTF_8)));}
         finally{connection.disconnect();}

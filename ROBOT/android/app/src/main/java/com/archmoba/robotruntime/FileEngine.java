@@ -19,9 +19,9 @@ final class FileEngine {
         if(mime.startsWith("text/")||"application/json".equals(mime)||"application/xml".equals(mime)){
             try(InputStream in=c.getContentResolver().openInputStream(uri)){out.put("text",new String(prefix(in,64000),StandardCharsets.UTF_8));}
         }else if("application/pdf".equals(mime)){
-            try(ParcelFileDescriptor fd=c.getContentResolver().openFileDescriptor(uri,"r")){
-                if(fd==null)throw new IOException("PDF");try(PdfRenderer pdf=new PdfRenderer(fd)){out.put("pages",pdf.getPageCount());}
-            }
+            ParcelFileDescriptor fd=c.getContentResolver().openFileDescriptor(uri,"r");if(fd==null)throw new IOException("PDF");
+            PdfRenderer pdf;try{pdf=new PdfRenderer(fd);}catch(Exception e){fd.close();throw e;}
+            try(PdfRenderer owned=pdf){out.put("pages",owned.getPageCount());}
         }else if(mime.startsWith("audio/")||mime.startsWith("video/")){
             MediaMetadataRetriever r=new MediaMetadataRetriever();try{r.setDataSource(c,uri);out.put("durationMs",r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION));out.put("width",r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH));out.put("height",r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT));out.put("title",r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE));}finally{r.release();}
         }else if(mime.contains("wordprocessingml")||mime.contains("spreadsheetml")||mime.contains("presentationml")){

@@ -34,6 +34,8 @@ final class BodyRuntime implements SensorEventListener {
     private final ExecutorService fetch=Executors.newSingleThreadExecutor(),storage=Executors.newSingleThreadExecutor();
     private final SensorManager sensors;private final BodyJournal journal;
     private final HeadlessBrain headless;private final NeuralEngine neural;
+    private final PeripheralHub peripheral;private final PositionEngine position;private final TaskQueue tasks;private final ResourceGuard resources;
+    private volatile long lifeGeneration=0;private boolean wasActive=false;
     private volatile JSONObject headlessState=new JSONObject();private long lastStateSave=0;
     private final Map<String,Double> lastEvents=new ConcurrentHashMap<>();
     private final File cache;
@@ -51,7 +53,7 @@ final class BodyRuntime implements SensorEventListener {
     private CameraManager torchManager;private String torchId;
     private BodyRuntime(Context context){
         c=context;prefs=c.getSharedPreferences("body-capabilities",Context.MODE_PRIVATE);
-        cache=new File(c.getFilesDir(),"body-program.properties");sensors=c.getSystemService(SensorManager.class);journal=new BodyJournal(c);headless=new HeadlessBrain(c);neural=new NeuralEngine(c);
+        cache=new File(c.getFilesDir(),"body-program.properties");sensors=c.getSystemService(SensorManager.class);journal=new BodyJournal(c);headless=new HeadlessBrain(c);neural=new NeuralEngine(c);peripheral=new PeripheralHub(c);position=new PositionEngine(c);tasks=new TaskQueue(c);resources=new ResourceGuard(c);
         try{headlessState=new JSONObject(PersonalStore.get(c).knowledge("runtime.headless.state"));}catch(Exception ignored){}
         try{program=BodyProgram.parse(ReleaseStore.read(c.getAssets().open("program.properties"),BodyProgram.MAX_BYTES));}catch(Exception e){update="Programa base inválido";}
         try{program=BodyProgram.accept(program,BodyProgram.parse(ReleaseStore.read(new AtomicFile(cache).openRead(),BodyProgram.MAX_BYTES)));update="Programa guardado";}catch(Exception ignored){}
@@ -60,14 +62,20 @@ final class BodyRuntime implements SensorEventListener {
     boolean allowed(String capability){return BodyDefaults.enabled(capability,prefs.contains(capability)?prefs.getBoolean(capability,false):null);}
     String[] initialPermissions(Activity a){
         ArrayList<String> out=new ArrayList<>();
-        if(allowed("location")&&!prefs.getBoolean("askedLocation",false)&&a.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION)!=PackageManager.PERMISSION_GRANTED)out.add(Manifest.permission.ACCESS_COARSE_LOCATION);
+        if(allowed("location")&&!prefs.getBoolean("askedLocationV2",false)&&a.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)!=PackageManager.PERMISSION_GRANTED){
+            // Do not re-prompt an explicit previous coarse-location refusal.
+            boolean deniedBefore=prefs.getBoolean("askedLocation",false)&&a.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION)!=PackageManager.PERMISSION_GRANTED;
+            if(!deniedBefore){out.add(Manifest.permission.ACCESS_COARSE_LOCATION);out.add(Manifest.permission.ACCESS_FINE_LOCATION);}
+        }
+        if(Build.VERSION.SDK_INT>=31&&!prefs.getBoolean("askedBluetooth",false)&&a.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)!=PackageManager.PERMISSION_GRANTED)out.add(Manifest.permission.BLUETOOTH_CONNECT);
         if(allowed("notifications")&&Build.VERSION.SDK_INT>=33&&!prefs.getBoolean("askedNotifications",false)&&a.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)out.add(Manifest.permission.POST_NOTIFICATIONS);
         return out.toArray(new String[0]);
     }
     void markPermissionsAsked(String[] requested){
         SharedPreferences.Editor ed=prefs.edit();
         for(String permission:requested){
-            if(Manifest.permission.ACCESS_COARSE_LOCATION.equals(permission))ed.putBoolean("askedLocation",true);
+            if(Manifest.permission.ACCESS_COARSE_LOCATION.equals(permission)||Manifest.permission.ACCESS_FINE_LOCATION.equals(permission))ed.putBoolean("askedLocation",true).putBoolean("askedLocationV2",true);
+            if(Manifest.permission.BLUETOOTH_CONNECT.equals(permission))ed.putBoolean("askedBluetooth",true);
             if(Manifest.permission.POST_NOTIFICATIONS.equals(permission))ed.putBoolean("askedNotifications",true);
         }
         ed.apply();
@@ -78,7 +86,9 @@ final class BodyRuntime implements SensorEventListener {
     void foreground(boolean value){foreground=value;if(!value){stopSpeech();torchOff();}sync();ensureClock();}
     void overlay(boolean value){if(overlay==value)return;overlay=value;if(!value)curiousUntil=0;sync();ensureClock();}
     void sync(){
-        boolean want=active()&&allowed("sensors")&&sensors!=null;
+        boolean alive=active();if(alive!=wasActive){wasActive=alive;lifeGeneration++;}
+        position.sync(alive&&foreground&&allowed("location"));peripheral.active(alive&&resources.allowHeavy());
+        boolean want=alive&&allowed("sensors")&&sensors!=null;
         if(want&&!registered){
             registered=true;
             for(int type:new int[]{Sensor.TYPE_ACCELEROMETER,Sensor.TYPE_GYROSCOPE,Sensor.TYPE_LIGHT,Sensor.TYPE_PROXIMITY,Sensor.TYPE_MAGNETIC_FIELD,Sensor.TYPE_ROTATION_VECTOR,Sensor.TYPE_PRESSURE,Sensor.TYPE_GRAVITY,Sensor.TYPE_LINEAR_ACCELERATION,Sensor.TYPE_AMBIENT_TEMPERATURE,Sensor.TYPE_RELATIVE_HUMIDITY}){
@@ -93,19 +103,23 @@ final class BodyRuntime implements SensorEventListener {
         onEvent("system.tick",ticks);Intent battery=c.registerReceiver(null,new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
         if(battery!=null){int level=battery.getIntExtra("level",-1),scale=battery.getIntExtra("scale",100);if(level>=0&&scale>0)onEvent("system.battery",100.0*level/scale);}
         refresh(false);
-        tickBrain();
+        JSONArray ready=tasks.due();for(int i=0;i<ready.length();i++){JSONObject task=ready.optJSONObject(i);if(task!=null&&action(task.optString("action"),task.optString("arg"))){actions++;record("scheduled",task.optString("action"));}}
+        if(resources.allowHeavy())tickBrain();
     }
     private void tickBrain(){
         if(!active())return;
-        final JSONObject input=obj("event","tick","time",System.currentTimeMillis(),"state",headlessState,"signals",SignalBuffers.status(),"sensors",sensorSnapshot(),"events",new JSONObject(lastEvents),"vision",FloatingVisionService.snapshot(),"voice",FloatingFaceService.voiceSnapshot(),"inference",neural.result());
-        headless.tick(input,output->main.post(()->applyBrain(output)));
+        final long ticket=lifeGeneration;
+        final JSONObject input=obj("resources",resources.status(),"peripheral",peripheral.result(),"tasks",tasks.count(),"location",foreground?location():obj("ok",false),"event","tick","time",System.currentTimeMillis(),"state",headlessState,"signals",SignalBuffers.status(),"sensors",sensorSnapshot(),"events",new JSONObject(lastEvents),"vision",FloatingVisionService.snapshot(),"voice",FloatingFaceService.voiceSnapshot(),"inference",neural.result());
+        headless.tick(input,output->main.post(()->{if(ticket==lifeGeneration)applyBrain(output);}));
     }
     private void applyBrain(JSONObject output){
         if(!active())return;
         JSONObject next=output.optJSONObject("state");if(next!=null&&next.toString().length()<=32768){headlessState=next;long now=SystemClock.elapsedRealtime();if(lastStateSave==0||now-lastStateSave>=30000){lastStateSave=now;final String raw=next.toString();storage.execute(()->{try{PersonalStore.get(c).knowledge("runtime.headless.state",raw);}catch(Exception ignored){}});}}
         JSONArray list=output.optJSONArray("actions");if(list==null)return;
         for(int i=0;i<Math.min(4,list.length());i++){JSONObject cmd=list.optJSONObject(i);if(cmd==null)continue;String op=cmd.optString("action",""),arg=cmd.optString("arg","");
-            if("infer".equals(op)){if(!CompanionEnergy.low(c))neural.request(cmd);continue;}
+            if("infer".equals(op)){if(resources.allowHeavy())neural.request(cmd);continue;}
+            if("peripheral".equals(op)){if(resources.allowHeavy())peripheral.request(cmd);continue;}
+            if("schedule".equals(op)){schedule(cmd);continue;}
             if(BodyProgram.ACTIONS.contains(op)&&arg.length()<=240&&action(op,arg)){actions++;record("headless",op);}
         }
     }
@@ -205,14 +219,20 @@ final class BodyRuntime implements SensorEventListener {
     }
     private void torchOff(){if(torchManager!=null&&torchId!=null)try{torchManager.setTorchMode(torchId,false);}catch(Exception ignored){}torchId=null;}
     private JSONObject location(){
-        if(!foreground||!active()||!allowed("location")||c.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION)!=PackageManager.PERMISSION_GRANTED)return obj("ok",false,"error","Ubicación aproximada no autorizada o aplicación no visible");
-        try{LocationManager m=c.getSystemService(LocationManager.class);Location l=m==null?null:m.getLastKnownLocation(LocationManager.NETWORK_PROVIDER);if(l==null)return obj("ok",false,"error","Sin ubicación reciente");
-            long age=Math.max(0,(SystemClock.elapsedRealtimeNanos()-l.getElapsedRealtimeNanos())/1000000L);if(age>300000)return obj("ok",false,"error","Ubicación anterior a cinco minutos");
-            return obj("ok",true,"latitude",l.getLatitude(),"longitude",l.getLongitude(),"accuracyMeters",l.getAccuracy(),"ageMs",age,"approximate",true);
-        }catch(RuntimeException e){return obj("ok",false,"error","Ubicación no disponible");}
+        if(!foreground||!active()||!allowed("location"))return obj("ok",false,"error","Ubicación no autorizada o aplicación no visible");
+        return position.snapshot();
+    }
+    private JSONObject schedule(JSONObject arg){
+        try{return obj("ok",tasks.add(arg.getString("id"),arg.getLong("delayMs"),arg.getString("operation"),arg.optString("arg","")));}
+        catch(Exception e){return obj("ok",false,"error","Tarea inválida");}
+    }
+    void authorizePeripheral(Activity a,JSONObject arg){if(foreground&&active())peripheral.authorize(a,arg);}
+    void memoryRestored(){
+        try{headlessState=new JSONObject(PersonalStore.get(c).knowledge("runtime.headless.state"));}catch(Exception e){headlessState=new JSONObject();}
+        lifeGeneration++;
     }
     JSONObject status(){
-        BodyProgram p=program;return obj("bodyApi",2,"headless",headless.status(),"signals",SignalBuffers.status(),"inference",neural.result(),"revision",p==null?0:p.revision,"programStatus",update,"active",active(),"foreground",foreground,"overlay",overlay,"ticks",ticks,"actions",actions,"sensors",sensorSnapshot(),"grants",obj("haptic",allowed("haptic"),"speech",allowed("speech"),"notifications",allowed("notifications"),"location",allowed("location"),"torch",allowed("torch"),"journal",allowed("journal")),"systemPermissions",obj("approximateLocation",c.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION)==PackageManager.PERMISSION_GRANTED,"notifications",c.getSystemService(NotificationManager.class)!=null&&c.getSystemService(NotificationManager.class).areNotificationsEnabled(),"camera",c.checkSelfPermission(Manifest.permission.CAMERA)==PackageManager.PERMISSION_GRANTED),"operations",new JSONArray(Arrays.asList("body.status","body.sensors","body.location","body.model","body.journal","body.vibrate","body.speak","body.notify","body.torch","body.infer","body.inference","body.knowledge.get","body.knowledge.put")));
+        BodyProgram p=program;return obj("bodyApi",2,"resources",resources.status(),"tasks",tasks.count(),"peripheral",foreground?peripheral.inventory():peripheral.result(),"headless",headless.status(),"signals",SignalBuffers.status(),"inference",neural.result(),"revision",p==null?0:p.revision,"programStatus",update,"active",active(),"foreground",foreground,"overlay",overlay,"ticks",ticks,"actions",actions,"sensors",sensorSnapshot(),"grants",obj("haptic",allowed("haptic"),"speech",allowed("speech"),"notifications",allowed("notifications"),"location",allowed("location"),"torch",allowed("torch"),"journal",allowed("journal")),"systemPermissions",obj("approximateLocation",c.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION)==PackageManager.PERMISSION_GRANTED,"notifications",c.getSystemService(NotificationManager.class)!=null&&c.getSystemService(NotificationManager.class).areNotificationsEnabled(),"camera",c.checkSelfPermission(Manifest.permission.CAMERA)==PackageManager.PERMISSION_GRANTED),"operations",new JSONArray(Arrays.asList("body.status","body.sensors","body.location","body.model","body.journal","body.vibrate","body.speak","body.notify","body.torch","body.infer","body.inference","body.knowledge.get","body.knowledge.put","body.peripheral.inventory","body.peripheral.read","body.peripheral.result","body.peripheral.authorize","body.schedule","body.schedule.count")));
     }
     JSONObject request(String op,JSONObject arg,boolean visible){
         if("body.status".equals(op))return status();
@@ -220,8 +240,13 @@ final class BodyRuntime implements SensorEventListener {
         if("body.sensors".equals(op))return sensorSnapshot();
         if("body.location".equals(op))return location();
         if("body.inference".equals(op))return neural.result();
-        if("body.infer".equals(op))return active()?neural.request(arg):obj("ok",false,"error","Cuerpo en pausa");
-        if("body.knowledge.get".equals(op)||"body.knowledge.put".equals(op)){try{String key="brain."+arg.getString("key");PersonalStore memory=PersonalStore.get(c);if(op.endsWith(".get"))return obj("ok",true,"value",new JSONTokener(memory.knowledge(key)).nextValue());memory.knowledge(key,arg.get("value").toString());return obj("ok",true);}catch(Exception e){return obj("ok",false,"error","Memoria no disponible");}}
+        if("body.infer".equals(op))return active()&&resources.allowHeavy()?neural.request(arg):obj("ok",false,"error","Cuerpo en pausa o recursos insuficientes");
+        if("body.peripheral.inventory".equals(op))return peripheral.inventory();
+        if("body.peripheral.result".equals(op))return peripheral.result();
+        if("body.peripheral.read".equals(op))return active()&&resources.allowHeavy()?peripheral.request(arg):obj("ok",false,"error","Cuerpo en pausa");
+        if("body.schedule.count".equals(op))return obj("ok",true,"count",tasks.count());
+        if("body.schedule".equals(op))return active()?schedule(arg):obj("ok",false,"error","Cuerpo en pausa");
+        if("body.knowledge.get".equals(op)||"body.knowledge.put".equals(op)){try{String key="brain."+arg.getString("key");PersonalStore memory=PersonalStore.get(c);if(op.endsWith(".get"))return obj("ok",true,"value",new JSONTokener(memory.knowledge(key)).nextValue());Object value=arg.get("value");memory.knowledge(key,value instanceof String?JSONObject.quote((String)value):value.toString());return obj("ok",true);}catch(Exception e){return obj("ok",false,"error","Memoria no disponible");}}
         if("body.journal".equals(op)){if(!allowed("journal"))return obj("ok",false,"error","Diario no autorizado");return obj("ok",true,"events",journal.recent(arg.optInt("limit",50)));}
         if("body.model".equals(op)){try{BodyProgram p=program;BodyProgram.Model m=p==null?null:p.models.get(arg.getString("id"));if(m==null)throw new IllegalArgumentException("Modelo no disponible");JSONArray a=arg.getJSONArray("features");if(a.length()>32)throw new IllegalArgumentException("Dimensión");double[] x=new double[a.length()];for(int i=0;i<x.length;i++)x[i]=a.getDouble(i);return obj("ok",true,"score",m.evaluate(x),"kind","linear-feature-model");}catch(Exception e){return obj("ok",false,"error","Modelo o entradas incompatibles");}}
         String grant="",text=arg.optString("text","");long ms=arg.optLong("ms",200);

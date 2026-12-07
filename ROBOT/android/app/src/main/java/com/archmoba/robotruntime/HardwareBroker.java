@@ -13,10 +13,10 @@ import java.util.concurrent.ConcurrentHashMap;
 final class HardwareBroker implements SensorEventListener {
     private final Context context;private final SensorManager sensors;
     private final ConcurrentHashMap<String,JSONObject> readings=new ConcurrentHashMap<>();
-    private volatile boolean enabled=false;private volatile boolean foreground=false;private final Handler main=new Handler(Looper.getMainLooper());
+    private volatile boolean enabled=true;private volatile boolean foreground=false;private final Handler main=new Handler(Looper.getMainLooper());
     HardwareBroker(Context c){context=c;sensors=(SensorManager)c.getSystemService(Context.SENSOR_SERVICE);}
     private static JSONObject obj(Object... a){JSONObject o=new JSONObject();try{for(int i=0;i<a.length;i+=2)o.put((String)a[i],a[i+1]);}catch(Exception e){}return o;}
-    static JSONObject capabilities(){return obj("abi",2,"graphics","canvas2d/webgl if supported","audio","WebAudio","vision","WebRTC foreground","sensor","opt-in read-only","usb","enumeration + owner permission; no raw writes","bluetooth","bonded inventory with permission","storage","authorized SAF and persistent state","network","signed HTTPS/LAN release packages","extensions",new JSONArray(Arrays.asList("body-profile","driver-contract","skill","perception","renderer","source-provider")));}
+    static JSONObject capabilities(){return obj("abi",2,"graphics","canvas2d/webgl if supported","audio","WebAudio","vision","WebRTC foreground","sensor","automatic read-only","usb","enumeration + owner permission + descriptors; no raw writes","bluetooth","bonded inventory and BLE GATT reads via body API","storage","authorized SAF and persistent state","network","signed HTTPS/LAN release packages","extensions",new JSONArray(Arrays.asList("body-profile","driver-contract","skill","perception","renderer","source-provider")));}
     JSONObject snapshot(){
         JSONArray bonded=new JSONArray();try{BluetoothManager manager=(BluetoothManager)context.getSystemService(Context.BLUETOOTH_SERVICE);BluetoothAdapter adapter=manager==null?null:manager.getAdapter();if(adapter!=null)for(BluetoothDevice device:adapter.getBondedDevices()){bonded.put(obj("name",String.valueOf(device.getName()),"type",device.getType(),"bonded",true));}}catch(SecurityException ignored){}
         return obj("sensorEnabled",enabled,"readings",new JSONObject(readings),"bluetooth",bonded);
