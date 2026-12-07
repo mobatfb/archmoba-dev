@@ -53,7 +53,21 @@ final class BodyRuntime implements SensorEventListener {
         try{program=BodyProgram.accept(program,BodyProgram.parse(ReleaseStore.read(new AtomicFile(cache).openRead(),BodyProgram.MAX_BYTES)));update="Programa guardado";}catch(Exception ignored){}
     }
     private static JSONObject obj(Object... args){JSONObject j=new JSONObject();try{for(int i=0;i<args.length;i+=2)j.put((String)args[i],args[i+1]);}catch(Exception ignored){}return j;}
-    boolean allowed(String capability){return prefs.getBoolean(capability,false);}
+    boolean allowed(String capability){return BodyDefaults.enabled(capability,prefs.contains(capability)?prefs.getBoolean(capability,false):null);}
+    String[] initialPermissions(Activity a){
+        ArrayList<String> out=new ArrayList<>();
+        if(allowed("location")&&!prefs.getBoolean("askedLocation",false)&&a.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION)!=PackageManager.PERMISSION_GRANTED)out.add(Manifest.permission.ACCESS_COARSE_LOCATION);
+        if(allowed("notifications")&&Build.VERSION.SDK_INT>=33&&!prefs.getBoolean("askedNotifications",false)&&a.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)out.add(Manifest.permission.POST_NOTIFICATIONS);
+        return out.toArray(new String[0]);
+    }
+    void markPermissionsAsked(String[] requested){
+        SharedPreferences.Editor ed=prefs.edit();
+        for(String permission:requested){
+            if(Manifest.permission.ACCESS_COARSE_LOCATION.equals(permission))ed.putBoolean("askedLocation",true);
+            if(Manifest.permission.POST_NOTIFICATIONS.equals(permission))ed.putBoolean("askedNotifications",true);
+        }
+        ed.apply();
+    }
     private boolean unlocked(){PowerManager p=c.getSystemService(PowerManager.class);KeyguardManager k=c.getSystemService(KeyguardManager.class);return p!=null&&p.isInteractive()&&(k==null||!k.isKeyguardLocked());}
     private boolean active(){return (foreground||overlay)&&unlocked()&&!CompanionEnergy.low(c)&&!BrainFaceState.voiceBlocked(BrainFaceState.read(c.getSharedPreferences("launcher-face",Context.MODE_PRIVATE)));}
     private boolean inCall(){AudioManager a=c.getSystemService(AudioManager.class);return a!=null&&a.getMode()!=AudioManager.MODE_NORMAL;}
@@ -178,7 +192,7 @@ final class BodyRuntime implements SensorEventListener {
         }catch(RuntimeException e){return obj("ok",false,"error","Ubicación no disponible");}
     }
     JSONObject status(){
-        BodyProgram p=program;return obj("bodyApi",1,"revision",p==null?0:p.revision,"programStatus",update,"active",active(),"foreground",foreground,"overlay",overlay,"ticks",ticks,"actions",actions,"sensors",sensorSnapshot(),"grants",obj("haptic",allowed("haptic"),"speech",allowed("speech"),"notifications",allowed("notifications"),"location",allowed("location"),"torch",allowed("torch"),"journal",allowed("journal")),"operations",new JSONArray(Arrays.asList("body.status","body.sensors","body.location","body.model","body.journal","body.vibrate","body.speak","body.notify","body.torch")));
+        BodyProgram p=program;return obj("bodyApi",1,"revision",p==null?0:p.revision,"programStatus",update,"active",active(),"foreground",foreground,"overlay",overlay,"ticks",ticks,"actions",actions,"sensors",sensorSnapshot(),"grants",obj("haptic",allowed("haptic"),"speech",allowed("speech"),"notifications",allowed("notifications"),"location",allowed("location"),"torch",allowed("torch"),"journal",allowed("journal")),"systemPermissions",obj("approximateLocation",c.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION)==PackageManager.PERMISSION_GRANTED,"notifications",c.getSystemService(NotificationManager.class)!=null&&c.getSystemService(NotificationManager.class).areNotificationsEnabled(),"camera",c.checkSelfPermission(Manifest.permission.CAMERA)==PackageManager.PERMISSION_GRANTED),"operations",new JSONArray(Arrays.asList("body.status","body.sensors","body.location","body.model","body.journal","body.vibrate","body.speak","body.notify","body.torch")));
     }
     JSONObject request(String op,JSONObject arg,boolean visible){
         if("body.status".equals(op))return status();
@@ -194,11 +208,19 @@ final class BodyRuntime implements SensorEventListener {
         return obj("ok",true,"queued",true);
     }
     void settings(Activity a){
-        String[] keys={"sensors","haptic","speech","notifications","location","torch","journal"};
+        String[] keys=BodyDefaults.KEYS.clone();
         String[] labels={"Sensores de movimiento y ambiente","Vibración breve","Voz local e iniciativa verbal","Notificaciones propias","Ubicación aproximada (solo visible)","Linterna breve (solo visible)","Diario local de acciones (sin contenidos)"};
+        if(a.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION)!=PackageManager.PERMISSION_GRANTED)labels[4]+=" · permiso Android pendiente";
+        if(Build.VERSION.SDK_INT>=33&&a.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)labels[3]+=" · permiso Android pendiente";
         boolean[] checked=new boolean[keys.length];for(int i=0;i<keys.length;i++)checked[i]=allowed(keys[i]);
-        new AlertDialog.Builder(a).setTitle("FUTUREO · capacidades del cuerpo").setMultiChoiceItems(labels,checked,(d,i,v)->checked[i]=v)
-            .setPositiveButton("Aplicar",(d,i)->{SharedPreferences.Editor ed=prefs.edit();for(int k=0;k<keys.length;k++)ed.putBoolean(keys[k],checked[k]);ed.apply();if(!checked[2])stopSpeech();if(!checked[5])torchOff();sync();if(checked[4]&&a.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION)!=PackageManager.PERMISSION_GRANTED)a.requestPermissions(new String[]{Manifest.permission.ACCESS_COARSE_LOCATION},73);else if(checked[3]&&Build.VERSION.SDK_INT>=33&&a.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)a.requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},74);})
+        new AlertDialog.Builder(a).setTitle("FUTUREO · capacidades automáticas").setMultiChoiceItems(labels,checked,(d,i,v)->checked[i]=v)
+            .setPositiveButton("Guardar excepciones",(d,i)->{
+                SharedPreferences.Editor ed=prefs.edit();
+                if(checked[4]&&!allowed("location"))ed.remove("askedLocation");
+                if(checked[3]&&!allowed("notifications"))ed.remove("askedNotifications");
+                for(int k=0;k<keys.length;k++)ed.putBoolean(keys[k],checked[k]);
+                ed.apply();if(!checked[2])stopSpeech();if(!checked[5])torchOff();sync();
+            })
             .setNeutralButton("Actualizar programa",(d,i)->{refresh(true);Toast.makeText(a,"Consultando GitHub; revisa el diagnóstico",Toast.LENGTH_SHORT).show();}).setNegativeButton("Cerrar",null).show();
     }
     void diagnostics(Activity a){

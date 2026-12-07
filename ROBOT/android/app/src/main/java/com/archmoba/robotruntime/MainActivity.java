@@ -47,7 +47,7 @@ public final class MainActivity extends Activity {
     private final Map<String,Candidate> candidates=new ConcurrentHashMap<>();
     private volatile int candidateEpoch=-1;
     private final Map<String,JSONObject> sourceHealth=new ConcurrentHashMap<>();
-    private BodyRuntime body; private HardwareBroker hardwareBroker; private ShortcutPublisher shortcutPublisher;
+    private BodyRuntime body; private boolean bodyPermissionPending=false; private final Runnable bodyPermissionTask=this::maybeAutoBodyPermissions; private HardwareBroker hardwareBroker; private ShortcutPublisher shortcutPublisher;
     private long lastRelayPublish=0;
     private boolean overlayPromptOpen=false,overlaySettingsPending=false;
     private int pendingVoice=0,pendingVision=0;
@@ -131,6 +131,7 @@ public final class MainActivity extends Activity {
     }
     @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] grants){
         super.onRequestPermissionsResult(request,permissions,grants);
+        if(request==73){bodyPermissionPending=false;if(body!=null)body.sync();return;}
         if(request==VISION){visionPermissionPending=false;boolean granted=grants.length>0;for(int g:grants)granted&=g==PackageManager.PERMISSION_GRANTED;if(!granted){pendingVision=0;FloatingVisionService.disable(this);toast("Visión no autorizada. Puedes activarla desde el menú.");return;}ui.post(this::startPendingVision);return;}
         if(request==VOICE){voicePermissionPending=false;boolean granted=grants.length>0;for(int g:grants)granted&=g==PackageManager.PERMISSION_GRANTED;if(!granted){pendingVoice=0;FloatingFaceService.disableAutoVoice(this);toast("Micrófono no autorizado");}else ui.post(this::startPendingVoice);return;}
         if(request==MEDIA&&mediaRequest!=null){PermissionRequest p=mediaRequest;mediaRequest=null;boolean allowed=visible&&grants.length>0;for(int g:grants)allowed&=g==PackageManager.PERMISSION_GRANTED;if(allowed){try{p.grant(p.getResources());}catch(Exception ignored){}}else p.deny();}
@@ -268,7 +269,7 @@ public final class MainActivity extends Activity {
     private int temperature(){Intent i=registerReceiver(null,new IntentFilter(Intent.ACTION_BATTERY_CHANGED));return i==null?-1:i.getIntExtra(BatteryManager.EXTRA_TEMPERATURE,-1);}
     private final class Bridge{
         final int token;Bridge(int t){token=t;}boolean valid(){return token==epoch&&active!=null;}
-        @JavascriptInterface public String info(){if(!valid())return "{}";ReleaseStore.Bundle b=active;return obj("runtime","2.0.0","body",body.status(),"floatingVoice",FloatingFaceService.voiceSnapshot(),"floatingVision",FloatingVisionService.snapshot(),"abi",ReleaseStore.ABI,"version",b.version,"sequence",b.sequence,"battery",battery(),"temperatureTenthsC",temperature(),"memoryCount",personal.count(),"hardware",hardware(),"peers",network.snapshot(),"updateStatus",updateStatus).toString();}
+        @JavascriptInterface public String info(){if(!valid())return "{}";ReleaseStore.Bundle b=active;return obj("runtime","2.0.1","body",body.status(),"floatingVoice",FloatingFaceService.voiceSnapshot(),"floatingVision",FloatingVisionService.snapshot(),"abi",ReleaseStore.ABI,"version",b.version,"sequence",b.sequence,"battery",battery(),"temperatureTenthsC",temperature(),"memoryCount",personal.count(),"hardware",hardware(),"peers",network.snapshot(),"updateStatus",updateStatus).toString();}
         @JavascriptInterface public void revokeFloatingVoice(){ui.post(()->{if(valid()&&visible){pendingVoice=0;FloatingFaceService.disableAutoVoice(MainActivity.this);}});}
         @JavascriptInterface public void revokeFloatingVision(){ui.post(()->{if(valid()&&visible){pendingVision=0;FloatingVisionService.disable(MainActivity.this);}});}
         @JavascriptInterface public String identity(){return valid()?personal.identity():"null";}
@@ -431,8 +432,20 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onStart(){super.onStart();FloatingFaceService.hostVisible(true);FloatingVisionService.hostVisible(true);}
     @Override protected void onStop(){super.onStop();FloatingFaceService.hostVisible(false);FloatingVisionService.hostVisible(false);}
+    private void maybeAutoBodyPermissions(){
+        if(body==null||!visible||!hasWindowFocus()||isFinishing()||isDestroyed()||bodyPermissionPending||overlayPromptOpen||overlaySettingsPending||visionPromptOpen||visionPermissionPending||voicePromptOpen||voicePermissionPending||pendingVision!=0||pendingVoice!=0||mediaRequest!=null)return;
+        if(!FloatingFaceService.settings(this).getBoolean(FloatingFaceService.ASKED,false))return;
+        if(FloatingFaceService.enabled(this)&&Settings.canDrawOverlays(this)&&(!FloatingVisionService.preferences(this).getBoolean(FloatingVisionService.ASKED,false)||!FloatingFaceService.voicePreferences(this).getBoolean(FloatingFaceService.ASKED,false)))return;
+        String[] requested=body.initialPermissions(this);
+        if(requested.length==0)return;
+        bodyPermissionPending=true;
+        try{requestPermissions(requested,73);body.markPermissionsAsked(requested);}
+        catch(RuntimeException ex){bodyPermissionPending=false;body.markPermissionsAsked(requested);}
+    }
+    private void scheduleBodyPermissions(){ui.removeCallbacks(bodyPermissionTask);ui.postDelayed(bodyPermissionTask,1600);}
+    @Override public void onWindowFocusChanged(boolean hasFocus){super.onWindowFocusChanged(hasFocus);if(hasFocus)scheduleBodyPermissions();else ui.removeCallbacks(bodyPermissionTask);}
     @Override protected void onPostResume(){
-        super.onPostResume();
+        super.onPostResume();scheduleBodyPermissions();
         startPendingVoice();startPendingVision();
         if(overlaySettingsPending){overlaySettingsPending=false;if(!Settings.canDrawOverlays(this)){FloatingFaceService.disable(this);toast("Rostro flotante sin autorización. Puedes activarlo en el menú.");}}
         if(FloatingFaceService.enabled(this)&&Settings.canDrawOverlays(this))startFloatingFace();
@@ -441,5 +454,5 @@ public final class MainActivity extends Activity {
     @Override protected void onResume(){super.onResume();visible=true;if(body!=null){body.foreground(true);body.refresh(false);}if(hardwareBroker!=null)hardwareBroker.resume();if(web!=null){web.onResume();web.evaluateJavascript("if(window.robotResume)window.robotResume();if(window.robotFaceStateSync)window.robotFaceStateSync();if(window.robotVisionStateSync)window.robotVisionStateSync()",null);}}
     @Override protected void onPause(){visible=false;if(body!=null)body.foreground(false);if(hardwareBroker!=null)hardwareBroker.pause();if(web!=null){web.evaluateJavascript("if(typeof stopVision==='function')stopVision();if(typeof stopMic==='function')stopMic();if(window.robotFaceStateSync)window.robotFaceStateSync();if(window.robotVisionStateSync)window.robotVisionStateSync();",null);web.onPause();}super.onPause();}
     @Override public void onBackPressed(){if(web!=null){new AlertDialog.Builder(this).setTitle("Robot").setItems(new String[]{"Regresar al rostro","Recuperación","Rostro flotante","Voz del robot","Visión autónoma","Cerrar aplicación"},(d,i)->{if(i==0)web.evaluateJavascript("document.getElementById('panel').hidden=true",null);if(i==1)recoveryScreen("Configuración y recuperación");if(i==2)configureFloatingFace(true);if(i==3)voiceDialog();if(i==4)visionDialog();if(i==5){FloatingVisionService.stop(this);FloatingFaceService.endVoiceSession();stopService(new Intent(this,FloatingFaceService.class));finish();}}).show();}else if(active!=null)openBrain(active);else super.onBackPressed();}
-    @Override protected void onDestroy(){if(chipPopup!=null)chipPopup.dismiss();epoch++;disposeWeb();if(network!=null)network.close();if(hardwareBroker!=null)hardwareBroker.close();worker.shutdownNow();if(pendingPassword!=null)Arrays.fill(pendingPassword,'\0');super.onDestroy();}
+    @Override protected void onDestroy(){ui.removeCallbacks(bodyPermissionTask);if(chipPopup!=null)chipPopup.dismiss();epoch++;disposeWeb();if(network!=null)network.close();if(hardwareBroker!=null)hardwareBroker.close();worker.shutdownNow();if(pendingPassword!=null)Arrays.fill(pendingPassword,'\0');super.onDestroy();}
 }

@@ -6,8 +6,8 @@ android {
   applicationId 'com.archmoba.robotruntime'
   minSdk 26
   targetSdk 35
-  versionCode 16
-  versionName '2.0.0'
+  versionCode 17
+  versionName '2.0.1'
  }
  sourceSets { main { assets.srcDirs += ['../../body'] } }
  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
