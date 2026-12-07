@@ -66,14 +66,14 @@ final class PersonalStore {
     private static SecretKeySpec derive(char[] password,byte[] salt)throws Exception{
         PBEKeySpec p=new PBEKeySpec(password,salt,310000,256);try{return new SecretKeySpec(SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(p).getEncoded(),"AES");}finally{p.clearPassword();}
     }
-    synchronized byte[] export(char[] password)throws Exception{
-        if(state.isNull("identity"))throw new IOException("Sin identidad");BackupPassword.require(password);
+    synchronized byte[] export(char[] password,BackupPassword policy)throws Exception{
+        if(state.isNull("identity"))throw new IOException("Sin identidad");if(policy==null)throw new IOException("No hay política de respaldo");policy.require(password,true);
         byte[] salt=new byte[16],iv=new byte[12];SecureRandom r=new SecureRandom();r.nextBytes(salt);r.nextBytes(iv);Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");cipher.init(Cipher.ENCRYPT_MODE,derive(password,salt),new GCMParameterSpec(128,iv));cipher.updateAAD("ROBOT1".getBytes(StandardCharsets.US_ASCII));
         byte[] data=cipher.doFinal(state.toString().getBytes(StandardCharsets.UTF_8));return ByteBuffer.allocate(6+16+12+data.length).put("ROBOT1".getBytes(StandardCharsets.US_ASCII)).put(salt).put(iv).put(data).array();
     }
-    synchronized void restore(byte[] bytes,char[] password)throws Exception{
+    synchronized void restore(byte[] bytes,char[] password,BackupPassword policy)throws Exception{
         if(!state.isNull("identity"))throw new IOException("Solo importar en una instalación sin identidad");
-        BackupPassword.require(password);
+        if(policy==null)throw new IOException("No hay política de respaldo");policy.require(password,false);
         if(bytes.length<50||bytes.length>LIMIT+64)throw new IOException("Respaldo inválido");
         ByteBuffer b=ByteBuffer.wrap(bytes);byte[] magic=new byte[6],salt=new byte[16],iv=new byte[12];b.get(magic).get(salt).get(iv);
         if(!Arrays.equals(magic,"ROBOT1".getBytes(StandardCharsets.US_ASCII)))throw new IOException("Formato");

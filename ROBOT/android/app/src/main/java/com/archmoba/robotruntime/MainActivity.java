@@ -31,6 +31,7 @@ public final class MainActivity extends Activity {
     private static final int MEDIA=41,PICK=42,EXPORT=43,RESTORE=44,PACKAGE=45,VOICE=46,VISION=47;
     private static final int BACKUP_MAX=PersonalStore.LIMIT+64;
     private ReleaseStore store; private PersonalStore personal; private PeerNetwork network;
+    private BackupPolicyStore backupPolicies; private BackupPassword pendingBackupPolicy; private boolean backupPolicyLoading=false;
     private volatile ReleaseStore.Bundle active; private volatile String updateStatus="En espera";
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private final Handler ui=new Handler(Looper.getMainLooper());
@@ -55,7 +56,7 @@ public final class MainActivity extends Activity {
     @Override public void onCreate(Bundle state){
         super.onCreate(state);getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         try{
-            store=new ReleaseStore(this);personal=new PersonalStore(this);shortcutPublisher=new ShortcutPublisher(this);
+            store=new ReleaseStore(this);personal=new PersonalStore(this);backupPolicies=new BackupPolicyStore(this,store);shortcutPublisher=new ShortcutPublisher(this);
             hardwareBroker=new HardwareBroker(this);network=new PeerNetwork(this,()->store.shareable(),()->store.publicHints(),()->{if(active==null)requestUpdate(true);else event(obj("type","peer"));});
             active=store.start();
             if(active!=null)openBrain(active);else{recoveryScreen("Buscando el cerebro inicial firmado...");requestUpdate(true);}
@@ -211,28 +212,39 @@ public final class MainActivity extends Activity {
     private void chooseFile(String mime){Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.addCategory(Intent.CATEGORY_OPENABLE);i.setType("image/*".equals(mime)?"image/*":"*/*");startActivityForResult(i,PICK);}
     private void passwordDialog(boolean export){
         if(export&&"null".equals(personal.identity())){toast("Todavía no existe identidad");return;}if(!export&&!"null".equals(personal.identity())){new AlertDialog.Builder(this).setTitle("Conciencia protegida").setMessage("Ya existe una identidad. Exporta primero su conciencia y conserva el archivo y la contraseña. Para no sobrescribir recuerdos, la importación se permite únicamente en una instalación sin identidad.").setPositiveButton("Exportar conciencia",(d,i)->passwordDialog(true)).setNegativeButton("Cerrar",null).show();return;}
+        if(backupPolicyLoading)return;
+        backupPolicyLoading=true;
+        worker.execute(()->{
+            try{
+                BackupPassword policy=backupPolicies.refresh();
+                ui.post(()->{backupPolicyLoading=false;if(!isFinishing()&&!isDestroyed()&&visible)showPasswordDialog(export,policy);});
+            }catch(Exception e){ui.post(()->{backupPolicyLoading=false;if(!isFinishing()&&!isDestroyed())toast(message(e));});}
+        });
+    }
+    private void showPasswordDialog(boolean export,BackupPassword policy){
         EditText e=new EditText(this);e.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(export?"Exportar conciencia":"Importar conciencia").setMessage("Contraseña de al menos "+BackupPassword.MIN_LENGTH+" caracteres. No se conserva ni se envía.").setView(e).setNegativeButton("Cancelar",null).setPositiveButton("Continuar",null).create();
+        e.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(BackupPassword.MAX_INPUT)});
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(export?"Exportar conciencia":"Importar conciencia").setMessage("Contraseña de al menos "+policy.minimum(export)+" caracteres. No se conserva ni se envía.").setView(e).setNegativeButton("Cancelar",null).setPositiveButton("Continuar",null).create();
         dialog.setOnDismissListener(d->e.setText(""));
         dialog.setOnShowListener(d->dialog.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener(v->{
             char[] p=new char[e.length()];e.getText().getChars(0,p.length,p,0);
-            if(!BackupPassword.valid(p)){Arrays.fill(p,'\0');e.setError("Mínimo "+BackupPassword.MIN_LENGTH+" caracteres");return;}
-            if(pendingPassword!=null)Arrays.fill(pendingPassword,'\0');pendingPassword=p;
+            if(!policy.valid(p,export)){Arrays.fill(p,'\0');e.setError("Mínimo "+policy.minimum(export)+" caracteres");return;}
+            if(pendingPassword!=null)Arrays.fill(pendingPassword,'\0');pendingPassword=p;pendingBackupPolicy=policy;
             Intent in=new Intent(export?Intent.ACTION_CREATE_DOCUMENT:Intent.ACTION_OPEN_DOCUMENT);in.addCategory(Intent.CATEGORY_OPENABLE);in.setType("application/octet-stream");if(export)in.putExtra(Intent.EXTRA_TITLE,"robot.brain.enc");
             try{startActivityForResult(in,export?EXPORT:RESTORE);dialog.dismiss();}
-            catch(RuntimeException ex){Arrays.fill(pendingPassword,'\0');pendingPassword=null;toast(message(ex));}
+            catch(RuntimeException ex){Arrays.fill(pendingPassword,'\0');pendingPassword=null;pendingBackupPolicy=null;toast(message(ex));}
         }));
         dialog.show();
     }
     @Override protected void onActivityResult(int code,int result,Intent data){
         super.onActivityResult(code,result,data);
-        char[] pwd=null;if(code==EXPORT||code==RESTORE){pwd=pendingPassword;pendingPassword=null;}
+        char[] pwd=null;BackupPassword chosen=null;if(code==EXPORT||code==RESTORE){pwd=pendingPassword;pendingPassword=null;chosen=pendingBackupPolicy;pendingBackupPolicy=null;}
         if(result!=RESULT_OK||data==null||data.getData()==null){if(pwd!=null)Arrays.fill(pwd,'\0');return;}
-        Uri uri=data.getData();final char[] password=pwd;
+        Uri uri=data.getData();final char[] password=pwd;final BackupPassword policy=chosen;
         worker.execute(()->{try{
             if(code==PICK){handleFile(uri);}
-            else if(code==EXPORT&&password!=null){byte[] bytes=personal.export(password);try(OutputStream out=getContentResolver().openOutputStream(uri,"wt")){if(out==null)throw new IOException("Sin destino");out.write(bytes);}toast("Respaldo cifrado guardado");}
-            else if(code==RESTORE&&password!=null){byte[] bytes=ReleaseStore.read(getContentResolver().openInputStream(uri),BACKUP_MAX);personal.restore(bytes,password);toast("Identidad restaurada");if(web!=null)event(obj("type","restored"));else if(active!=null)ui.post(()->openBrain(active));}
+            else if(code==EXPORT&&password!=null){byte[] bytes=personal.export(password,policy);try(OutputStream out=getContentResolver().openOutputStream(uri,"wt")){if(out==null)throw new IOException("Sin destino");out.write(bytes);}toast("Respaldo cifrado guardado");}
+            else if(code==RESTORE&&password!=null){byte[] bytes=ReleaseStore.read(getContentResolver().openInputStream(uri),BACKUP_MAX);personal.restore(bytes,password,policy);toast("Identidad restaurada");if(web!=null)event(obj("type","restored"));else if(active!=null)ui.post(()->openBrain(active));}
             else if(code==PACKAGE){byte[] raw=ReleaseStore.read(getContentResolver().openInputStream(uri),12*1024*1024);JSONObject pack=new JSONObject(new String(raw,StandardCharsets.UTF_8));byte[] m=Base64.decode(pack.getString("manifest"),Base64.DEFAULT);byte[] h=Base64.decode(pack.getString("brain"),Base64.DEFAULT);ReleaseStore.Bundle b=store.verify(m,h);if(store.install(b,true)){ui.post(()->openBrain(b));}else toast("Paquete anterior o ya instalado");}
         }catch(Exception e){toast(message(e));event(obj("type","file","error",message(e)));}finally{if(password!=null)Arrays.fill(password,'\0');}});
     }
@@ -256,7 +268,7 @@ public final class MainActivity extends Activity {
     private int temperature(){Intent i=registerReceiver(null,new IntentFilter(Intent.ACTION_BATTERY_CHANGED));return i==null?-1:i.getIntExtra(BatteryManager.EXTRA_TEMPERATURE,-1);}
     private final class Bridge{
         final int token;Bridge(int t){token=t;}boolean valid(){return token==epoch&&active!=null;}
-        @JavascriptInterface public String info(){if(!valid())return "{}";ReleaseStore.Bundle b=active;return obj("runtime","1.4.9","floatingVoice",FloatingFaceService.voiceSnapshot(),"floatingVision",FloatingVisionService.snapshot(),"abi",ReleaseStore.ABI,"version",b.version,"sequence",b.sequence,"battery",battery(),"temperatureTenthsC",temperature(),"memoryCount",personal.count(),"hardware",hardware(),"peers",network.snapshot(),"updateStatus",updateStatus).toString();}
+        @JavascriptInterface public String info(){if(!valid())return "{}";ReleaseStore.Bundle b=active;return obj("runtime","1.5.0","floatingVoice",FloatingFaceService.voiceSnapshot(),"floatingVision",FloatingVisionService.snapshot(),"abi",ReleaseStore.ABI,"version",b.version,"sequence",b.sequence,"battery",battery(),"temperatureTenthsC",temperature(),"memoryCount",personal.count(),"hardware",hardware(),"peers",network.snapshot(),"updateStatus",updateStatus).toString();}
         @JavascriptInterface public void revokeFloatingVoice(){ui.post(()->{if(valid()&&visible){pendingVoice=0;FloatingFaceService.disableAutoVoice(MainActivity.this);}});}
         @JavascriptInterface public void revokeFloatingVision(){ui.post(()->{if(valid()&&visible){pendingVision=0;FloatingVisionService.disable(MainActivity.this);}});}
         @JavascriptInterface public String identity(){return valid()?personal.identity():"null";}
