@@ -18,8 +18,9 @@ final class HeadlessBrain {
     HeadlessBrain(Context c){context=c;try{source=new String(ReleaseStore.read(c.getAssets().open("headless.js"),65536),StandardCharsets.UTF_8);}catch(Exception e){status="Módulo inicial no disponible";}}
     private static final class Factory extends ContextFactory{
         private long deadline;private int steps;
+        private static final class BudgetExceeded extends Error{BudgetExceeded(){super("Presupuesto agotado");}}
         @Override protected org.mozilla.javascript.Context makeContext(){org.mozilla.javascript.Context cx=super.makeContext();cx.setOptimizationLevel(-1);cx.setInstructionObserverThreshold(1000);cx.setClassShutter(name->false);cx.setMaximumInterpreterStackDepth(100);deadline=System.nanoTime()+150000000L;steps=0;return cx;}
-        @Override protected void observeInstructionCount(org.mozilla.javascript.Context cx,int count){steps+=count;if(steps>100000||System.nanoTime()>deadline)throw new EvaluatorException("Presupuesto de ejecución agotado");}
+        @Override protected void observeInstructionCount(org.mozilla.javascript.Context cx,int count){steps+=count;if(steps>100000||System.nanoTime()>deadline)throw new BudgetExceeded();}
     }
     private Script compile(String script){return factory.call(cx->cx.compileString(script+"\n;JSON.stringify(step(JSON.parse(inputJson)));","futureo",1,null));}
     private String evaluate(Script script,String input){
@@ -51,8 +52,8 @@ final class HeadlessBrain {
                     initialized=true;compiled=compile(source);
                     try{SignedModules ch=new SignedModules(context);activate(ch,ch.cached("headless","js",65536));}catch(Exception ignored){}
                 }
-                SignedModules.Package p=incoming;if(p!=null){incoming=null;if(running==null||p.revision!=revision){
-                    SignedModules ch=new SignedModules(context);try{activate(ch,p);}catch(Exception bad){ch.reject("headless","js",65536,p);}
+                SignedModules.Package p=incoming;if(p!=null){incoming=null;if(running==null||p.revision!=revision||!p.hash.equals(running.hash)){
+                    SignedModules ch=new SignedModules(context);try{activate(ch,p);}catch(Exception|Factory.BudgetExceeded bad){ch.reject("headless","js",65536,p);}
                 }}
                 long now=SystemClock.elapsedRealtime();
                 if(!refreshing&&(lastRefresh==0||now-lastRefresh>300000)){
@@ -64,7 +65,7 @@ final class HeadlessBrain {
                     if(out.optJSONArray("actions")==null)throw new EvaluatorException("Contrato de módulo");
                     failures=0;listener.result(out);
                 }
-            }catch(Exception e){failures++;status="Error de módulo "+failures+"/3";if(failures>=3)recover();}
+            }catch(Exception|Factory.BudgetExceeded e){failures++;status="Error de módulo "+failures+"/3";if(failures>=3)recover();}
             finally{synchronized(this){busy=false;}}
         });
     }

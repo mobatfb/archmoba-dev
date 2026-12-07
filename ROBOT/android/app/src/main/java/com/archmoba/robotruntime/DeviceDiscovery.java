@@ -86,7 +86,7 @@ final class DeviceDiscovery {
             JSONObject next;
             try{ensure(d,ticket);next=obj("ok",true,"device",d.getDeviceName(),"description",description,"driver",driverId(d));}
             catch(Exception e){closeLink();next=obj("ok",false,"device",d.getDeviceName(),"driver",driverId(d),"error","Protocolo desconocido o no disponible");}
-            synchronized(this){if(ticket==generation)result=next;busy=false;lastScan=0;}
+            synchronized(this){if(ticket==generation){try{next.put("completedAt",System.currentTimeMillis());}catch(JSONException ignored){}result=next;}busy=false;lastScan=0;}
         });
     }
     synchronized JSONObject execute(JSONObject arg){
@@ -114,7 +114,7 @@ final class DeviceDiscovery {
                 }
                 keepWarm();
             }catch(Exception e){closeLink();next=obj("ok",false,"device",id,"error","Operación no confirmada");}
-            synchronized(this){if(ticket==generation)result=next;busy=false;lastScan=0;}
+            synchronized(this){if(ticket==generation){try{next.put("completedAt",System.currentTimeMillis());next.put("operation",op);}catch(JSONException ignored){}result=next;}busy=false;lastScan=0;}
         });return result;
     }
     private JSONObject readResponse(long seq,long timeout)throws Exception{
@@ -132,7 +132,7 @@ final class DeviceDiscovery {
         SignedModules channel=null;SignedModules.Package pack=null;DeviceProfile selected=null;
         try{
             channel=new SignedModules(c);
-            try{pack=channel.refresh(driverId(d),"json",DeviceProfile.LIMIT);}catch(Exception e){pack=channel.cached(driverId(d),"json",DeviceProfile.LIMIT);}
+            try{pack=channel.cached(driverId(d),"json",DeviceProfile.LIMIT);}catch(Exception e){pack=channel.refresh(driverId(d),"json",DeviceProfile.LIMIT);}
             selected=DeviceProfile.parse(new JSONObject(new String(pack.data,StandardCharsets.UTF_8)),d.getVendorId(),d.getProductId(),kind);
         }catch(Exception e){selected=null;}
         if(!allowed(d,ticket))throw new IOException("Paused");

@@ -34,7 +34,7 @@ final class NeuralEngine {
     NeuralEngine(Context c){this.c=c.getApplicationContext();worker.setRemoveOnCancelPolicy(true);watchdog.setRemoveOnCancelPolicy(true);}
     synchronized void clear(){
         generation++;last=new JSONObject();
-        watchdog.execute(()->{synchronized(runLock){if(currentRun!=null)try{currentRun.setTerminate(true);}catch(Exception ignored){}}});
+        final long ticket=generation;watchdog.execute(()->{synchronized(runLock){if(ticket==generation&&currentRun!=null)try{currentRun.setTerminate(true);}catch(Exception ignored){}}});
         worker.execute(this::dropSession);
     }
     private void dropSession(){
@@ -144,7 +144,7 @@ final class NeuralEngine {
                     OnnxTensor value=(OnnxTensor)entry.getValue();TensorInfo info=value.getInfo();long size=info.getNumElements();
                     if(size<0||size>TensorContract.MAX_OUTPUT-total)throw new IllegalArgumentException("Salida demasiado grande");
                     total+=(int)size;JSONArray values=new JSONArray();
-                    FloatBuffer floats=value.getFloatBuffer();
+                    FloatBuffer floats=info.type==OnnxJavaType.FLOAT?value.getFloatBuffer():null;
                     if(floats!=null){while(floats.hasRemaining()){float x=floats.get();values.put(Float.isFinite(x)?(double)x:0d);}}
                     else if(info.type==OnnxJavaType.INT64){LongBuffer longs=value.getLongBuffer();while(longs.hasRemaining())values.put(longs.get());}
                     else if(info.type==OnnxJavaType.INT32){IntBuffer ints=value.getIntBuffer();while(ints.hasRemaining())values.put(ints.get());}

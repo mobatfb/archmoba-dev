@@ -355,7 +355,7 @@ public final class MainActivity extends Activity {
         if(!FloatingFaceService.enabled(this)||!Settings.canDrawOverlays(this)){toast("Activa primero el rostro flotante y su permiso.");return;}
         visionPromptOpen=true;
         new AlertDialog.Builder(this).setTitle("Permitir visión autónoma del robot")
-          .setMessage("Con tu autorización, el robot usará automáticamente la cámara frontal o trasera mientras esté flotando sobre otras aplicaciones y la pantalla esté desbloqueada. Analiza luz y movimiento localmente, no guarda fotografías ni videos ni envía imágenes. La cámara se pausa al bloquear la pantalla y al descansar. Puedes desactivar este permiso desde el menú o la notificación en cualquier momento. Úsalo solo donde las personas presentes consientan la captura.")
+          .setMessage("Con tu autorización, el robot usará automáticamente la cámara frontal o trasera mientras esté flotando sobre otras aplicaciones y la pantalla esté desbloqueada. Analiza luz y movimiento localmente, no guarda fotografías ni videos ni envía imágenes. La cámara se pausa al bloquear la pantalla y al descansar. Puedes desactivar este permiso desde la notificación o los ajustes de Android en cualquier momento. Úsalo solo donde las personas presentes consientan la captura.")
           .setPositiveButton("Autorizar",(d,i)->{
             FloatingVisionService.preferences(this).edit().putBoolean(FloatingVisionService.ASKED,true).apply();
             pendingVision=1;
@@ -398,7 +398,7 @@ public final class MainActivity extends Activity {
         if(!FloatingFaceService.enabled(this)||!Settings.canDrawOverlays(this)){toast("Activa primero el rostro flotante.");return;}
         voicePromptOpen=true;
         new AlertDialog.Builder(this).setTitle("Permitir audición autónoma")
-          .setMessage("El robot podrá usar automáticamente el micrófono mientras flota sobre otras aplicaciones y la pantalla esté desbloqueada. Detecta sonidos localmente; cuando hay actividad, intenta reconocer voz con el motor local de Android, si está instalado. No guarda grabaciones ni transcripciones ni usa reconocimiento por Internet. Se pausa al bloquear, durante llamadas, al descansar o al abrir el robot. Puedes desactivar la escucha desde la notificación o el menú. Úsalo donde las personas presentes consientan la captura.")
+          .setMessage("El robot podrá usar automáticamente el micrófono mientras flota sobre otras aplicaciones y la pantalla esté desbloqueada. Detecta sonidos localmente; cuando hay actividad, intenta reconocer voz con el motor local de Android, si está instalado. No guarda grabaciones ni transcripciones ni usa reconocimiento por Internet. Se pausa al bloquear, durante llamadas, al descansar o al abrir el robot. Puedes desactivar la escucha desde la notificación o los ajustes de Android. Úsalo donde las personas presentes consientan la captura.")
           .setPositiveButton("Autorizar",(d,i)->{
             FloatingFaceService.voicePreferences(this).edit().putBoolean(FloatingFaceService.ASKED,true).apply();
             pendingVoice=1;
@@ -449,7 +449,7 @@ public final class MainActivity extends Activity {
     @Override protected void onPostResume(){
         super.onPostResume();scheduleBodyPermissions();ui.removeCallbacks(discoveryTask);ui.postDelayed(discoveryTask,3000);
         startPendingVoice();startPendingVision();
-        if(overlaySettingsPending){overlaySettingsPending=false;if(!Settings.canDrawOverlays(this)){FloatingFaceService.disable(this);toast("Rostro flotante sin autorización. Puedes activarlo en el menú.");}}
+        if(overlaySettingsPending){overlaySettingsPending=false;if(!Settings.canDrawOverlays(this)){FloatingFaceService.disable(this);toast("Rostro flotante sin autorización. Puedes autorizarlo desde los ajustes de Android.");}}
         if(FloatingFaceService.enabled(this)&&Settings.canDrawOverlays(this))startFloatingFace();
         else if(!FloatingFaceService.settings(this).getBoolean(FloatingFaceService.ASKED,false))ui.postDelayed(()->{if(visible&&!isFinishing())configureFloatingFace(false);},800);
     }
