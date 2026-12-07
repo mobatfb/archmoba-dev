@@ -250,7 +250,7 @@ public final class MainActivity extends Activity {
     private int temperature(){Intent i=registerReceiver(null,new IntentFilter(Intent.ACTION_BATTERY_CHANGED));return i==null?-1:i.getIntExtra(BatteryManager.EXTRA_TEMPERATURE,-1);}
     private final class Bridge{
         final int token;Bridge(int t){token=t;}boolean valid(){return token==epoch&&active!=null;}
-        @JavascriptInterface public String info(){if(!valid())return "{}";ReleaseStore.Bundle b=active;return obj("runtime","1.4.7","floatingVoice",FloatingFaceService.voiceSnapshot(),"floatingVision",FloatingVisionService.snapshot(),"abi",ReleaseStore.ABI,"version",b.version,"sequence",b.sequence,"battery",battery(),"temperatureTenthsC",temperature(),"memoryCount",personal.count(),"hardware",hardware(),"peers",network.snapshot(),"updateStatus",updateStatus).toString();}
+        @JavascriptInterface public String info(){if(!valid())return "{}";ReleaseStore.Bundle b=active;return obj("runtime","1.4.8","floatingVoice",FloatingFaceService.voiceSnapshot(),"floatingVision",FloatingVisionService.snapshot(),"abi",ReleaseStore.ABI,"version",b.version,"sequence",b.sequence,"battery",battery(),"temperatureTenthsC",temperature(),"memoryCount",personal.count(),"hardware",hardware(),"peers",network.snapshot(),"updateStatus",updateStatus).toString();}
         @JavascriptInterface public void revokeFloatingVoice(){ui.post(()->{if(valid()&&visible){pendingVoice=0;FloatingFaceService.disableAutoVoice(MainActivity.this);}});}
         @JavascriptInterface public void revokeFloatingVision(){ui.post(()->{if(valid()&&visible){pendingVision=0;FloatingVisionService.disable(MainActivity.this);}});}
         @JavascriptInterface public String identity(){return valid()?personal.identity():"null";}

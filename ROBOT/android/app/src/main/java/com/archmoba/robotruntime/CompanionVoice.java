@@ -20,16 +20,18 @@ final class CompanionVoice {
     private int state=OFF,serial=0,phase=0,failures=0;
     private boolean authorized=false,running=false,followup=false,closed=false,ambientRunning=false;
     private long recognitionBlockedUntil=0,followupUntil=0;
+    private volatile int soundSide=SoundBearing.UNKNOWN;private volatile float soundConfidence=0;private volatile String directionMethod="sin datos";
     private volatile float soundLevel=0;private volatile int sounds=0;private volatile String detail="Micrófono apagado";
     CompanionVoice(Context c,Observer observer,Supplier<String> name,Consumer<Float> level,Runnable revoke){
         this.c=c;this.observer=observer;this.name=name;this.level=level;this.revoke=revoke;
         ambient=new AmbientMic(new AmbientMic.Listener(){
-            public void sample(float value,boolean sound,boolean silenced){
+            public void sample(float value,boolean sound,boolean silenced,int side,float confidence,String method){
                 if(!valid()||!ambientRunning)return;
-                soundLevel=silenced?0:value;level.accept(soundLevel);
+                soundLevel=silenced?0:value;level.accept(soundLevel);soundSide=side;soundConfidence=confidence;directionMethod=method;
                 if(silenced){status(ARMED,"Micrófono no disponible · Android silencia captura");return;}
-                if(sound)sounds++;
-                status(sound?HEARING:READY,sound?"Sonido detectado · escucha local":"Escucha ambiental local");
+                if(sound){sounds++;FloatingVisionService.heard(side,confidence,value);}
+                else FloatingVisionService.quiet();
+                status(sound?HEARING:READY,sound?(side==SoundBearing.FRONT?"Sonido probablemente frontal":side==SoundBearing.REAR?"Sonido probablemente trasero":"Sonido detectado · dirección desconocida"):"Escucha ambiental local");
                 if(sound&&localAvailable()&&SystemClock.elapsedRealtime()>=recognitionBlockedUntil){
                     ambientRunning=false;final int ticket=++phase;
                     status(ARMED,"Preparando reconocimiento local");
@@ -45,7 +47,7 @@ final class CompanionVoice {
         });
     }
     int state(){return state;}boolean armed(){return authorized;}
-    JSONObject snapshot(){JSONObject j=new JSONObject();try{j.put("state",state);j.put("detail",detail);j.put("authorized",authorized);j.put("soundLevel",soundLevel);j.put("soundEvents",sounds);j.put("localRecognition",localAvailable());}catch(Exception ignored){}return j;}
+    JSONObject snapshot(){JSONObject j=new JSONObject();try{j.put("state",state);j.put("detail",detail);j.put("authorized",authorized);j.put("soundLevel",soundLevel);j.put("soundEvents",sounds);j.put("direction",SoundBearing.label(soundSide));j.put("directionConfidence",soundConfidence);j.put("directionMethod",directionMethod);j.put("localRecognition",localAvailable());}catch(Exception ignored){}return j;}
     private void status(int s,String d){if(state==s&&detail.equals(d))return;state=s;detail=d;observer.change(s,d);}
     void arm(){if(closed||authorized)return;authorized=true;status(ARMED,"Audición autónoma preparada");}
     void resume(){if(closed||!authorized||running)return;running=true;followup=false;failures=0;startAmbient();}
@@ -131,7 +133,7 @@ final class CompanionVoice {
         catch(RuntimeException e){releaseTts();backToAmbient("Motor de voz no disponible",2000);}
     }
     private void releaseTts(){if(tts!=null){try{tts.stop();tts.shutdown();}catch(RuntimeException ignored){}tts=null;}}
-    private void clear(){phase++;followup=false;ambientRunning=false;h.removeCallbacksAndMessages(null);ambient.stop(null);releaseRecognizer();releaseTts();soundLevel=0;level.accept(0f);}
+    private void clear(){phase++;followup=false;ambientRunning=false;h.removeCallbacksAndMessages(null);ambient.stop(null);releaseRecognizer();releaseTts();soundLevel=0;soundSide=SoundBearing.UNKNOWN;soundConfidence=0;level.accept(0f);FloatingVisionService.quiet();}
     void stop(String why){authorized=false;running=false;clear();status(OFF,why);}
     void close(){closed=true;authorized=false;running=false;clear();ambient.close();}
 }

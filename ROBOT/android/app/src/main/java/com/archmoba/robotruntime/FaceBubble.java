@@ -34,7 +34,7 @@ final class FaceBubble extends View {
         boolean blink=!resting&&!unknown&&now>=blinkAt&&now<blinkAt+180;
         int cyan=0xff65e7ff;
         if(image!=null&&!image.isRecycled()){int sample=image.getPixel(77,110);if(Color.red(sample)+Color.green(sample)+Color.blue(sample)>140)cyan=sample;}
-        int rim=state==CompanionVoice.ERROR?0xffffa76b:state==CompanionVoice.THINKING?0xffb29aff:cyan;
+        int rim=state==CompanionVoice.ERROR?0xffffa76b:state==CompanionVoice.THINKING?0xffb29aff:FloatingVisionService.curious()?0xffffd36c:cyan;
         c.save();c.scale(getWidth()/100f,getHeight()/100f);
         fill(0xff040910);p.setShadowLayer(4,0,2,rim);c.drawRoundRect(shell,22,22,p);p.clearShadowLayer();
         fill(0xff101b26);p.setShader(new LinearGradient(6,6,94,94,new int[]{0xff536b76,0xff090e17,0xff020508,0xff274a59},null,Shader.TileMode.CLAMP));c.drawRoundRect(shell,22,22,p);

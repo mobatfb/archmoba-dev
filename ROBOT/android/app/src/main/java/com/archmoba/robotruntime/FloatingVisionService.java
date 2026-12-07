@@ -33,6 +33,10 @@ public final class FloatingVisionService extends Service {
     private static volatile double motion=0,brightness=0,contrast=0;
     private final Handler ui=new Handler(Looper.getMainLooper());
     private final VisionAttention attention=new VisionAttention();
+    private final CrossSenseAttention curiosity=new CrossSenseAttention();
+    private static volatile long curiousUntil=0;
+    private static volatile String acousticReason="sin estímulo acústico";
+    private long activeSince=0;
     private NotificationManager notifications;
     private CameraDevice camera;
     private CameraCaptureSession session;
@@ -55,10 +59,22 @@ public final class FloatingVisionService extends Service {
     static void stop(Context c){if(instance!=null)instance.shutdown("Cámara apagada");else c.stopService(new Intent(c,FloatingVisionService.class));launchRequested=false;}
     static void disable(Context c){preferences(c).edit().putBoolean(ASKED,true).putBoolean(ENABLED,false).apply();stop(c);}
     static void hostVisible(boolean value){hostVisible=value;if(instance!=null)instance.sync();}
+    static boolean curious(){return SystemClock.elapsedRealtime()<curiousUntil;}
+    static void heard(int side,float confidence,float level){FloatingVisionService s=instance;if(s!=null)s.onSound(side,confidence,level);}
+    static void quiet(){FloatingVisionService s=instance;if(s!=null)s.curiosity.quiet(SystemClock.elapsedRealtime());}
+    private void onSound(int side,float confidence,float level){
+        if(!armed||stopping||!canObserve())return;
+        long now=SystemClock.elapsedRealtime();
+        int current=mode==FRONT?SoundBearing.FRONT:SoundBearing.REAR;
+        CrossSenseAttention.Decision d=curiosity.sound(now,side,confidence,level,current,state()==mode,activeSince,motion,both());
+        if(!d.engage)return;
+        curiousUntil=now+3500;acousticReason=d.reason;
+        if(d.target!=current)switchCamera(d.reason);else if(state()==mode)publish(mode,"Cámara "+cameraName()+" activa · "+d.reason);
+    }
     static int state(){int s=status;if((s==FRONT||s==REAR)&&SystemClock.elapsedRealtime()-lastFrame>4000)return STARTING;return s;}
     static String detail(){if((status==FRONT||status==REAR)&&state()==STARTING)return "Cámara · sin imágenes recientes";return description;}
     static JSONObject snapshot(){
-        JSONObject j=new JSONObject();try{int s=state();j.put("state",s==FRONT?"front":s==REAR?"rear":s==STARTING?"waiting":"off");j.put("detail",detail());j.put("switches",switches);j.put("motion",motion);j.put("brightness",brightness);j.put("contrast",contrast);}catch(Exception ignored){}return j;
+        JSONObject j=new JSONObject();try{int s=state();j.put("state",s==FRONT?"front":s==REAR?"rear":s==STARTING?"waiting":"off");j.put("detail",detail());j.put("switches",switches);j.put("motion",motion);j.put("brightness",brightness);j.put("contrast",contrast);j.put("curious",curious());j.put("acousticReason",acousticReason);}catch(Exception ignored){}return j;
     }
     private final Runnable check=new Runnable(){@Override public void run(){
         if(!armed||stopping)return;
@@ -123,7 +139,7 @@ public final class FloatingVisionService extends Service {
     private void pauseCapture(String why){
         if(!armed||stopping)return;
         cancelOpen();if(camera!=null||reader!=null||opening)releaseCamera();
-        attempts=0;publish(OFF,why);
+        attempts=0;curiosity.reset();curiousUntil=0;activeSince=0;publish(OFF,why);
     }
     private void sync(){
         if(!armed||stopping)return;
@@ -170,14 +186,14 @@ public final class FloatingVisionService extends Service {
                 boolean explore=false;String reason="";
                 try(Image image=r.acquireLatestImage()){
                     if(image==null||token!=generation||!armed||stopping||!canObserve())return;
-                    long now=SystemClock.elapsedRealtime();lastFrame=now;attempts=0;
-                    publish(mode,"Cámara "+cameraName()+" activa · autónoma");
+                    long now=SystemClock.elapsedRealtime();if(lastFrame==0)activeSince=now;lastFrame=now;attempts=0;
+                    publish(mode,"Cámara "+cameraName()+" activa · "+(curious()?acousticReason:"autónoma"));
                     if(now-lastSampleAt>=500){
                         lastSampleAt=now;byte[] sample=sampleLuma(image);
                         if(sample!=null){
                             VisionAttention.Result result=attention.observe(sample,now);
                             motion=result.motion;brightness=result.brightness;contrast=result.contrast;
-                            explore=both()&&result.switchNow;reason=result.reason;
+                            explore=both()&&result.switchNow&&!curiosity.holding(now);reason=result.reason;
                         }
                     }
                 }catch(RuntimeException ignored){}
@@ -227,13 +243,13 @@ public final class FloatingVisionService extends Service {
         publish(STARTING,reason+" · reintento automático");scheduleOpen(delay);
     }
     private void releaseCamera(){
-        generation++;opening=false;lastFrame=0;lastSampleAt=0;attention.clear();motion=brightness=contrast=0;
+        generation++;opening=false;lastFrame=0;activeSince=0;lastSampleAt=0;attention.clear();motion=brightness=contrast=0;
         if(session!=null){try{session.close();}catch(RuntimeException ignored){}session=null;}
         if(camera!=null){try{camera.close();}catch(RuntimeException ignored){}camera=null;}
         if(reader!=null){try{reader.close();}catch(RuntimeException ignored){}reader=null;}
     }
     private void shutdown(String why){
-        if(stopping)return;stopping=true;armed=false;cancelOpen();ui.removeCallbacksAndMessages(null);releaseCamera();status=OFF;description=why;stopForeground(STOP_FOREGROUND_REMOVE);stopSelf();
+        if(stopping)return;stopping=true;armed=false;cancelOpen();ui.removeCallbacksAndMessages(null);releaseCamera();status=OFF;curiousUntil=0;curiosity.reset();description=why;stopForeground(STOP_FOREGROUND_REMOVE);stopSelf();
     }
     @Override public void onDestroy(){
         armed=false;stopping=true;launchRequested=false;cancelOpen();ui.removeCallbacksAndMessages(null);releaseCamera();status=OFF;
