@@ -212,11 +212,17 @@ public final class MainActivity extends Activity {
     private void passwordDialog(boolean export){
         if(export&&"null".equals(personal.identity())){toast("Todavía no existe identidad");return;}if(!export&&!"null".equals(personal.identity())){new AlertDialog.Builder(this).setTitle("Conciencia protegida").setMessage("Ya existe una identidad. Exporta primero su conciencia y conserva el archivo y la contraseña. Para no sobrescribir recuerdos, la importación se permite únicamente en una instalación sin identidad.").setPositiveButton("Exportar conciencia",(d,i)->passwordDialog(true)).setNegativeButton("Cerrar",null).show();return;}
         EditText e=new EditText(this);e.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        new AlertDialog.Builder(this).setTitle(export?"Exportar conciencia":"Importar conciencia").setMessage("Contraseña de al menos 12 caracteres. No se conserva ni se envía.").setView(e).setNegativeButton("Cancelar",null).setPositiveButton("Continuar",(d,j)->{
-            char[] p=e.getText().toString().toCharArray();e.setText("");if(p.length<12){Arrays.fill(p,'\0');toast("Contraseña demasiado corta");return;}
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(export?"Exportar conciencia":"Importar conciencia").setMessage("Contraseña de al menos "+BackupPassword.MIN_LENGTH+" caracteres. No se conserva ni se envía.").setView(e).setNegativeButton("Cancelar",null).setPositiveButton("Continuar",null).create();
+        dialog.setOnDismissListener(d->e.setText(""));
+        dialog.setOnShowListener(d->dialog.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener(v->{
+            char[] p=new char[e.length()];e.getText().getChars(0,p.length,p,0);
+            if(!BackupPassword.valid(p)){Arrays.fill(p,'\0');e.setError("Mínimo "+BackupPassword.MIN_LENGTH+" caracteres");return;}
             if(pendingPassword!=null)Arrays.fill(pendingPassword,'\0');pendingPassword=p;
-            Intent in=new Intent(export?Intent.ACTION_CREATE_DOCUMENT:Intent.ACTION_OPEN_DOCUMENT);in.addCategory(Intent.CATEGORY_OPENABLE);in.setType("application/octet-stream");if(export)in.putExtra(Intent.EXTRA_TITLE,"robot.brain.enc");startActivityForResult(in,export?EXPORT:RESTORE);
-        }).show();
+            Intent in=new Intent(export?Intent.ACTION_CREATE_DOCUMENT:Intent.ACTION_OPEN_DOCUMENT);in.addCategory(Intent.CATEGORY_OPENABLE);in.setType("application/octet-stream");if(export)in.putExtra(Intent.EXTRA_TITLE,"robot.brain.enc");
+            try{startActivityForResult(in,export?EXPORT:RESTORE);dialog.dismiss();}
+            catch(RuntimeException ex){Arrays.fill(pendingPassword,'\0');pendingPassword=null;toast(message(ex));}
+        }));
+        dialog.show();
     }
     @Override protected void onActivityResult(int code,int result,Intent data){
         super.onActivityResult(code,result,data);
@@ -250,7 +256,7 @@ public final class MainActivity extends Activity {
     private int temperature(){Intent i=registerReceiver(null,new IntentFilter(Intent.ACTION_BATTERY_CHANGED));return i==null?-1:i.getIntExtra(BatteryManager.EXTRA_TEMPERATURE,-1);}
     private final class Bridge{
         final int token;Bridge(int t){token=t;}boolean valid(){return token==epoch&&active!=null;}
-        @JavascriptInterface public String info(){if(!valid())return "{}";ReleaseStore.Bundle b=active;return obj("runtime","1.4.8","floatingVoice",FloatingFaceService.voiceSnapshot(),"floatingVision",FloatingVisionService.snapshot(),"abi",ReleaseStore.ABI,"version",b.version,"sequence",b.sequence,"battery",battery(),"temperatureTenthsC",temperature(),"memoryCount",personal.count(),"hardware",hardware(),"peers",network.snapshot(),"updateStatus",updateStatus).toString();}
+        @JavascriptInterface public String info(){if(!valid())return "{}";ReleaseStore.Bundle b=active;return obj("runtime","1.4.9","floatingVoice",FloatingFaceService.voiceSnapshot(),"floatingVision",FloatingVisionService.snapshot(),"abi",ReleaseStore.ABI,"version",b.version,"sequence",b.sequence,"battery",battery(),"temperatureTenthsC",temperature(),"memoryCount",personal.count(),"hardware",hardware(),"peers",network.snapshot(),"updateStatus",updateStatus).toString();}
         @JavascriptInterface public void revokeFloatingVoice(){ui.post(()->{if(valid()&&visible){pendingVoice=0;FloatingFaceService.disableAutoVoice(MainActivity.this);}});}
         @JavascriptInterface public void revokeFloatingVision(){ui.post(()->{if(valid()&&visible){pendingVision=0;FloatingVisionService.disable(MainActivity.this);}});}
         @JavascriptInterface public String identity(){return valid()?personal.identity():"null";}
