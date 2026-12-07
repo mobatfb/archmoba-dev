@@ -49,6 +49,10 @@ jobs:
           java -cp /tmp/robot-body com.archmoba.robotruntime.BodyProgramTest ROBOT/body/program.properties
           javac -d /tmp/robot-defaults ROBOT/android/app/src/main/java/com/archmoba/robotruntime/BodyDefaults.java ROBOT/tests/BodyDefaultsTest.java
           java -cp /tmp/robot-defaults com.archmoba.robotruntime.BodyDefaultsTest
+          javac -d /tmp/robot-2-1 ROBOT/android/app/src/main/java/com/archmoba/robotruntime/RuntimeBudget.java ROBOT/android/app/src/main/java/com/archmoba/robotruntime/TensorContract.java ROBOT/android/app/src/main/java/com/archmoba/robotruntime/MotorProtocol.java ROBOT/tests/RuntimeBudgetTest.java ROBOT/tests/TensorContractTest.java ROBOT/tests/MotorProtocolTest.java
+          java -cp /tmp/robot-2-1 com.archmoba.robotruntime.RuntimeBudgetTest
+          java -cp /tmp/robot-2-1 com.archmoba.robotruntime.TensorContractTest
+          java -cp /tmp/robot-2-1 com.archmoba.robotruntime.MotorProtocolTest
           python3 -m unittest discover -s ROBOT/tests -p 'test_*.py' -v
       - name: Check every brain script
         run: |

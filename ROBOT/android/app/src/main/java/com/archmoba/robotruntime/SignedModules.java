@@ -12,7 +12,9 @@ import java.security.*;
  */
 final class SignedModules{
     static final String PREFIX="https://raw.githubusercontent.com/mobatfb/archmoba-dev/main/ROBOT/modules/";
-    private static final Object LOCK=new Object();
+    private static final Object CACHE_LOCK=new Object();
+    private static final Object[] LOCKS={new Object(),new Object(),new Object(),new Object(),new Object(),new Object(),new Object(),new Object()};
+    private static Object lock(String id,String kind){return LOCKS[((String.valueOf(id)+":"+kind).hashCode()&0x7fffffff)%LOCKS.length];}
     private static final long CACHE_LIMIT=160L*1024*1024;
     private final ReleaseStore transport;
     private final File root;
@@ -53,15 +55,16 @@ final class SignedModules{
         if(p!=null&&p.revision!=prefs.getLong(k+".rejected",-1))return p;
         return null;
     }
-    Package cached(String id,String kind,int max)throws Exception{synchronized(LOCK){String k=key(id,kind);Package p=current(id,kind,k,max);if(p==null)throw new IOException("Sin módulo activo");return p;}}
-    private void write(String k,int n,byte[] e,byte[] d)throws Exception{
+    Package cached(String id,String kind,int max)throws Exception{synchronized(lock(id,kind)){String k=key(id,kind);Package p=current(id,kind,k,max);if(p==null)throw new IOException("Sin módulo activo");return p;}}
+    boolean isActive(String id,String kind,Package p)throws Exception{synchronized(lock(id,kind)){String k=key(id,kind);return prefs.getInt(k+".active",-1)==p.slot&&p.revision!=prefs.getLong(k+".rejected",-1);}}
+    private void write(String k,int n,byte[] e,byte[] d)throws Exception{synchronized(CACHE_LOCK){
         long total=0;File[] files=root.listFiles();if(files!=null)for(File f:files)total+=f.length();
-        if(total+e.length+d.length>CACHE_LIMIT||root.getUsableSpace()<64L*1024*1024+d.length)throw new IOException("Caché sin espacio");
+        if(total-file(k,n).length()+e.length+d.length+4>CACHE_LIMIT||root.getUsableSpace()<64L*1024*1024+d.length)throw new IOException("Caché sin espacio");
         AtomicFile atomic=new AtomicFile(file(k,n));FileOutputStream stream=atomic.startWrite();
         try{DataOutputStream out=new DataOutputStream(new BufferedOutputStream(stream));out.writeInt(e.length);out.write(e);out.write(d);out.flush();atomic.finishWrite(stream);}catch(Exception ex){atomic.failWrite(stream);throw ex;}
-    }
+    }}
     Package refresh(String id,String kind,int max)throws Exception{
-        synchronized(LOCK){
+        synchronized(lock(id,kind)){
             String k=key(id,kind);Package old=current(id,kind,k,max);
             try{
                 byte[] e=transport.download(PREFIX+id+".manifest.json",65536);JSONObject m=manifest(id,kind,e,max);
@@ -81,7 +84,7 @@ final class SignedModules{
         }
     }
     void confirm(String id,String kind,int max,Package candidate)throws Exception{
-        synchronized(LOCK){String k=key(id,kind);Package check=at(id,kind,k,max,candidate.slot);
+        synchronized(lock(id,kind)){String k=key(id,kind);Package check=at(id,kind,k,max,candidate.slot);
             if(check==null||check.revision!=candidate.revision||!check.hash.equals(candidate.hash)||check.revision==prefs.getLong(k+".rejected",-1))throw new IOException("Candidato cambiado");
             int active=prefs.getInt(k+".active",-1);
             if(active==check.slot)return;
@@ -90,11 +93,11 @@ final class SignedModules{
         }
     }
     void reject(String id,String kind,int max,Package candidate){
-        synchronized(LOCK){try{String k=key(id,kind);
-            Package active=current(id,kind,k,max);SharedPreferences.Editor ed=prefs.edit().putLong(k+".rejected",candidate.revision);
+        synchronized(lock(id,kind)){try{String k=key(id,kind);
+            Package active=current(id,kind,k,max);SharedPreferences.Editor ed=prefs.edit().putLong(k+".rejected",Math.max(candidate.revision,prefs.getLong(k+".rejected",-1)));
             if(active!=null&&active.revision==candidate.revision&&active.hash.equals(candidate.hash)){
                 int previous=prefs.getInt(k+".previous",-1);Package fallback=at(id,kind,k,max,previous);
-                ed.putInt(k+".active",fallback==null?-1:previous).putInt(k+".previous",-1);
+                ed.putInt(k+".active",fallback==null||fallback.revision==candidate.revision?-1:previous).putInt(k+".previous",-1);
             }
             ed.commit();
         }catch(Exception ignored){}}
