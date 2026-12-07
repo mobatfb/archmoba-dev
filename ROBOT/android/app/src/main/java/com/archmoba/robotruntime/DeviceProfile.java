@@ -15,14 +15,15 @@ final class DeviceProfile {
     private static String literal(JSONObject j,String key,boolean required)throws Exception{
         String s=j.optString(key,"");if((required&&s.isEmpty())||s.length()>128||s.indexOf('\n')>=0||s.indexOf('\r')>=0)throw new IOException("Invalid literal");return s;
     }
-    static DeviceProfile parse(JSONObject j,int vendor,int product)throws Exception{
-        if(j.getInt("schema")!=1||j.getInt("vendor")!=vendor||j.getInt("product")!=product||!"cdc-acm".equals(j.getString("transport")))throw new IOException("Incompatible profile");
+    static DeviceProfile parse(JSONObject j,int vendor,int product)throws Exception{return parse(j,vendor,product,"cdc-acm");}
+    static DeviceProfile parse(JSONObject j,int vendor,int product,String transport)throws Exception{
+        if(j.getInt("schema")!=1||j.getInt("vendor")!=vendor||j.getInt("product")!=product||!Arrays.asList("cdc-acm","ch34x","ftdi","cp210x").contains(transport)||!transport.equals(j.getString("transport")))throw new IOException("Incompatible profile");
         int baud=j.getInt("baud");if(!Arrays.asList(9600,19200,38400,57600,115200).contains(baud))throw new IOException("Invalid baud");
         return new DeviceProfile(baud,literal(j,"name",true),literal(j,"probe",true),literal(j,"probeReply",true),literal(j,"replyPrefix",true),literal(j,"read",false),literal(j,"indicatorOn",false),literal(j,"indicatorOff",false));
     }
     JSONObject describe()throws JSONException{
         JSONArray ops=new JSONArray();if(!read.isEmpty())ops.put("sensor.read");if(!on.isEmpty()&&!off.isEmpty())ops.put("indicator.set");
-        return new JSONObject().put("protocol","signed-cdc").put("name",name).put("operations",ops);
+        return new JSONObject().put("protocol","signed-serial").put("name",name).put("operations",ops);
     }
     String command(String op,int value){
         if("sensor.read".equals(op)&&!read.isEmpty())return read;

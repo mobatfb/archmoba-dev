@@ -28,7 +28,7 @@ final class SignedModules{
         Package(long r,byte[] d,String h,int n){revision=r;data=d;hash=h;slot=n;}
     }
     private static String safe(String id)throws IOException{if(id==null||!id.matches("[a-z][a-z0-9_-]{0,30}"))throw new IOException("Nombre de módulo inválido");return id;}
-    private String key(String id,String kind)throws IOException{safe(id);if(!"js".equals(kind)&&!"onnx".equals(kind))throw new IOException("Tipo inválido");return id+"-"+kind;}
+    private String key(String id,String kind)throws IOException{safe(id);if(!"js".equals(kind)&&!"onnx".equals(kind)&&!"json".equals(kind))throw new IOException("Tipo inválido");return id+"-"+kind;}
     private File file(String k,int n){return new File(root,k+"-"+n+".pkg");}
     private JSONObject manifest(String id,String kind,byte[] envelope,int max)throws Exception{
         JSONObject env=new JSONObject(new String(envelope,StandardCharsets.UTF_8));byte[] payload=Base64.decode(env.getString("payload"),Base64.DEFAULT),sig=Base64.decode(env.getString("signature"),Base64.DEFAULT);
