@@ -1,0 +1,1 @@
+FTR.learn=function(input,prev,state){var old=FTR.obj(prev.learning),r=FTR.obj(FTR.obj(input.devices).result),stamp=FTR.num(r.completedAt,0),last=FTR.num(old.lastObservation,0),count=FTR.limit(old.samples||0,0,1000000);if(r.ok===true&&r.operation==="sensor.read"&&stamp>last){count=Math.min(1000000,count+1);last=stamp;}state.learning={samples:count,lastObservation:last};};
