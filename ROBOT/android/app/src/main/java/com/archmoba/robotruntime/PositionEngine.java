@@ -10,7 +10,7 @@ import org.json.*;
 final class PositionEngine implements LocationListener {
     private final Context c;private final LocationManager manager;
     private volatile Location last;
-    private volatile boolean running=false;private boolean precise=false;
+    private volatile boolean running=false;private volatile boolean precise=false;
     PositionEngine(Context c){this.c=c;manager=c.getSystemService(LocationManager.class);}
     private boolean fine(){return c.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED;}
     private boolean coarse(){return c.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION)==PackageManager.PERMISSION_GRANTED;}
@@ -20,7 +20,7 @@ final class PositionEngine implements LocationListener {
         if(running&&precise==fine())return;if(running){try{manager.removeUpdates(this);}catch(Exception ignored){}last=null;}running=true;precise=fine();
         for(String provider:new String[]{LocationManager.NETWORK_PROVIDER,LocationManager.GPS_PROVIDER}){
             if(LocationManager.GPS_PROVIDER.equals(provider)&&!fine())continue;
-            try{manager.requestLocationUpdates(provider,15000,10,this,Looper.getMainLooper());Location l=manager.getLastKnownLocation(provider);if(l!=null)onLocationChanged(l);}catch(Exception ignored){}
+            try{manager.requestLocationUpdates(provider,20000,15,this,Looper.getMainLooper());Location l=manager.getLastKnownLocation(provider);if(l!=null)onLocationChanged(l);}catch(Exception ignored){}
         }
     }
     @Override public void onLocationChanged(Location l){if(!running||!coarse()||l==null)return;Location old=last;if(old==null||l.getElapsedRealtimeNanos()>=old.getElapsedRealtimeNanos())last=new Location(l);}

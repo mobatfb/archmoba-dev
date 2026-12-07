@@ -96,7 +96,7 @@ final class PeripheralHub {
             synchronized(this){if(ticket==generation)result=next;busy=false;}
         });return result;
     }
-    private boolean motorReady(long ticket){return ticket==generation&&active&&!CompanionEnergy.low(c)&&bluetoothAllowed();}
+    private boolean motorReady(long ticket){android.os.PowerManager p=c.getSystemService(android.os.PowerManager.class);android.app.KeyguardManager k=c.getSystemService(android.app.KeyguardManager.class);android.media.AudioManager audio=c.getSystemService(android.media.AudioManager.class);return ticket==generation&&active&&p!=null&&p.isInteractive()&&(k==null||!k.isKeyguardLocked())&&(audio==null||audio.getMode()==android.media.AudioManager.MODE_NORMAL)&&!BrainFaceState.voiceBlocked(BrainFaceState.read(c.getSharedPreferences("launcher-face",Context.MODE_PRIVATE)))&&!CompanionEnergy.low(c)&&bluetoothAllowed();}
     private JSONObject motorPulse(String id,int left,int right,int ms,long ticket)throws Exception{
         BluetoothDevice device=bonded(id);if(device==null||!motorReady(ticket))throw new IOException("Motor no autorizado");
         CountDownLatch done=new CountDownLatch(1);boolean[] acknowledged={false};byte[] packet=MotorProtocol.packet(left,right,ms);

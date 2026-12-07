@@ -23,11 +23,11 @@ final class PersonalStore {
     static synchronized PersonalStore get(Context c)throws Exception{if(shared==null)shared=new PersonalStore(c.getApplicationContext());return shared;}
     private PersonalStore(Context c)throws Exception{
         context=c;
-        SQLiteOpenHelper helper=new SQLiteOpenHelper(c,"consciousness.db",null,1){
+        SQLiteOpenHelper helper=new SQLiteOpenHelper(c,"consciousness.db",null,1,corrupt->{throw new SQLiteDatabaseCorruptException("Memoria dañada; se conserva el archivo original");}){
             @Override public void onCreate(SQLiteDatabase d){d.execSQL("CREATE TABLE meta(k TEXT PRIMARY KEY,v TEXT NOT NULL)");d.execSQL("CREATE TABLE records(id INTEGER PRIMARY KEY AUTOINCREMENT,kind TEXT NOT NULL,body TEXT NOT NULL)");d.execSQL("CREATE INDEX records_kind ON records(kind,id)");d.execSQL("CREATE TABLE knowledge(k TEXT PRIMARY KEY,v TEXT NOT NULL)");}
             @Override public void onUpgrade(SQLiteDatabase d,int a,int b){}
         };
-        db=helper.getWritableDatabase();
+        db=helper.getWritableDatabase();db.setMaximumSize(MAX_TOTAL);
         // Never silently delete a corrupt database or restore an older identity automatically.
         try(Cursor check=db.rawQuery("PRAGMA quick_check(1)",null)){if(!check.moveToFirst()||!"ok".equalsIgnoreCase(check.getString(0)))throw new IOException("Memoria requiere recuperación; no se eliminaron datos");}
         if(meta("migration")==null){
@@ -42,8 +42,8 @@ final class PersonalStore {
         }
     }
     private static int bytes(String s){return s.getBytes(StandardCharsets.UTF_8).length;}
-    private String meta(String key){int length;try(Cursor cursor=db.rawQuery("SELECT length(v) FROM meta WHERE k=?",new String[]{key})){if(!cursor.moveToFirst())return null;length=cursor.getInt(0);}StringBuilder result=new StringBuilder(length);for(int i=1;i<=length;i+=65536){try(Cursor cursor=db.rawQuery("SELECT substr(v,?,65536) FROM meta WHERE k=?",new String[]{String.valueOf(i),key})){if(cursor.moveToFirst())result.append(cursor.getString(0));}}return result.toString();}
-    private String record(long id,int length){StringBuilder result=new StringBuilder(length);for(int i=1;i<=length;i+=65536){try(Cursor c=db.rawQuery("SELECT substr(body,?,65536) FROM records WHERE id=?",new String[]{String.valueOf(i),String.valueOf(id)})){if(c.moveToFirst())result.append(c.getString(0));}}return result.toString();}
+    private String meta(String key){if(!"cognition".equals(key)){try(Cursor c=db.rawQuery("SELECT v FROM meta WHERE k=?",new String[]{key})){return c.moveToFirst()?c.getString(0):null;}}int length;try(Cursor cursor=db.rawQuery("SELECT length(v) FROM meta WHERE k=?",new String[]{key})){if(!cursor.moveToFirst())return null;length=cursor.getInt(0);}StringBuilder result=new StringBuilder(length);for(int i=1;i<=length;i+=65536){try(Cursor cursor=db.rawQuery("SELECT substr(v,?,65536) FROM meta WHERE k=?",new String[]{String.valueOf(i),key})){if(cursor.moveToFirst())result.append(cursor.getString(0));}}return result.toString();}
+    private String record(long id,int length){if(length<65536){try(Cursor c=db.rawQuery("SELECT body FROM records WHERE id=?",new String[]{String.valueOf(id)})){return c.moveToFirst()?c.getString(0):"";}}StringBuilder result=new StringBuilder(length);for(int i=1;i<=length;i+=65536){try(Cursor c=db.rawQuery("SELECT substr(body,?,65536) FROM records WHERE id=?",new String[]{String.valueOf(i),String.valueOf(id)})){if(c.moveToFirst())result.append(c.getString(0));}}return result.toString();}
     private void put(String key,String value){ContentValues v=new ContentValues();v.put("k",key);v.put("v",value);if(db.insertWithOnConflict("meta",null,v,SQLiteDatabase.CONFLICT_REPLACE)<0)throw new IllegalStateException("No se pudo guardar");}
     private void space(int extra)throws IOException{
         File path=context.getDatabasePath("consciousness.db");if(path.length()+extra>MAX_TOTAL||context.getFilesDir().getUsableSpace()<Math.max(32L*1024*1024,extra*3L))throw new IOException("Espacio de memoria insuficiente");
