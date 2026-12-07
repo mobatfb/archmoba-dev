@@ -46,7 +46,8 @@ public final class MainActivity extends Activity {
     private final Map<String,Candidate> candidates=new ConcurrentHashMap<>();
     private volatile int candidateEpoch=-1;
     private final Map<String,JSONObject> sourceHealth=new ConcurrentHashMap<>();
-    private BodyRuntime body; private boolean bodyPermissionPending=false; private final Runnable bodyPermissionTask=this::maybeAutoBodyPermissions; private HardwareBroker hardwareBroker; private ShortcutPublisher shortcutPublisher;
+    private BodyRuntime body; private boolean bodyPermissionPending=false; private final Runnable bodyPermissionTask=this::maybeAutoBodyPermissions;
+    private final Runnable discoveryTask=new Runnable(){@Override public void run(){if(!visible||isFinishing()||isDestroyed())return;if(body!=null&&hasWindowFocus()&&!bodyPermissionPending&&!overlayPromptOpen&&!visionPromptOpen&&!voicePromptOpen&&!visionPermissionPending&&!voicePermissionPending&&mediaRequest==null)body.discoverDevices(MainActivity.this);ui.postDelayed(this,5000);}}; private HardwareBroker hardwareBroker; private ShortcutPublisher shortcutPublisher;
     private long lastRelayPublish=0;private int renderFailures=0;private long lastRenderFailure=0;private final Runnable recoveryRetry=()->{if(visible&&!isFinishing()&&active==null&&store!=null&&personal!=null)requestUpdate(true);};
     private boolean overlayPromptOpen=false,overlaySettingsPending=false;
     private int pendingVoice=0,pendingVision=0;
@@ -446,14 +447,14 @@ public final class MainActivity extends Activity {
     private void scheduleBodyPermissions(){ui.removeCallbacks(bodyPermissionTask);ui.postDelayed(bodyPermissionTask,1600);}
     @Override public void onWindowFocusChanged(boolean hasFocus){super.onWindowFocusChanged(hasFocus);if(hasFocus)scheduleBodyPermissions();else ui.removeCallbacks(bodyPermissionTask);}
     @Override protected void onPostResume(){
-        super.onPostResume();scheduleBodyPermissions();
+        super.onPostResume();scheduleBodyPermissions();ui.removeCallbacks(discoveryTask);ui.postDelayed(discoveryTask,3000);
         startPendingVoice();startPendingVision();
         if(overlaySettingsPending){overlaySettingsPending=false;if(!Settings.canDrawOverlays(this)){FloatingFaceService.disable(this);toast("Rostro flotante sin autorización. Puedes activarlo en el menú.");}}
         if(FloatingFaceService.enabled(this)&&Settings.canDrawOverlays(this))startFloatingFace();
         else if(!FloatingFaceService.settings(this).getBoolean(FloatingFaceService.ASKED,false))ui.postDelayed(()->{if(visible&&!isFinishing())configureFloatingFace(false);},800);
     }
     @Override protected void onResume(){super.onResume();visible=true;if(active==null&&store!=null&&personal!=null){ui.removeCallbacks(recoveryRetry);ui.postDelayed(recoveryRetry,1500);}if(body!=null){body.foreground(true);body.refresh(false);}if(hardwareBroker!=null)hardwareBroker.resume();if(web!=null){web.onResume();web.evaluateJavascript("if(window.robotResume)window.robotResume();if(window.robotFaceStateSync)window.robotFaceStateSync();if(window.robotVisionStateSync)window.robotVisionStateSync()",null);}}
-    @Override protected void onPause(){visible=false;if(body!=null)body.foreground(false);if(hardwareBroker!=null)hardwareBroker.pause();if(web!=null){web.evaluateJavascript("if(typeof stopVision==='function')stopVision();if(typeof stopMic==='function')stopMic();if(window.robotFaceStateSync)window.robotFaceStateSync();if(window.robotVisionStateSync)window.robotVisionStateSync();",null);web.onPause();}super.onPause();}
+    @Override protected void onPause(){ui.removeCallbacks(discoveryTask);visible=false;if(body!=null)body.foreground(false);if(hardwareBroker!=null)hardwareBroker.pause();if(web!=null){web.evaluateJavascript("if(typeof stopVision==='function')stopVision();if(typeof stopMic==='function')stopMic();if(window.robotFaceStateSync)window.robotFaceStateSync();if(window.robotVisionStateSync)window.robotVisionStateSync();",null);web.onPause();}super.onPause();}
     @Override public void onBackPressed(){if(web!=null){web.evaluateJavascript("document.getElementById(\'panel\')&&(document.getElementById(\'panel\').hidden=true)",null);moveTaskToBack(true);}else if(active!=null)openBrain(active);else moveTaskToBack(true);}
-    @Override protected void onDestroy(){ui.removeCallbacks(recoveryRetry);ui.removeCallbacks(bodyPermissionTask);if(chipPopup!=null)chipPopup.dismiss();epoch++;disposeWeb();if(network!=null)network.close();if(hardwareBroker!=null)hardwareBroker.close();worker.shutdownNow();if(pendingPassword!=null)Arrays.fill(pendingPassword,'\0');super.onDestroy();}
+    @Override protected void onDestroy(){ui.removeCallbacks(discoveryTask);ui.removeCallbacks(recoveryRetry);ui.removeCallbacks(bodyPermissionTask);if(chipPopup!=null)chipPopup.dismiss();epoch++;disposeWeb();if(network!=null)network.close();if(hardwareBroker!=null)hardwareBroker.close();worker.shutdownNow();if(pendingPassword!=null)Arrays.fill(pendingPassword,'\0');super.onDestroy();}
 }
