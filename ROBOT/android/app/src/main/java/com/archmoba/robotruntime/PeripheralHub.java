@@ -15,7 +15,7 @@ import java.util.*;
 import java.util.concurrent.*;
 
 /** Bounded, asynchronous transport for owner-approved, read-only peripheral diagnostics.
- * No motor, raw write or arbitrary network command is accepted.
+ * Motor pulses use a separate owner-approved fixed BLE protocol, never generic writes.
  */
 final class PeripheralHub {
     private final Context c;
@@ -25,6 +25,7 @@ final class PeripheralHub {
     private volatile long generation=0;
     private volatile JSONObject result=new JSONObject();
     private long last=0;
+    private static final UUID MOTOR_SERVICE=UUID.fromString("85010001-44a3-4e00-9988-29e3a2c10001"),MOTOR_STATUS=UUID.fromString("85010002-44a3-4e00-9988-29e3a2c10001"),MOTOR_PULSE=UUID.fromString("85010003-44a3-4e00-9988-29e3a2c10001");
     PeripheralHub(Context c){this.c=c;prefs=c.getSharedPreferences("peripheral-owner",Context.MODE_PRIVATE);}
     synchronized void active(boolean enabled){if(active!=enabled){active=enabled;generation++;if(!enabled)result=new JSONObject();}}
     JSONObject result(){return result;}
@@ -52,6 +53,14 @@ final class PeripheralHub {
             Intent callback=new Intent("com.archmoba.robotruntime.USB_PERMISSION").setPackage(c.getPackageName());
             // Android's system permission dialog is required; results are read with hasPermission().
             try{manager.requestPermission(device,PendingIntent.getBroadcast(c,device.getDeviceId(),callback,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_MUTABLE));}catch(Exception e){prefs.edit().remove(key).apply();}
+        }else if("motor-ble".equals(kind)){
+            if(!BluetoothAdapter.checkBluetoothAddress(id)||!bluetoothAllowed()||id.equals(prefs.getString("motorDevice",""))||id.equals(prefs.getString("motorDenied","")))return;
+            BluetoothDevice d=bonded(id);if(d==null)return;
+            promptOpen=true;lastPrompt=SystemClock.elapsedRealtime();
+            new AlertDialog.Builder(a).setTitle("Autorizar cuerpo físico").setMessage("Permitir pulsos breves de movimiento en el robot emparejado "+id+". Requiere firmware FUTUREO-MOTOR1, parada física y zona despejada. El control se suspende al pausar FUTUREO. No autorices otros dispositivos.")
+                .setPositiveButton("Autorizar",(dialog,w)->prefs.edit().putString("motorDevice",id).apply())
+                .setNegativeButton("No permitir",(dialog,w)->prefs.edit().putString("motorDenied",id).apply())
+                .setOnDismissListener(dialog->promptOpen=false).show();
         }else if("wifi".equals(kind)){
             try{validateEndpoint(id);}catch(Exception e){return;}
             if(id.equals(prefs.getString("httpsEndpoint",""))||id.equals(prefs.getString("deniedEndpoint","")))return;
@@ -74,6 +83,47 @@ final class PeripheralHub {
         }catch(Exception e){next=obj("ok",false,"error","Dispositivo no disponible o no autorizado");}
         synchronized(this){if(ticket==generation)result=next;busy=false;}});
         return result;
+    }
+    private BluetoothDevice bonded(String id){
+        try{BluetoothManager m=c.getSystemService(BluetoothManager.class);BluetoothAdapter a=m==null?null:m.getAdapter();if(a!=null&&bluetoothAllowed())for(BluetoothDevice d:a.getBondedDevices())if(id.equalsIgnoreCase(d.getAddress()))return d;}catch(Exception ignored){}return null;
+    }
+    synchronized JSONObject motor(JSONObject arg){
+        String id=prefs.getString("motorDevice","");
+        int left=arg.optInt("left",1000),right=arg.optInt("right",1000),ms=arg.optInt("durationMs",0);
+        if(!active||busy||id.isEmpty()||!id.equalsIgnoreCase(arg.optString("id",id))||!MotorProtocol.valid(left,right,ms)||SystemClock.elapsedRealtime()-last<3000)return obj("ok",false,"error","Movimiento no autorizado o fuera de límites");
+        long ticket=generation;busy=true;last=SystemClock.elapsedRealtime();result=obj("ok",true,"pending",true,"kind","motor");
+        worker.execute(()->{JSONObject next;try{next=motorPulse(id,left,right,ms,ticket);}catch(Exception ex){next=obj("ok",false,"error","No se confirmó movimiento");}
+            synchronized(this){if(ticket==generation)result=next;busy=false;}
+        });return result;
+    }
+    private boolean motorReady(long ticket){return ticket==generation&&active&&!CompanionEnergy.low(c)&&bluetoothAllowed();}
+    private JSONObject motorPulse(String id,int left,int right,int ms,long ticket)throws Exception{
+        BluetoothDevice device=bonded(id);if(device==null||!motorReady(ticket))throw new IOException("Motor no autorizado");
+        CountDownLatch done=new CountDownLatch(1);boolean[] acknowledged={false};byte[] packet=MotorProtocol.packet(left,right,ms);
+        BluetoothGattCallback cb=new BluetoothGattCallback(){
+            @Override public void onConnectionStateChange(BluetoothGatt g,int status,int state){if(status==BluetoothGatt.GATT_SUCCESS&&state==BluetoothProfile.STATE_CONNECTED&&motorReady(ticket)){try{if(g.discoverServices())return;}catch(Exception ignored){}}done.countDown();}
+            @Override public void onServicesDiscovered(BluetoothGatt g,int status){
+                if(status==BluetoothGatt.GATT_SUCCESS&&motorReady(ticket)){try{BluetoothGattService s=g.getService(MOTOR_SERVICE);BluetoothGattCharacteristic ch=s==null?null:s.getCharacteristic(MOTOR_STATUS);if(ch!=null&&(ch.getProperties()&BluetoothGattCharacteristic.PROPERTY_READ)!=0&&g.readCharacteristic(ch))return;}catch(Exception ignored){}}
+                done.countDown();
+            }
+            private void ready(BluetoothGatt g,BluetoothGattCharacteristic ch,int status,byte[] data){
+                if(status==BluetoothGatt.GATT_SUCCESS&&MOTOR_STATUS.equals(ch.getUuid())&&MotorProtocol.ready(data)&&motorReady(ticket)){
+                    try{BluetoothGattService s=g.getService(MOTOR_SERVICE);BluetoothGattCharacteristic out=s==null?null:s.getCharacteristic(MOTOR_PULSE);
+                        if(out!=null&&(out.getProperties()&BluetoothGattCharacteristic.PROPERTY_WRITE)!=0&&motorReady(ticket)){
+                            // Require an acknowledged GATT write; firmware enforces its independent deadman and e-stop.
+                            if(Build.VERSION.SDK_INT>=33){if(g.writeCharacteristic(out,packet,BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT)==BluetoothStatusCodes.SUCCESS)return;}
+                            else{out.setWriteType(BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT);out.setValue(packet);if(g.writeCharacteristic(out))return;}
+                        }
+                    }catch(Exception ignored){}
+                }done.countDown();
+            }
+            @Override public void onCharacteristicRead(BluetoothGatt g,BluetoothGattCharacteristic ch,int status){ready(g,ch,status,ch.getValue());}
+            @Override public void onCharacteristicRead(BluetoothGatt g,BluetoothGattCharacteristic ch,byte[] data,int status){ready(g,ch,status,data);}
+            @Override public void onCharacteristicWrite(BluetoothGatt g,BluetoothGattCharacteristic ch,int status){acknowledged[0]=MOTOR_PULSE.equals(ch.getUuid())&&status==BluetoothGatt.GATT_SUCCESS;done.countDown();}
+        };
+        BluetoothGatt g=device.connectGatt(c,false,cb,BluetoothDevice.TRANSPORT_LE);if(g==null)throw new IOException("BLE");
+        try{if(!done.await(5,TimeUnit.SECONDS)||!acknowledged[0])throw new IOException("Sin acuse");return obj("ok",true,"kind","motor","acknowledged",true,"durationMs",ms,"physicalMotionVerified",false);}
+        finally{try{g.disconnect();}finally{g.close();}}
     }
     private JSONObject usb(String id)throws Exception{
         UsbManager manager=c.getSystemService(UsbManager.class);UsbDevice d=manager.getDeviceList().get(id);

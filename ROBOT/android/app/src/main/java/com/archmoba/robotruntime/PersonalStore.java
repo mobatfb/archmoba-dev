@@ -28,6 +28,8 @@ final class PersonalStore {
             @Override public void onUpgrade(SQLiteDatabase d,int a,int b){}
         };
         db=helper.getWritableDatabase();
+        // Never silently delete a corrupt database or restore an older identity automatically.
+        try(Cursor check=db.rawQuery("PRAGMA quick_check(1)",null)){if(!check.moveToFirst()||!"ok".equalsIgnoreCase(check.getString(0)))throw new IOException("Memoria requiere recuperación; no se eliminaron datos");}
         if(meta("migration")==null){
             File old=new File(c.getFilesDir(),"personal/state.json");
             db.beginTransaction();try{
@@ -41,6 +43,7 @@ final class PersonalStore {
     }
     private static int bytes(String s){return s.getBytes(StandardCharsets.UTF_8).length;}
     private String meta(String key){int length;try(Cursor cursor=db.rawQuery("SELECT length(v) FROM meta WHERE k=?",new String[]{key})){if(!cursor.moveToFirst())return null;length=cursor.getInt(0);}StringBuilder result=new StringBuilder(length);for(int i=1;i<=length;i+=65536){try(Cursor cursor=db.rawQuery("SELECT substr(v,?,65536) FROM meta WHERE k=?",new String[]{String.valueOf(i),key})){if(cursor.moveToFirst())result.append(cursor.getString(0));}}return result.toString();}
+    private String record(long id,int length){StringBuilder result=new StringBuilder(length);for(int i=1;i<=length;i+=65536){try(Cursor c=db.rawQuery("SELECT substr(body,?,65536) FROM records WHERE id=?",new String[]{String.valueOf(i),String.valueOf(id)})){if(c.moveToFirst())result.append(c.getString(0));}}return result.toString();}
     private void put(String key,String value){ContentValues v=new ContentValues();v.put("k",key);v.put("v",value);if(db.insertWithOnConflict("meta",null,v,SQLiteDatabase.CONFLICT_REPLACE)<0)throw new IllegalStateException("No se pudo guardar");}
     private void space(int extra)throws IOException{
         File path=context.getDatabasePath("consciousness.db");if(path.length()+extra>MAX_TOTAL||context.getFilesDir().getUsableSpace()<Math.max(32L*1024*1024,extra*3L))throw new IOException("Espacio de memoria insuficiente");
@@ -73,7 +76,7 @@ final class PersonalStore {
         if(!Arrays.asList("visual-example","visual-change","sound-example","experience","appearance","state").contains(type))throw new IllegalArgumentException("Tipo no permitido");
         insert("memories",new JSONObject().put("id",UUID.randomUUID().toString()).put("time",System.currentTimeMillis()).put("type",type).put("data",in.getJSONObject("data")).toString());return "{\"ok\":true}";}
     private String find(String kind,String q,int limit)throws Exception{JSONArray out=new JSONArray();q=q==null?"":q.trim();if(q.length()>500)throw new IOException("Consulta demasiado larga");int total=0;
-        try(Cursor c=db.rawQuery("SELECT body FROM records WHERE kind=? AND instr(lower(body),lower(?))>0 ORDER BY id DESC LIMIT ?",new String[]{kind,q,String.valueOf(limit)})){while(c.moveToNext()){String raw=c.getString(0);if(total+bytes(raw)>2*1024*1024)break;JSONObject f=new JSONObject(raw);if("files".equals(kind)){String s=f.optString("text");f=new JSONObject().put("name",f.optString("name")).put("mime",f.optString("mime")).put("preview",s.substring(0,Math.min(240,s.length())));}out.put(f);total+=bytes(raw);}}return out.toString();}
+        try(Cursor c=db.rawQuery("SELECT id,length(body) FROM records WHERE kind=? AND instr(lower(body),lower(?))>0 ORDER BY id DESC LIMIT ?",new String[]{kind,q,String.valueOf(limit)})){while(c.moveToNext()){int length=c.getInt(1);if(length>2*1024*1024)continue;String raw=record(c.getLong(0),length);if(total+bytes(raw)>2*1024*1024)break;JSONObject f=new JSONObject(raw);if("files".equals(kind)){String s=f.optString("text");f=new JSONObject().put("name",f.optString("name")).put("mime",f.optString("mime")).put("preview",s.substring(0,Math.min(240,s.length())));}out.put(f);total+=bytes(raw);}}return out.toString();}
     synchronized String search(String q)throws Exception{return find("memories",q,500);}
     synchronized void index(String name,String mime,String text)throws Exception{index(name,mime,text,new JSONObject());}
     synchronized void index(String name,String mime,String text,JSONObject info)throws Exception{requireIdentity();JSONObject metadata=new JSONObject(info.toString());metadata.remove("text");insert("files",new JSONObject().put("name",name).put("mime",mime).put("text",text).put("metadata",metadata).toString());}
@@ -94,7 +97,7 @@ final class PersonalStore {
         DataOutputStream out=new DataOutputStream(new BufferedOutputStream(stream));out.write(MAGIC2);out.write(salt);out.write(prefix);int seq=0;
         frame(out,key,prefix,seq++,new JSONObject().put("type","identity").put("value",identity()));
         String cog=meta("cognition");if(cog!=null)frame(out,key,prefix,seq++,new JSONObject().put("type","cognition").put("value",cog));
-        try(Cursor c=db.rawQuery("SELECT kind,body FROM records ORDER BY id",null)){while(c.moveToNext())frame(out,key,prefix,seq++,new JSONObject().put("type",c.getString(0)).put("value",c.getString(1)));}
+        try(Cursor c=db.rawQuery("SELECT kind,id,length(body) FROM records ORDER BY id",null)){while(c.moveToNext())frame(out,key,prefix,seq++,new JSONObject().put("type",c.getString(0)).put("value",record(c.getLong(1),c.getInt(2))));}
         try(Cursor c=db.rawQuery("SELECT k,v FROM knowledge ORDER BY k",null)){while(c.moveToNext())frame(out,key,prefix,seq++,new JSONObject().put("type","knowledge").put("key",c.getString(0)).put("value",c.getString(1)));}
         frame(out,key,prefix,seq,new JSONObject().put("type","end").put("count",seq));out.flush();
     }

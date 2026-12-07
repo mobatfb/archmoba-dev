@@ -13,7 +13,7 @@ final class HeadlessBrain {
     private final ExecutorService executor=Executors.newSingleThreadExecutor();
     private final Factory factory=new Factory();
     private volatile String source="",status="Motor preparado";private volatile long revision=0;
-    private boolean busy=false;private long lastRefresh=0,rejectedRevision=-1;private int failures=0;
+    private boolean busy=false;private long lastRefresh=0;private int failures=0;private SignedModules.Package running;
     HeadlessBrain(Context c){context=c;try{source=new String(ReleaseStore.read(c.getAssets().open("headless.js"),65536),StandardCharsets.UTF_8);}catch(Exception e){status="Módulo inicial no disponible";}}
     private static final class Factory extends ContextFactory{
         private long deadline;private int steps;
@@ -28,16 +28,31 @@ final class HeadlessBrain {
             String out=org.mozilla.javascript.Context.toString(result);if(out.length()>65536)throw new EvaluatorException("Salida fuera de límites");return out;
         });
     }
+    private void activate(SignedModules channel,SignedModules.Package p)throws Exception{
+        String candidate=new String(p.data,StandardCharsets.UTF_8);
+        JSONObject tested=new JSONObject(evaluate(candidate,"{\"event\":\"selftest\"}"));
+        if(tested.optJSONArray("actions")==null)throw new EvaluatorException("Contrato de módulo");
+        channel.confirm("headless","js",65536,p);source=candidate;revision=p.revision;running=p;failures=0;status="Módulo firmado r"+revision;
+    }
+    private void recover(){
+        try{
+            SignedModules channel=new SignedModules(context);if(running!=null)channel.reject("headless","js",65536,running);
+            try{activate(channel,channel.cached("headless","js",65536));return;}catch(Exception ignored){}
+        }catch(Exception ignored){}
+        try{source=new String(ReleaseStore.read(context.getAssets().open("headless.js"),65536),StandardCharsets.UTF_8);running=null;revision=0;failures=0;status="Recuperado módulo inicial";}catch(Exception ignored){source="";status="Motor en pausa";}
+    }
     synchronized void tick(JSONObject input,Listener listener){
         if(busy||source.isEmpty())return;busy=true;executor.execute(()->{
             try{
                 long now=SystemClock.elapsedRealtime();if(lastRefresh==0||now-lastRefresh>300000){
-                    lastRefresh=now;try{SignedModules.Package p=new SignedModules(context).refresh("headless","js",65536);if(p.revision>revision&&p.revision!=rejectedRevision){
-                        String candidate=new String(p.data,StandardCharsets.UTF_8);try{new JSONObject(evaluate(candidate,"{\"event\":\"selftest\"}"));}catch(RuntimeException|JSONException bad){rejectedRevision=p.revision;throw bad;}source=candidate;revision=p.revision;failures=0;status="Módulo firmado r"+revision;
-                    }}catch(Exception ignored){}
+                    lastRefresh=now;
+                    try{
+                        SignedModules channel=new SignedModules(context);SignedModules.Package p=channel.refresh("headless","js",65536);
+                        if(running==null||p.revision!=revision){try{activate(channel,p);}catch(Exception bad){channel.reject("headless","js",65536,p);}}
+                    }catch(Exception ignored){}
                 }
                 if(failures<3){JSONObject out=new JSONObject(evaluate(source,input.toString()));failures=0;listener.result(out);}
-            }catch(Exception e){failures++;status="Error de módulo "+failures+"/3";if(failures>=3){rejectedRevision=revision;try{source=new String(ReleaseStore.read(context.getAssets().open("headless.js"),65536),StandardCharsets.UTF_8);status="Recuperado módulo inicial";failures=0;}catch(Exception ignored){}}}
+            }catch(Exception e){failures++;status="Error de módulo "+failures+"/3";if(failures>=3)recover();}
             finally{synchronized(this){busy=false;}}
         });
     }

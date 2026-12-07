@@ -47,7 +47,7 @@ public final class MainActivity extends Activity {
     private volatile int candidateEpoch=-1;
     private final Map<String,JSONObject> sourceHealth=new ConcurrentHashMap<>();
     private BodyRuntime body; private boolean bodyPermissionPending=false; private final Runnable bodyPermissionTask=this::maybeAutoBodyPermissions; private HardwareBroker hardwareBroker; private ShortcutPublisher shortcutPublisher;
-    private long lastRelayPublish=0;
+    private long lastRelayPublish=0;private int renderFailures=0;private long lastRenderFailure=0;private final Runnable recoveryRetry=()->{if(visible&&!isFinishing()&&active==null&&store!=null&&personal!=null)requestUpdate(true);};
     private boolean overlayPromptOpen=false,overlaySettingsPending=false;
     private int pendingVoice=0,pendingVision=0;
     private boolean visionPromptOpen=false,visionPermissionPending=false,voicePromptOpen=false,voicePermissionPending=false;
@@ -74,7 +74,7 @@ public final class MainActivity extends Activity {
             button(l,"Exportar conciencia",()->passwordDialog(true));
             button(l,"Importar conciencia",()->passwordDialog(false));
         }
-        setContentView(s);
+        setContentView(s);ui.removeCallbacks(recoveryRetry);if(store!=null&&personal!=null&&active==null)ui.postDelayed(recoveryRetry,60000);
     }
     private void button(LinearLayout p,String name,Runnable r){Button b=new Button(this);b.setText(name);b.setOnClickListener(v->r.run());p.addView(b);}
     private void openBrain(ReleaseStore.Bundle b){
@@ -112,8 +112,12 @@ public final class MainActivity extends Activity {
         }catch(Exception e){android.util.Log.w("RobotRuntime","Face-state observer unavailable",e);}
     }
     private void failedBoot(String reason){
+        if(store==null)return;
+        long now=SystemClock.elapsedRealtime();if(now-lastRenderFailure>60000)renderFailures=0;lastRenderFailure=now;renderFailures++;
         ReleaseStore.Bundle previous=store.prefs.getBoolean("pending",false)?store.rollback():null;
-        active=previous;if(previous!=null){publish("Restaurada versión anterior");openBrain(previous);}else{recoveryScreen(reason);publish(reason);}
+        if(previous==null&&renderFailures<=2)previous=store.current();
+        if(previous==null&&renderFailures>2)previous=store.rollback();
+        active=previous;if(previous!=null&&renderFailures<=3){publish("Recuperando cerebro firmado");final ReleaseStore.Bundle retry=previous;disposeWeb();ui.postDelayed(()->{if(!isFinishing()&&!isDestroyed())openBrain(retry);},1000);}else{active=null;recoveryScreen(reason);publish(reason);}
     }
     private void askMedia(PermissionRequest request,int token){
         Uri u=request.getOrigin();if(token!=epoch||!visible||!ORIGIN.equals(u.getScheme()+"://"+u.getHost())||mediaRequest!=null){request.deny();return;}
@@ -448,8 +452,8 @@ public final class MainActivity extends Activity {
         if(FloatingFaceService.enabled(this)&&Settings.canDrawOverlays(this))startFloatingFace();
         else if(!FloatingFaceService.settings(this).getBoolean(FloatingFaceService.ASKED,false))ui.postDelayed(()->{if(visible&&!isFinishing())configureFloatingFace(false);},800);
     }
-    @Override protected void onResume(){super.onResume();visible=true;if(body!=null){body.foreground(true);body.refresh(false);}if(hardwareBroker!=null)hardwareBroker.resume();if(web!=null){web.onResume();web.evaluateJavascript("if(window.robotResume)window.robotResume();if(window.robotFaceStateSync)window.robotFaceStateSync();if(window.robotVisionStateSync)window.robotVisionStateSync()",null);}}
+    @Override protected void onResume(){super.onResume();visible=true;if(active==null&&store!=null&&personal!=null){ui.removeCallbacks(recoveryRetry);ui.postDelayed(recoveryRetry,1500);}if(body!=null){body.foreground(true);body.refresh(false);}if(hardwareBroker!=null)hardwareBroker.resume();if(web!=null){web.onResume();web.evaluateJavascript("if(window.robotResume)window.robotResume();if(window.robotFaceStateSync)window.robotFaceStateSync();if(window.robotVisionStateSync)window.robotVisionStateSync()",null);}}
     @Override protected void onPause(){visible=false;if(body!=null)body.foreground(false);if(hardwareBroker!=null)hardwareBroker.pause();if(web!=null){web.evaluateJavascript("if(typeof stopVision==='function')stopVision();if(typeof stopMic==='function')stopMic();if(window.robotFaceStateSync)window.robotFaceStateSync();if(window.robotVisionStateSync)window.robotVisionStateSync();",null);web.onPause();}super.onPause();}
     @Override public void onBackPressed(){if(web!=null){web.evaluateJavascript("document.getElementById(\'panel\')&&(document.getElementById(\'panel\').hidden=true)",null);moveTaskToBack(true);}else if(active!=null)openBrain(active);else moveTaskToBack(true);}
-    @Override protected void onDestroy(){ui.removeCallbacks(bodyPermissionTask);if(chipPopup!=null)chipPopup.dismiss();epoch++;disposeWeb();if(network!=null)network.close();if(hardwareBroker!=null)hardwareBroker.close();worker.shutdownNow();if(pendingPassword!=null)Arrays.fill(pendingPassword,'\0');super.onDestroy();}
+    @Override protected void onDestroy(){ui.removeCallbacks(recoveryRetry);ui.removeCallbacks(bodyPermissionTask);if(chipPopup!=null)chipPopup.dismiss();epoch++;disposeWeb();if(network!=null)network.close();if(hardwareBroker!=null)hardwareBroker.close();worker.shutdownNow();if(pendingPassword!=null)Arrays.fill(pendingPassword,'\0');super.onDestroy();}
 }
