@@ -55,6 +55,9 @@
         icon.innerHTML='<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+shape+'</svg>';
     }
     window.robotVisionStateSync=sync;
+    // A general camera revocation also stops the separately authorized floating session.
+    const cameraPermission=document.getElementById("allowCamera");
+    if(cameraPermission&&typeof cameraPermission.addEventListener==="function")cameraPermission.addEventListener("change",()=>{if(!cameraPermission.checked&&typeof RobotHost!=="undefined"&&typeof RobotHost.revokeFloatingVision==="function")RobotHost.revokeFloatingVision();});
     const observer=new MutationObserver(sync);observer.observe(badge,{childList:true,characterData:true,subtree:true});
     const video=document.getElementById("camera");
     if(video)for(const e of ["playing","pause","emptied","loadeddata","ended","error"])video.addEventListener(e,sync);

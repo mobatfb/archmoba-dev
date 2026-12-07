@@ -25,7 +25,7 @@ final class FaceBubble extends View {
         if(vision==FloatingVisionService.FRONT){c.drawRoundRect(16,16,28,28,2,2,p);c.drawLine(20,21,20,22,p);c.drawLine(24,21,24,22,p);c.drawArc(19,22,25,26,10,160,false,p);return;}
         Path camera=new Path();camera.moveTo(16,19);camera.lineTo(19,19);camera.lineTo(20.2f,17);camera.lineTo(23.8f,17);camera.lineTo(25,19);camera.lineTo(28,19);camera.lineTo(28,27);camera.lineTo(16,27);camera.close();c.drawPath(camera,p);
         c.drawCircle(22,23,2.2f,p);
-        if(vision!=FloatingVisionService.REAR){stroke(0xff071019,3);c.drawLine(15,15,29,29,p);stroke(color,1.3f);c.drawLine(15,15,29,29,p);}
+        if(vision==FloatingVisionService.OFF){stroke(0xff071019,3);c.drawLine(15,15,29,29,p);stroke(color,1.3f);c.drawLine(15,15,29,29,p);}
     }
     @Override protected void onDraw(Canvas c){
         super.onDraw(c);long now=SystemClock.uptimeMillis();float t=(now%60000)/1000f;

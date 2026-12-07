@@ -37,6 +37,8 @@ jobs:
           java -cp /tmp/robot-position com.archmoba.robotruntime.FloatingPositionTest
           javac -d /tmp/robot-voice ROBOT/android/app/src/main/java/com/archmoba/robotruntime/VoiceRules.java ROBOT/tests/VoiceRulesTest.java
           java -cp /tmp/robot-voice com.archmoba.robotruntime.VoiceRulesTest
+          javac -d /tmp/robot-attention ROBOT/android/app/src/main/java/com/archmoba/robotruntime/VisionAttention.java ROBOT/tests/VisionAttentionTest.java
+          java -cp /tmp/robot-attention com.archmoba.robotruntime.VisionAttentionTest
           python3 -m unittest discover -s ROBOT/tests -p 'test_*.py' -v
       - name: Check every brain script
         run: |
