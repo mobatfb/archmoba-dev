@@ -28,7 +28,7 @@ final class ChipMenu {
         TextView sub=new TextView(c);sub.setText("Identidad · memoria · aprendizaje");sub.setTextSize(12);sub.setTextColor(0xffa8b9c8);l.addView(sub);
         item(c,l,"Exportar conciencia","Guardar respaldo cifrado","export",action);
         item(c,l,"Importar conciencia","Restaurar desde un archivo","import",action);
-        item(c,l,"Voz y micrófono","Activar, comprobar o apagar","voice",action);
+        item(c,l,"Audición autónoma","Permiso, estado o desactivar","voice",action);
         item(c,l,"Visión autónoma","Permiso, estado o desactivar","vision",action);
         return l;
     }

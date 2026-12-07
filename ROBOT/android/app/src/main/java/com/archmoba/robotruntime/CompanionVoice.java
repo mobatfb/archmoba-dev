@@ -7,97 +7,131 @@ import android.speech.*;
 import android.speech.tts.*;
 import java.util.*;
 import java.util.function.*;
+import org.json.JSONObject;
 
+/** Ambient local sensing, bounded on-device recognition, local TTS. Never uses a cloud recognizer. */
 final class CompanionVoice {
     static final int OFF=0,ARMED=1,READY=2,HEARING=3,THINKING=4,TALKING=5,ERROR=6;
     interface Observer{void change(int state,String detail);}
-    private final Context c;private final Observer observer;private final Supplier<String> name;private final Consumer<Float> level;
+    private final Context c;private final Observer observer;private final Supplier<String> name;private final Consumer<Float> level;private final Runnable revoke;
     private final Handler h=new Handler(Looper.getMainLooper());
+    private final AmbientMic ambient;
     private SpeechRecognizer recognizer;private TextToSpeech tts;
-    private int mode=0,state=OFF,session=0,serial=0,failures=0;
-    private long deadline=0;private boolean started=false,followup=false,closed=false;
-    private final Runnable expiry=()->stop("Micrófono apagado · sesión terminada");
-    CompanionVoice(Context c,Observer observer,Supplier<String> name,Consumer<Float> level){this.c=c;this.observer=observer;this.name=name;this.level=level;}
-    int state(){return state;}boolean armed(){return mode!=0;}
-    private void status(int s,String d){state=s;observer.change(s,d);}
-    void arm(int requested){
-        if(closed)return;
-        mode=requested==2?2:1;started=false;followup=false;failures=0;deadline=SystemClock.elapsedRealtime()+30000;
-        h.postDelayed(expiry,30000);status(ARMED,"Preparado · ve a Inicio");
+    private int state=OFF,serial=0,phase=0,failures=0;
+    private boolean authorized=false,running=false,followup=false,closed=false,ambientRunning=false;
+    private long recognitionBlockedUntil=0,followupUntil=0;
+    private volatile float soundLevel=0;private volatile int sounds=0;private volatile String detail="Micrófono apagado";
+    CompanionVoice(Context c,Observer observer,Supplier<String> name,Consumer<Float> level,Runnable revoke){
+        this.c=c;this.observer=observer;this.name=name;this.level=level;this.revoke=revoke;
+        ambient=new AmbientMic(new AmbientMic.Listener(){
+            public void sample(float value,boolean sound,boolean silenced){
+                if(!valid()||!ambientRunning)return;
+                soundLevel=silenced?0:value;level.accept(soundLevel);
+                if(silenced){status(ARMED,"Micrófono no disponible · Android silencia captura");return;}
+                if(sound)sounds++;
+                status(sound?HEARING:READY,sound?"Sonido detectado · escucha local":"Escucha ambiental local");
+                if(sound&&localAvailable()&&SystemClock.elapsedRealtime()>=recognitionBlockedUntil){
+                    ambientRunning=false;final int ticket=++phase;
+                    status(ARMED,"Preparando reconocimiento local");
+                    ambient.stop(()->{if(valid()&&ticket==phase)listen();});
+                }
+            }
+            public void error(String why){
+                if(!valid()||!ambientRunning)return;
+                ambientRunning=false;level.accept(0f);soundLevel=0;
+                status(ERROR,why+" · reintento automático");
+                h.postDelayed(()->{if(valid())startAmbient();},5000);
+            }
+        });
     }
-    void hostShown(){if(started)stop("Micrófono apagado · robot abierto");}
-    void hostHidden(){
-        if(mode==0||started)return;
-        started=true;long duration=mode==1?300000:45000;deadline=SystemClock.elapsedRealtime()+duration;h.removeCallbacks(expiry);h.postDelayed(expiry,duration);h.postDelayed(this::listen,500);
+    int state(){return state;}boolean armed(){return authorized;}
+    JSONObject snapshot(){JSONObject j=new JSONObject();try{j.put("state",state);j.put("detail",detail);j.put("authorized",authorized);j.put("soundLevel",soundLevel);j.put("soundEvents",sounds);j.put("localRecognition",localAvailable());}catch(Exception ignored){}return j;}
+    private void status(int s,String d){if(state==s&&detail.equals(d))return;state=s;detail=d;observer.change(s,d);}
+    void arm(){if(closed||authorized)return;authorized=true;status(ARMED,"Audición autónoma preparada");}
+    void resume(){if(closed||!authorized||running)return;running=true;followup=false;failures=0;startAmbient();}
+    void pause(String why){
+        if(!authorized)return;
+        if(running){running=false;clear();}
+        status(OFF,why);
     }
-    private boolean valid(){return !closed&&mode!=0&&started&&SystemClock.elapsedRealtime()<deadline&&c.checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED;}
-    private void releaseRecognizer(){
-        serial++;if(recognizer!=null){try{recognizer.cancel();recognizer.destroy();}catch(RuntimeException ignored){}recognizer=null;}level.accept(0f);
+    private boolean valid(){return !closed&&authorized&&running&&c.checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED;}
+    private boolean localAvailable(){try{return Build.VERSION.SDK_INT>=31&&SpeechRecognizer.isOnDeviceRecognitionAvailable(c);}catch(RuntimeException e){return false;}}
+    private void startAmbient(){
+        if(!valid()||ambientRunning||recognizer!=null||tts!=null)return;
+        followup=false;ambientRunning=true;status(ARMED,"Preparando escucha ambiental");ambient.start();
     }
+    private void releaseRecognizer(){serial++;if(recognizer!=null){try{recognizer.cancel();recognizer.destroy();}catch(RuntimeException ignored){}recognizer=null;}level.accept(0f);soundLevel=0;}
     private void listen(){
-        if(!valid()){stop("Micrófono apagado");return;}
+        if(!valid())return;
+        if(!localAvailable()){startAmbient();return;}
         releaseRecognizer();final int token=serial;
         try{
-            if(mode==1){if(Build.VERSION.SDK_INT<31||!SpeechRecognizer.isOnDeviceRecognitionAvailable(c)){fail("Reconocimiento local no instalado");return;}recognizer=SpeechRecognizer.createOnDeviceSpeechRecognizer(c);}
-            else{if(!SpeechRecognizer.isRecognitionAvailable(c)){fail("Servicio de reconocimiento no disponible");return;}recognizer=SpeechRecognizer.createSpeechRecognizer(c);}
+            recognizer=SpeechRecognizer.createOnDeviceSpeechRecognizer(c);
             recognizer.setRecognitionListener(new RecognitionListener(){
                 private boolean current(){return token==serial&&valid();}
-                @Override public void onReadyForSpeech(Bundle b){if(current())status(READY,followup?"Escuchando tu pregunta":"Micrófono activo · escuchando");}
+                @Override public void onReadyForSpeech(Bundle b){if(current())status(READY,followup?"Escuchando tu pregunta":"Reconocimiento local · di mi nombre");}
                 @Override public void onBeginningOfSpeech(){if(current())status(HEARING,"Detectando voz");}
-                @Override public void onRmsChanged(float rms){if(current())level.accept(Math.max(0,Math.min(1,(rms+2)/12f)));}
+                @Override public void onRmsChanged(float rms){if(current()){soundLevel=Math.max(0,Math.min(1,(rms+2)/12f));level.accept(soundLevel);}}
                 @Override public void onBufferReceived(byte[] b){}
-                @Override public void onEndOfSpeech(){if(current()){level.accept(0f);status(THINKING,"Procesando voz");}}
-                @Override public void onError(int e){if(current()){releaseRecognizer();followup=false;if(e==SpeechRecognizer.ERROR_NO_MATCH||e==SpeechRecognizer.ERROR_SPEECH_TIMEOUT||e==SpeechRecognizer.ERROR_RECOGNIZER_BUSY)retry("Sin voz reconocida");else fail("Reconocimiento no disponible (error "+e+")");}}
+                @Override public void onEndOfSpeech(){if(current()){level.accept(0f);soundLevel=0;status(THINKING,"Procesando voz local");}}
+                @Override public void onError(int e){if(current()){
+                    releaseRecognizer();
+                    if(e==SpeechRecognizer.ERROR_NO_MATCH||e==SpeechRecognizer.ERROR_SPEECH_TIMEOUT||e==SpeechRecognizer.ERROR_RECOGNIZER_BUSY)backToAmbient("Sin voz reconocida",2000);
+                    else{recognitionBlockedUntil=SystemClock.elapsedRealtime()+120000;backToAmbient("Reconocimiento local no disponible ("+e+")",3000);}
+                }}
                 @Override public void onResults(Bundle b){if(current())results(b);}
                 @Override public void onPartialResults(Bundle b){}
                 @Override public void onEvent(int type,Bundle b){}
             });
-            Intent i=new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-            i.putExtra(RecognizerIntent.EXTRA_LANGUAGE,"es-EC");i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS,3);i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS,false);
-            if(mode==1)i.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE,true);
-            status(ARMED,"Iniciando micrófono");recognizer.startListening(i);
-            h.postDelayed(()->{if(token==serial&&valid()){releaseRecognizer();followup=false;retry("Tiempo de escucha agotado");}},16000);
-        }catch(RuntimeException e){fail("No se pudo iniciar reconocimiento");}
+            Intent i=new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+            i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+            i.putExtra(RecognizerIntent.EXTRA_LANGUAGE,"es-EC");i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS,3);
+            i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS,false);i.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE,true);
+            status(ARMED,"Iniciando reconocimiento local");recognizer.startListening(i);
+            h.postDelayed(()->{if(token==serial&&valid()){releaseRecognizer();backToAmbient("Ventana de voz terminada",2000);}},12000);
+        }catch(RuntimeException e){releaseRecognizer();recognitionBlockedUntil=SystemClock.elapsedRealtime()+120000;backToAmbient("Reconocimiento local no disponible",3000);}
     }
-    private void retry(String m){
-        if(mode==1&&valid()&&++failures<=8){status(ARMED,"Pausa de escucha · "+m);h.postDelayed(this::listen,Math.min(5000,900L*failures));}
-        else fail(m+" · inicia otra sesión");
+    private void backToAmbient(String why,long delay){
+        followup=false;status(ARMED,why);final int ticket=++phase;
+        h.postDelayed(()->{if(valid()&&ticket==phase)startAmbient();},delay);
     }
     private void results(Bundle b){
         ArrayList<String> matches=b==null?null:b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
         String heard=matches==null||matches.isEmpty()?"":matches.get(0);
-        if(mode==1&&!followup&&matches!=null)for(String m:matches)if(VoiceRules.called(m,name.get())){heard=m;break;}
-        releaseRecognizer();if(heard==null||heard.trim().isEmpty()){retry("No se reconocieron palabras");return;}
-        failures=0;if(VoiceRules.mute(heard)){stop("Micrófono apagado por voz");return;}
-        if(mode==1&&!followup&&!VoiceRules.called(heard,name.get())){status(ARMED,"En espera del nombre");h.postDelayed(this::listen,900);return;}
-        status(THINKING,"Palabras reconocidas");followup=mode==1;
-        speak(VoiceRules.answer(heard,name.get()));
+        if(!followup&&matches!=null)for(String m:matches)if(VoiceRules.called(m,name.get())){heard=m;break;}
+        releaseRecognizer();
+        if(heard==null||heard.trim().isEmpty()){backToAmbient("Sin palabras reconocidas",1500);return;}
+        if(VoiceRules.mute(heard)){revoke.run();return;}
+        boolean addressed=VoiceRules.called(heard,name.get())||(followup&&SystemClock.elapsedRealtime()<followupUntil);
+        if(!addressed){backToAmbient("En espera de mi nombre",1800);return;}
+        followup=true;followupUntil=SystemClock.elapsedRealtime()+25000;status(THINKING,"Palabras reconocidas localmente");speak(VoiceRules.answer(heard,name.get()));
     }
     private void speak(String answer){
-        if(!valid())return;releaseTts();final int ticket=session;status(THINKING,"Preparando voz española");
+        if(!valid())return;releaseTts();final int ticket=++phase;status(THINKING,"Preparando voz española");
         try{tts=new TextToSpeech(c,result->h.post(()->{
-            if(ticket!=session||!valid()||tts==null)return;
-            if(result!=TextToSpeech.SUCCESS){fail("Motor de voz no disponible");return;}
+            if(ticket!=phase||!valid()||tts==null)return;
+            if(result!=TextToSpeech.SUCCESS){releaseTts();backToAmbient("Motor de voz no disponible",2500);return;}
             try{
                 Set<Voice> voices=tts.getVoices();Voice best=null;
-                if(voices!=null)for(Voice v:voices)if("es".equals(v.getLocale().getLanguage())&&!v.isNetworkConnectionRequired()&&(v.getFeatures()==null||!v.getFeatures().contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED))){
-                    if(best==null||"EC".equals(v.getLocale().getCountry()))best=v;
-                }
-                if(best==null||tts.setVoice(best)!=TextToSpeech.SUCCESS){fail("Instala una voz española local de Android");return;}
+                if(voices!=null)for(Voice v:voices)if("es".equals(v.getLocale().getLanguage())&&!v.isNetworkConnectionRequired()&&(v.getFeatures()==null||!v.getFeatures().contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED))){if(best==null||"EC".equals(v.getLocale().getCountry()))best=v;}
+                if(best==null||tts.setVoice(best)!=TextToSpeech.SUCCESS){releaseTts();backToAmbient("Instala una voz española local",2500);return;}
                 tts.setOnUtteranceProgressListener(new UtteranceProgressListener(){
-                    @Override public void onStart(String id){h.post(()->{if(ticket==session&&valid())status(TALKING,"Hablando");});}
-                    @Override public void onDone(String id){h.post(()->{if(ticket==session&&valid()){releaseTts();if(mode==2)stop("Consulta terminada · micrófono apagado");else{status(ARMED,"Preparando siguiente turno");h.postDelayed(CompanionVoice.this::listen,750);}}});}
-                    @Override public void onError(String id){h.post(()->{if(ticket==session&&valid())fail("No se pudo reproducir la voz");});}
+                    @Override public void onStart(String id){h.post(()->{if(ticket==phase&&valid())status(TALKING,"Hablando");});}
+                    @Override public void onDone(String id){h.post(()->{
+                        if(ticket!=phase||!valid())return;releaseTts();
+                        final int next=++phase;status(ARMED,"Esperando respuesta");
+                        if(followup&&SystemClock.elapsedRealtime()<followupUntil)h.postDelayed(()->{if(valid()&&next==phase)listen();},850);
+                        else backToAmbient("Escucha ambiental",1500);
+                    });}
+                    @Override public void onError(String id){h.post(()->{if(ticket==phase&&valid()){releaseTts();backToAmbient("No se pudo reproducir voz",2000);}});}
                 });
-                if(tts.speak(answer,TextToSpeech.QUEUE_FLUSH,null,"robot-"+ticket)==TextToSpeech.ERROR)fail("Error al hablar");
-            }catch(RuntimeException e){fail("Error en la voz española");}
-        }));h.postDelayed(()->{if(ticket==session&&tts!=null&&valid())fail("La voz no respondió");},20000);}catch(RuntimeException e){fail("Motor de voz no disponible");}
+                if(tts.speak(answer,TextToSpeech.QUEUE_FLUSH,null,"robot-"+ticket)==TextToSpeech.ERROR){releaseTts();backToAmbient("Error de voz",2000);}
+            }catch(RuntimeException e){releaseTts();backToAmbient("Voz no disponible",2000);}
+        }));h.postDelayed(()->{if(ticket==phase&&tts!=null&&valid()){releaseTts();backToAmbient("Tiempo de voz agotado",2000);}},20000);}
+        catch(RuntimeException e){releaseTts();backToAmbient("Motor de voz no disponible",2000);}
     }
     private void releaseTts(){if(tts!=null){try{tts.stop();tts.shutdown();}catch(RuntimeException ignored){}tts=null;}}
-    void stop(String detail){finish(OFF,detail);}
-    private void fail(String detail){finish(ERROR,detail);}
-    private void finish(int s,String detail){
-        mode=0;started=false;followup=false;session++;h.removeCallbacksAndMessages(null);releaseRecognizer();releaseTts();status(s,detail);
-    }
-    void close(){closed=true;mode=0;session++;h.removeCallbacksAndMessages(null);releaseRecognizer();releaseTts();}
+    private void clear(){phase++;followup=false;ambientRunning=false;h.removeCallbacksAndMessages(null);ambient.stop(null);releaseRecognizer();releaseTts();soundLevel=0;level.accept(0f);}
+    void stop(String why){authorized=false;running=false;clear();status(OFF,why);}
+    void close(){closed=true;authorized=false;running=false;clear();ambient.close();}
 }

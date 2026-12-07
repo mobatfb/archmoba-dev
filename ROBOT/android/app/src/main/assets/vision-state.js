@@ -58,6 +58,8 @@
     // A general camera revocation also stops the separately authorized floating session.
     const cameraPermission=document.getElementById("allowCamera");
     if(cameraPermission&&typeof cameraPermission.addEventListener==="function")cameraPermission.addEventListener("change",()=>{if(!cameraPermission.checked&&typeof RobotHost!=="undefined"&&typeof RobotHost.revokeFloatingVision==="function")RobotHost.revokeFloatingVision();});
+    const micPermission=document.getElementById("allowMic");
+    if(micPermission&&typeof micPermission.addEventListener==="function")micPermission.addEventListener("change",()=>{if(!micPermission.checked&&typeof RobotHost!=="undefined"&&typeof RobotHost.revokeFloatingVoice==="function")RobotHost.revokeFloatingVoice();});
     const observer=new MutationObserver(sync);observer.observe(badge,{childList:true,characterData:true,subtree:true});
     const video=document.getElementById("camera");
     if(video)for(const e of ["playing","pause","emptied","loadeddata","ended","error"])video.addEventListener(e,sync);

@@ -113,8 +113,8 @@ public final class FloatingVisionService extends Service {
     }
     private boolean unlocked(){PowerManager p=getSystemService(PowerManager.class);KeyguardManager k=getSystemService(KeyguardManager.class);return p!=null&&p.isInteractive()&&(k==null||!k.isKeyguardLocked());}
     private boolean brainBlocked(){return BrainFaceState.voiceBlocked(BrainFaceState.read(getSharedPreferences("launcher-face",MODE_PRIVATE)));}
-    private boolean canObserve(){return authorized()&&unlocked()&&!hostVisible&&!brainBlocked();}
-    private String pauseReason(){if(!unlocked())return "Visión pausada · pantalla bloqueada";if(brainBlocked())return "Visión pausada · cerebro en descanso o pausa";return "Visión autónoma preparada · aplicación principal";}
+    private boolean canObserve(){return authorized()&&unlocked()&&!hostVisible&&!brainBlocked()&&!CompanionEnergy.low(this);}
+    private String pauseReason(){if(!unlocked())return "Visión pausada · pantalla bloqueada";if(brainBlocked())return "Visión pausada · cerebro en descanso o pausa";if(CompanionEnergy.low(this))return "Visión pausada · protección de batería";return "Visión autónoma preparada · aplicación principal";}
     private void publish(int next,String detail){
         if(status==next&&description.equals(detail))return;
         status=next;description=detail;
