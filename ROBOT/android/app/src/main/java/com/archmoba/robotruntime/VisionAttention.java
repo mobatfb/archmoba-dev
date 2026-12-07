@@ -7,6 +7,8 @@ final class VisionAttention {
     private byte[] previous;
     private double previousMean;
     private long started,lastInteresting;
+    private long minDwell=MIN_DWELL,idle=IDLE,maxDwell=MAX_DWELL;private double motionThreshold=.038;
+    void configure(long min,long quiet,long max,double motion){minDwell=min;idle=quiet;maxDwell=max;motionThreshold=motion;}
     static final class Result {
         final double brightness,contrast,motion;
         final boolean switchNow;
@@ -26,10 +28,10 @@ final class VisionAttention {
         double brightness=mean/255,contrast=Math.sqrt(variance/luma.length)/255;
         motion=motion/(luma.length*255);
         boolean useful=brightness>.055&&brightness<.96&&contrast>.035;
-        if(useful&&(previous==null||motion>.038))lastInteresting=now;
+        if(useful&&(previous==null||motion>motionThreshold))lastInteresting=now;
         previous=luma.clone();previousMean=mean;
         long dwell=now-started;
-        boolean due=dwell>=MAX_DWELL,quiet=dwell>=MIN_DWELL&&now-lastInteresting>=IDLE;
+        boolean due=dwell>=maxDwell,quiet=dwell>=minDwell&&now-lastInteresting>=idle;
         boolean change=due||quiet;
         return new Result(brightness,contrast,motion,change,due?"exploración periódica":quiet?(!useful?"poca luz o imagen uniforme":"sin cambios relevantes"):"observando");
     }

@@ -21,7 +21,7 @@ public final class FloatingFaceService extends Service {
     static final String STOP="com.archmoba.robotruntime.FLOAT_STOP";
     static final String OPEN="com.archmoba.robotruntime.FLOAT_OPEN";
     static final String VOICE_START="com.archmoba.robotruntime.VOICE_START",VOICE_STOP="com.archmoba.robotruntime.VOICE_STOP";
-    private CompanionVoice voice;private String voiceStatus="Micrófono apagado";private NotificationManager notifications;private boolean micForeground=false,voiceLaunchPending=false;
+    private BodyRuntime body;private CompanionVoice voice;private String voiceStatus="Micrófono apagado";private NotificationManager notifications;private boolean micForeground=false,voiceLaunchPending=false;
     private static final String CHANNEL="robot-floating-face";
     private static final int NOTIFICATION=1301;
     private static FloatingFaceService instance;
@@ -37,7 +37,7 @@ public final class FloatingFaceService extends Service {
     private String loadedRevision=null;
     private Bitmap loadedBitmap;
     private final Runnable check=new Runnable(){@Override public void run(){sync();if(instance==FloatingFaceService.this)handler.postDelayed(this,3000);}};
-    private final BroadcastReceiver screen=new BroadcastReceiver(){@Override public void onReceive(Context c,Intent i){if(Intent.ACTION_SCREEN_OFF.equals(i.getAction())){if(voice!=null)voice.pause("Audición pausada · pantalla bloqueada");detach();}else sync();}};
+    private final BroadcastReceiver screen=new BroadcastReceiver(){@Override public void onReceive(Context c,Intent i){if(Intent.ACTION_SCREEN_OFF.equals(i.getAction())){if(voice!=null)voice.pause("Audición pausada · pantalla bloqueada");if(body!=null)body.overlay(false);detach();}else sync();}};
     private final SharedPreferences.OnSharedPreferenceChangeListener faceChanges=(p,k)->{if("faceRevision".equals(k)||"name".equals(k)||BrainFaceState.KEY.equals(k)||BrainFaceState.REST_REV.equals(k)){handler.post(()->{if(instance==this){refreshFace();sync();}});}};
     static SharedPreferences settings(Context c){return c.getSharedPreferences(PREFS,Context.MODE_PRIVATE);}
     static boolean enabled(Context c){return settings(c).getBoolean(ENABLED,false);}
@@ -57,6 +57,7 @@ public final class FloatingFaceService extends Service {
         catch(RuntimeException e){if(instance!=null)instance.voiceLaunchPending=false;return false;}
     }
     static void disableAutoVoice(Context c){voicePreferences(c).edit().putBoolean(ASKED,true).putBoolean(ENABLED,false).apply();endVoiceSession();}
+    static boolean say(String text){FloatingFaceService s=instance;return s!=null&&!hostVisible&&s.micForeground&&s.voiceAllowed()&&!s.voiceInCall()&&s.voice.sayFromBody(text);}
     static void endVoiceSession(){if(instance!=null)instance.disarmVoice("Micrófono apagado");}
     private void disarmVoice(String detail){voiceLaunchPending=false;if(voice!=null)voice.stop(detail);if(micForeground)try{foreground(false);}catch(RuntimeException ignored){micForeground=false;}}
     static void disable(Context c){settings(c).edit().putBoolean(ENABLED,false).apply();FloatingVisionService.stop(c);c.stopService(new Intent(c,FloatingFaceService.class));}
@@ -64,7 +65,7 @@ public final class FloatingFaceService extends Service {
     static Intent openIntent(Context c){return new Intent(c,MainActivity.class).setAction(OPEN).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);}
     private int dp(float n){return Math.round(n*windowContext.getResources().getDisplayMetrics().density);}
     @Override public void onCreate(){
-        super.onCreate();instance=this;prefs=settings(this);faces=getSharedPreferences("launcher-face",MODE_PRIVATE);
+        super.onCreate();instance=this;body=BodyRuntime.get(this);prefs=settings(this);faces=getSharedPreferences("launcher-face",MODE_PRIVATE);
         xFraction=prefs.getFloat("x",.94f);yFraction=prefs.getFloat("y",.42f);
         windowContext=this;
         if(Build.VERSION.SDK_INT>=30){try{android.view.Display d=getSystemService(DisplayManager.class).getDisplay(Display.DEFAULT_DISPLAY);if(d!=null)windowContext=createDisplayContext(d).createWindowContext(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,null);}catch(RuntimeException ignored){}}
@@ -118,10 +119,11 @@ public final class FloatingFaceService extends Service {
     private boolean unlocked(){PowerManager p=getSystemService(PowerManager.class);KeyguardManager k=getSystemService(KeyguardManager.class);return p!=null&&p.isInteractive()&&(k==null||!k.isKeyguardLocked());}
     private void sync(){
         if(instance!=this)return;
-        if(!enabled(this)||!Settings.canDrawOverlays(this)){detach();stopSelf();return;}
+        if(!enabled(this)||!Settings.canDrawOverlays(this)){body.overlay(false);detach();stopSelf();return;}
         if(micForeground&&!voiceAllowed())disarmVoice("Audición desactivada · permiso retirado");
-        if(!unlocked()){voice.pause("Audición pausada · pantalla bloqueada");detach();return;}
-        if(hostVisible){voice.pause("Audición preparada · aplicación principal");detach();return;}
+        if(!unlocked()){body.overlay(false);voice.pause("Audición pausada · pantalla bloqueada");detach();return;}
+        if(hostVisible){body.overlay(false);voice.pause("Audición preparada · aplicación principal");detach();return;}
+        body.overlay(notifications!=null&&notifications.areNotificationsEnabled());
         if(micForeground&&voiceAllowed()){
             if(BrainFaceState.voiceBlocked(BrainFaceState.read(faces)))voice.pause("Audición pausada · cerebro en descanso o pausa");
             else if(voiceInCall())voice.pause("Audición pausada · llamada");
@@ -206,10 +208,10 @@ public final class FloatingFaceService extends Service {
         if(loadedBitmap!=null){loadedBitmap.recycle();loadedBitmap=null;}
     }
     @Override public void onConfigurationChanged(Configuration config){super.onConfigurationChanged(config);if(added){detach();sync();}}
-    @Override public void onTaskRemoved(Intent rootIntent){disarmVoice("Micrófono apagado · aplicación cerrada");FloatingVisionService.stop(this);super.onTaskRemoved(rootIntent);}
+    @Override public void onTaskRemoved(Intent rootIntent){body.overlay(false);disarmVoice("Micrófono apagado · aplicación cerrada");FloatingVisionService.stop(this);stopSelf();super.onTaskRemoved(rootIntent);}
     @Override public IBinder onBind(Intent i){return null;}
     @Override public void onDestroy(){
-        if(voice!=null)voice.close();handler.removeCallbacksAndMessages(null);detach();if(faces!=null)faces.unregisterOnSharedPreferenceChangeListener(faceChanges);
+        if(body!=null)body.overlay(false);if(voice!=null)voice.close();handler.removeCallbacksAndMessages(null);detach();if(faces!=null)faces.unregisterOnSharedPreferenceChangeListener(faceChanges);
         if(receiverRegistered)try{unregisterReceiver(screen);}catch(IllegalArgumentException ignored){}
         if(instance==this)instance=null;stopForeground(STOP_FOREGROUND_REMOVE);super.onDestroy();
     }

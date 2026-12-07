@@ -30,6 +30,8 @@ final class ChipMenu {
         item(c,l,"Importar conciencia","Restaurar desde un archivo","import",action);
         item(c,l,"Audición autónoma","Permiso, estado o desactivar","voice",action);
         item(c,l,"Visión autónoma","Permiso, estado o desactivar","vision",action);
+        item(c,l,"Capacidades del cuerpo","Permisos y programa actualizable","body",action);
+        item(c,l,"Diagnóstico","Estado de sensores y programa","diagnostics",action);
         return l;
     }
     private static void item(Context c,LinearLayout l,String title,String sub,String key,Consumer<String> action){

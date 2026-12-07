@@ -29,10 +29,11 @@ final class CompanionVoice {
                 if(!valid()||!ambientRunning)return;
                 soundLevel=silenced?0:value;level.accept(soundLevel);soundSide=side;soundConfidence=confidence;directionMethod=method;
                 if(silenced){status(ARMED,"Micrófono no disponible · Android silencia captura");return;}
-                if(sound){sounds++;FloatingVisionService.heard(side,confidence,value);}
+                if(sound){sounds++;FloatingVisionService.heard(side,confidence,value);h.post(()->{if(valid())BodyRuntime.event("sound.level",value);});}
                 else FloatingVisionService.quiet();
                 status(sound?HEARING:READY,sound?(side==SoundBearing.FRONT?"Sonido probablemente frontal":side==SoundBearing.REAR?"Sonido probablemente trasero":"Sonido detectado · dirección desconocida"):"Escucha ambiental local");
-                if(sound&&localAvailable()&&SystemClock.elapsedRealtime()>=recognitionBlockedUntil){
+                BodyProgram policy=BodyRuntime.program();
+                if(sound&&(policy==null||policy.voiceRecognize)&&localAvailable()&&SystemClock.elapsedRealtime()>=recognitionBlockedUntil){
                     ambientRunning=false;final int ticket=++phase;
                     status(ARMED,"Preparando reconocimiento local");
                     ambient.stop(()->{if(valid()&&ticket==phase)listen();});
@@ -106,7 +107,12 @@ final class CompanionVoice {
         if(VoiceRules.mute(heard)){revoke.run();return;}
         boolean addressed=VoiceRules.called(heard,name.get())||(followup&&SystemClock.elapsedRealtime()<followupUntil);
         if(!addressed){backToAmbient("En espera de mi nombre",1800);return;}
-        followup=true;followupUntil=SystemClock.elapsedRealtime()+25000;status(THINKING,"Palabras reconocidas localmente");speak(VoiceRules.answer(heard,name.get()));
+        BodyProgram policy=BodyRuntime.program();followup=true;followupUntil=SystemClock.elapsedRealtime()+(policy==null?25000:policy.voiceFollowup);status(THINKING,"Palabras reconocidas localmente");speak(policy==null?VoiceRules.answer(heard,name.get()):policy.reply(heard,name.get()));
+    }
+    boolean sayFromBody(String text){
+        if(!valid()||!ambientRunning||recognizer!=null||tts!=null)return false;
+        ambientRunning=false;followup=false;final int ticket=++phase;status(THINKING,"Preparando iniciativa verbal");
+        ambient.stop(()->{if(valid()&&ticket==phase)speak(text);});return true;
     }
     private void speak(String answer){
         if(!valid())return;releaseTts();final int ticket=++phase;status(THINKING,"Preparando voz española");

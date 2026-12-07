@@ -45,6 +45,8 @@ jobs:
           java -cp /tmp/robot-cross-sense com.archmoba.robotruntime.CrossSenseAttentionTest
           javac -d /tmp/robot-backup-password ROBOT/android/app/src/main/java/com/archmoba/robotruntime/BackupPassword.java ROBOT/tests/BackupPasswordTest.java
           java -cp /tmp/robot-backup-password com.archmoba.robotruntime.BackupPasswordTest
+          javac -d /tmp/robot-body ROBOT/android/app/src/main/java/com/archmoba/robotruntime/BodyProgram.java ROBOT/android/app/src/main/java/com/archmoba/robotruntime/VoiceRules.java ROBOT/tests/BodyProgramTest.java
+          java -cp /tmp/robot-body com.archmoba.robotruntime.BodyProgramTest ROBOT/body/program.properties
           python3 -m unittest discover -s ROBOT/tests -p 'test_*.py' -v
       - name: Check every brain script
         run: |

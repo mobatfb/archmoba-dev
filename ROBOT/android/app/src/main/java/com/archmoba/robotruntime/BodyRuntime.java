@@ -1,0 +1,206 @@
+package com.archmoba.robotruntime;
+
+import android.Manifest;
+import android.app.*;
+import android.content.*;
+import android.content.pm.PackageManager;
+import android.hardware.*;
+import android.hardware.camera2.*;
+import android.location.*;
+import android.media.AudioManager;
+import android.os.*;
+import android.speech.tts.*;
+import android.util.AtomicFile;
+import org.json.*;
+import java.io.*;
+import java.net.*;
+import java.util.*;
+import java.util.concurrent.*;
+import javax.net.ssl.HttpsURLConnection;
+
+/** Stable Android body: constrained commands, autonomous data-driven events and owner grants. */
+final class BodyRuntime implements SensorEventListener {
+    private static final String URL="https://raw.githubusercontent.com/mobatfb/archmoba-dev/main/ROBOT/body/program.properties";
+    private static final String CHANNEL="robot-body-events";
+    private static volatile BodyRuntime instance;
+    static BodyRuntime get(Context c){BodyRuntime r=instance;if(r==null)synchronized(BodyRuntime.class){if(instance==null)instance=new BodyRuntime(c.getApplicationContext());r=instance;}return r;}
+    static BodyProgram program(){BodyRuntime r=instance;return r==null?null:r.program;}
+    static boolean curious(){BodyRuntime r=instance;return r!=null&&SystemClock.elapsedRealtime()<r.curiousUntil;}
+    static void event(String type,double value){BodyRuntime r=instance;if(r!=null)r.onEvent(type,value);}
+    private final Context c;
+    private final SharedPreferences prefs;
+    private final Handler main=new Handler(Looper.getMainLooper());
+    private final ExecutorService fetch=Executors.newSingleThreadExecutor(),storage=Executors.newSingleThreadExecutor();
+    private final SensorManager sensors;private final BodyJournal journal;
+    private final File cache;
+    private final Map<String,JSONObject> readings=new ConcurrentHashMap<>();
+    private final Map<String,Long> cooldowns=new HashMap<>(),sensorTimes=new HashMap<>();
+    private volatile BodyProgram program;private volatile String update="Programa local";
+    private volatile boolean foreground=false,overlay=false,registered=false;
+    private volatile long curiousUntil=0;
+    private volatile long ticks=0,actions=0;
+    private long lastFetch=0,ruleRevision=-1,lastVibrate=0,lastNotify=0,lastSpeak=0,lastTorch=0;
+    private boolean fetching=false,ticking=false;
+    private final Runnable clock=new Runnable(){@Override public void run(){if(!foreground&&!overlay){ticking=false;return;}tick();main.postDelayed(this,3000);}};
+    private void ensureClock(){if(!ticking&&(foreground||overlay)){ticking=true;main.post(clock);}}
+    private TextToSpeech tts;private int speechGeneration=0;
+    private CameraManager torchManager;private String torchId;
+    private BodyRuntime(Context context){
+        c=context;prefs=c.getSharedPreferences("body-capabilities",Context.MODE_PRIVATE);
+        cache=new File(c.getFilesDir(),"body-program.properties");sensors=c.getSystemService(SensorManager.class);journal=new BodyJournal(c);
+        try{program=BodyProgram.parse(ReleaseStore.read(c.getAssets().open("program.properties"),BodyProgram.MAX_BYTES));}catch(Exception e){update="Programa base inválido";}
+        try{program=BodyProgram.accept(program,BodyProgram.parse(ReleaseStore.read(new AtomicFile(cache).openRead(),BodyProgram.MAX_BYTES)));update="Programa guardado";}catch(Exception ignored){}
+    }
+    private static JSONObject obj(Object... args){JSONObject j=new JSONObject();try{for(int i=0;i<args.length;i+=2)j.put((String)args[i],args[i+1]);}catch(Exception ignored){}return j;}
+    boolean allowed(String capability){return prefs.getBoolean(capability,false);}
+    private boolean unlocked(){PowerManager p=c.getSystemService(PowerManager.class);KeyguardManager k=c.getSystemService(KeyguardManager.class);return p!=null&&p.isInteractive()&&(k==null||!k.isKeyguardLocked());}
+    private boolean active(){return (foreground||overlay)&&unlocked()&&!CompanionEnergy.low(c)&&!BrainFaceState.voiceBlocked(BrainFaceState.read(c.getSharedPreferences("launcher-face",Context.MODE_PRIVATE)));}
+    private boolean inCall(){AudioManager a=c.getSystemService(AudioManager.class);return a!=null&&a.getMode()!=AudioManager.MODE_NORMAL;}
+    void foreground(boolean value){foreground=value;if(!value){stopSpeech();torchOff();}sync();ensureClock();}
+    void overlay(boolean value){if(overlay==value)return;overlay=value;if(!value)curiousUntil=0;sync();ensureClock();}
+    void sync(){
+        boolean want=active()&&allowed("sensors")&&sensors!=null;
+        if(want&&!registered){
+            registered=true;
+            for(int type:new int[]{Sensor.TYPE_ACCELEROMETER,Sensor.TYPE_GYROSCOPE,Sensor.TYPE_LIGHT,Sensor.TYPE_PROXIMITY,Sensor.TYPE_MAGNETIC_FIELD,Sensor.TYPE_ROTATION_VECTOR,Sensor.TYPE_PRESSURE,Sensor.TYPE_GRAVITY,Sensor.TYPE_LINEAR_ACCELERATION,Sensor.TYPE_AMBIENT_TEMPERATURE,Sensor.TYPE_RELATIVE_HUMIDITY}){
+                try{Sensor sensor=sensors.getDefaultSensor(type);if(sensor!=null)sensors.registerListener(this,sensor,SensorManager.SENSOR_DELAY_NORMAL);}catch(RuntimeException ignored){}
+            }
+        }else if(!want&&registered){sensors.unregisterListener(this);registered=false;readings.clear();sensorTimes.clear();}
+        if(!active()){curiousUntil=0;stopSpeech();torchOff();}
+        if(inCall()||!allowed("speech"))stopSpeech();
+    }
+    void tick(){
+        sync();if(!active())return;ticks++;
+        onEvent("system.tick",ticks);Intent battery=c.registerReceiver(null,new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+        if(battery!=null){int level=battery.getIntExtra("level",-1),scale=battery.getIntExtra("scale",100);if(level>=0&&scale>0)onEvent("system.battery",100.0*level/scale);}
+        refresh(false);
+    }
+    void refresh(boolean force){
+        if(!foreground&&!overlay)return;
+        long now=SystemClock.elapsedRealtime();
+        if(fetching||lastFetch!=0&&now-lastFetch<(force?10000:300000))return;
+        fetching=true;lastFetch=now;update="Consultando programa";
+        fetch.execute(()->{
+            BodyProgram result=null;String message;
+            try{
+                HttpsURLConnection conn=(HttpsURLConnection)new URL(URL).openConnection();conn.setConnectTimeout(5000);conn.setReadTimeout(7000);conn.setInstanceFollowRedirects(false);conn.setRequestProperty("Accept-Encoding","identity");
+                byte[] raw;try{if(conn.getResponseCode()!=200||conn.getContentLengthLong()>BodyProgram.MAX_BYTES)throw new IOException("Canal no disponible");raw=ReleaseStore.read(conn.getInputStream(),BodyProgram.MAX_BYTES);}finally{conn.disconnect();}
+                result=BodyProgram.accept(program,BodyProgram.parse(raw));if(program==null||!result.content.equals(program.content))ReleaseStore.write(cache,raw);
+                message="Programa GitHub r"+result.revision;
+            }catch(Exception e){message="Sin actualización válida · conservando programa local";}
+            final BodyProgram next=result;final String status=message;
+            main.post(()->{if(next!=null)program=next;update=status;fetching=false;});
+        });
+    }
+    @Override public void onSensorChanged(SensorEvent e){
+        if(!registered||!active()||!allowed("sensors"))return;
+        String key=e.sensor.getStringType();long now=SystemClock.elapsedRealtime(),last=sensorTimes.getOrDefault(key,0L);if(now-last<400)return;sensorTimes.put(key,now);
+        JSONArray a=new JSONArray();for(float v:e.values)try{a.put(Float.isFinite(v)?(double)v:0d);}catch(Exception ignored){}
+        readings.put(key,obj("values",a,"timestamp",e.timestamp));
+        int type=e.sensor.getType();if(e.values.length==0)return;
+        if(type==Sensor.TYPE_LIGHT)onEvent("sensor.light",e.values[0]);
+        else if(type==Sensor.TYPE_PROXIMITY)onEvent("sensor.proximity",e.values[0]);
+        else if(type==Sensor.TYPE_PRESSURE)onEvent("sensor.pressure",e.values[0]);
+        else if(e.values.length>=3&&(type==Sensor.TYPE_LINEAR_ACCELERATION||type==Sensor.TYPE_ACCELEROMETER||type==Sensor.TYPE_GYROSCOPE)){
+            double x=e.values[0],y=e.values[1],z=e.values[2],m=Math.sqrt(x*x+y*y+z*z);
+            if(type==Sensor.TYPE_ACCELEROMETER)m=Math.abs(m-9.81);
+            onEvent(type==Sensor.TYPE_GYROSCOPE?"sensor.rotation":"sensor.motion",m);
+        }
+    }
+    @Override public void onAccuracyChanged(Sensor s,int accuracy){}
+    JSONObject sensorSnapshot(){return obj("enabled",allowed("sensors"),"active",registered,"values",new JSONObject(readings));}
+    private void onEvent(String type,double value){
+        if(Looper.myLooper()!=Looper.getMainLooper()){main.post(()->onEvent(type,value));return;}
+        BodyProgram p=program;if(p==null||!active()||!BodyProgram.EVENTS.contains(type)||!Double.isFinite(value))return;
+        if(ruleRevision!=p.revision){cooldowns.clear();ruleRevision=p.revision;}
+        long now=SystemClock.elapsedRealtime();
+        for(BodyProgram.Rule r:p.rules){
+            Long last=cooldowns.get(r.id);
+            if(!r.match(type,value)||last!=null&&now-last<r.cooldown)continue;
+            cooldowns.put(r.id,now); // failed commands are throttled too
+            if(action(r.action,r.arg)){actions++;record(type,r.action);}
+        }
+    }
+    private void record(String event,String action){if(allowed("journal"))storage.execute(()->{try{journal.record(event,action);}catch(RuntimeException ignored){}});}
+    private boolean action(String action,String arg){
+        if(!active())return false;
+        switch(action){
+            case "curious":curiousUntil=SystemClock.elapsedRealtime()+3500;return true;
+            case "look":return overlay&&!foreground&&FloatingVisionService.look(arg);
+            case "vibrate":try{return vibrate(Long.parseLong(arg));}catch(Exception ignored){return false;}
+            case "notify":return notifyOwner(arg);
+            case "speak":return say(arg);
+            default:return false;
+        }
+    }
+    private boolean vibrate(long ms){
+        long now=SystemClock.elapsedRealtime();if(!allowed("haptic")||!active()||ms<20||ms>400||lastVibrate!=0&&now-lastVibrate<10000)return false;
+        try{Vibrator v=Build.VERSION.SDK_INT>=31?c.getSystemService(VibratorManager.class).getDefaultVibrator():c.getSystemService(Vibrator.class);if(v==null||!v.hasVibrator())return false;v.vibrate(VibrationEffect.createOneShot(ms,VibrationEffect.DEFAULT_AMPLITUDE));lastVibrate=now;return true;}catch(RuntimeException e){return false;}
+    }
+    private boolean notifyOwner(String message){
+        long now=SystemClock.elapsedRealtime();if(!allowed("notifications")||!active()||message.isEmpty()||message.length()>160||lastNotify!=0&&now-lastNotify<60000)return false;
+        try{NotificationManager n=c.getSystemService(NotificationManager.class);if(n==null||!n.areNotificationsEnabled())return false;
+            n.createNotificationChannel(new NotificationChannel(CHANNEL,"FUTUREO · mensajes",NotificationManager.IMPORTANCE_DEFAULT));
+            NotificationChannel channel=n.getNotificationChannel(CHANNEL);if(channel==null||channel.getImportance()==NotificationManager.IMPORTANCE_NONE)return false;
+            PendingIntent open=PendingIntent.getActivity(c,81,FloatingFaceService.openIntent(c),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
+            n.notify(1381,new Notification.Builder(c,CHANNEL).setSmallIcon(R.drawable.robot_launcher).setContentTitle("FUTUREO").setContentText(message).setStyle(new Notification.BigTextStyle().bigText(message)).setAutoCancel(true).setContentIntent(open).build());lastNotify=now;return true;
+        }catch(RuntimeException e){return false;}
+    }
+    private boolean say(String text){
+        long now=SystemClock.elapsedRealtime();if(!allowed("speech")||!active()||inCall()||text.isEmpty()||text.length()>240||lastSpeak!=0&&now-lastSpeak<10000)return false;
+        if(!foreground){if(!FloatingFaceService.say(text))return false;lastSpeak=now;return true;}
+        stopSpeech();lastSpeak=now;final int generation=++speechGeneration;
+        try{tts=new TextToSpeech(c,status->main.post(()->{
+            if(generation!=speechGeneration||tts==null)return;
+            if(status!=TextToSpeech.SUCCESS||!foreground||!active()||!allowed("speech")||inCall()){stopSpeech();return;}
+            try{Set<Voice> voices=tts.getVoices();Voice best=null;if(voices!=null)for(Voice v:voices)if("es".equals(v.getLocale().getLanguage())&&!v.isNetworkConnectionRequired()&&(v.getFeatures()==null||!v.getFeatures().contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED))){if(best==null||"EC".equals(v.getLocale().getCountry()))best=v;}
+                if(best==null||tts.setVoice(best)!=TextToSpeech.SUCCESS){stopSpeech();return;}
+                tts.setOnUtteranceProgressListener(new UtteranceProgressListener(){@Override public void onStart(String id){}@Override public void onDone(String id){main.post(()->{if(generation==speechGeneration)stopSpeech();});}@Override public void onError(String id){onDone(id);}});
+                if(tts.speak(text,TextToSpeech.QUEUE_FLUSH,null,"body-"+generation)==TextToSpeech.ERROR)stopSpeech();
+            }catch(RuntimeException e){stopSpeech();}
+        }));main.postDelayed(()->{if(generation==speechGeneration)stopSpeech();},20000);return true;}catch(RuntimeException e){stopSpeech();return false;}
+    }
+    private void stopSpeech(){speechGeneration++;if(tts!=null){try{tts.stop();tts.shutdown();}catch(RuntimeException ignored){}tts=null;}}
+    private boolean torch(long ms){
+        long now=SystemClock.elapsedRealtime();if(!foreground||!active()||!allowed("torch")||c.checkSelfPermission(Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED||ms<200||ms>1500||lastTorch!=0&&now-lastTorch<10000)return false;
+        try{torchOff();torchManager=c.getSystemService(CameraManager.class);if(torchManager==null)return false;for(String id:torchManager.getCameraIdList()){
+            CameraCharacteristics info=torchManager.getCameraCharacteristics(id);if(Boolean.TRUE.equals(info.get(CameraCharacteristics.FLASH_INFO_AVAILABLE))){
+                torchManager.setTorchMode(id,true);torchId=id;lastTorch=now;main.postDelayed(this::torchOff,ms);return true;}
+        }}catch(Exception ignored){}return false;
+    }
+    private void torchOff(){if(torchManager!=null&&torchId!=null)try{torchManager.setTorchMode(torchId,false);}catch(Exception ignored){}torchId=null;}
+    private JSONObject location(){
+        if(!foreground||!active()||!allowed("location")||c.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION)!=PackageManager.PERMISSION_GRANTED)return obj("ok",false,"error","Ubicación aproximada no autorizada o aplicación no visible");
+        try{LocationManager m=c.getSystemService(LocationManager.class);Location l=m==null?null:m.getLastKnownLocation(LocationManager.NETWORK_PROVIDER);if(l==null)return obj("ok",false,"error","Sin ubicación reciente");
+            long age=Math.max(0,(SystemClock.elapsedRealtimeNanos()-l.getElapsedRealtimeNanos())/1000000L);if(age>300000)return obj("ok",false,"error","Ubicación anterior a cinco minutos");
+            return obj("ok",true,"latitude",l.getLatitude(),"longitude",l.getLongitude(),"accuracyMeters",l.getAccuracy(),"ageMs",age,"approximate",true);
+        }catch(RuntimeException e){return obj("ok",false,"error","Ubicación no disponible");}
+    }
+    JSONObject status(){
+        BodyProgram p=program;return obj("bodyApi",1,"revision",p==null?0:p.revision,"programStatus",update,"active",active(),"foreground",foreground,"overlay",overlay,"ticks",ticks,"actions",actions,"sensors",sensorSnapshot(),"grants",obj("haptic",allowed("haptic"),"speech",allowed("speech"),"notifications",allowed("notifications"),"location",allowed("location"),"torch",allowed("torch"),"journal",allowed("journal")),"operations",new JSONArray(Arrays.asList("body.status","body.sensors","body.location","body.model","body.journal","body.vibrate","body.speak","body.notify","body.torch")));
+    }
+    JSONObject request(String op,JSONObject arg,boolean visible){
+        if("body.status".equals(op))return status();
+        if(!visible||!foreground)return obj("ok",false,"error","La pantalla principal debe estar visible para órdenes directas");
+        if("body.sensors".equals(op))return sensorSnapshot();
+        if("body.location".equals(op))return location();
+        if("body.journal".equals(op)){if(!allowed("journal"))return obj("ok",false,"error","Diario no autorizado");return obj("ok",true,"events",journal.recent(arg.optInt("limit",50)));}
+        if("body.model".equals(op)){try{BodyProgram p=program;BodyProgram.Model m=p==null?null:p.models.get(arg.getString("id"));if(m==null)throw new IllegalArgumentException("Modelo no disponible");JSONArray a=arg.getJSONArray("features");if(a.length()>32)throw new IllegalArgumentException("Dimensión");double[] x=new double[a.length()];for(int i=0;i<x.length;i++)x[i]=a.getDouble(i);return obj("ok",true,"score",m.evaluate(x),"kind","linear-feature-model");}catch(Exception e){return obj("ok",false,"error","Modelo o entradas incompatibles");}}
+        String grant="",text=arg.optString("text","");long ms=arg.optLong("ms",200);
+        switch(op){case "body.vibrate":grant="haptic";break;case "body.speak":grant="speech";break;case "body.notify":grant="notifications";break;case "body.torch":grant="torch";break;default:return obj("ok",false,"error","Operación no disponible en pantalla principal");}
+        if(!allowed(grant))return obj("ok",false,"error","Capacidad no autorizada");
+        main.post(()->{if(!foreground)return;boolean ok=false;switch(op){case "body.vibrate":ok=vibrate(ms);break;case "body.speak":ok=say(text);break;case "body.notify":ok=notifyOwner(text);break;case "body.torch":ok=torch(ms);break;}if(ok)record("owner-brain-command",op);});
+        return obj("ok",true,"queued",true);
+    }
+    void settings(Activity a){
+        String[] keys={"sensors","haptic","speech","notifications","location","torch","journal"};
+        String[] labels={"Sensores de movimiento y ambiente","Vibración breve","Voz local e iniciativa verbal","Notificaciones propias","Ubicación aproximada (solo visible)","Linterna breve (solo visible)","Diario local de acciones (sin contenidos)"};
+        boolean[] checked=new boolean[keys.length];for(int i=0;i<keys.length;i++)checked[i]=allowed(keys[i]);
+        new AlertDialog.Builder(a).setTitle("FUTUREO · capacidades del cuerpo").setMultiChoiceItems(labels,checked,(d,i,v)->checked[i]=v)
+            .setPositiveButton("Aplicar",(d,i)->{SharedPreferences.Editor ed=prefs.edit();for(int k=0;k<keys.length;k++)ed.putBoolean(keys[k],checked[k]);ed.apply();if(!checked[2])stopSpeech();if(!checked[5])torchOff();sync();if(checked[4]&&a.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION)!=PackageManager.PERMISSION_GRANTED)a.requestPermissions(new String[]{Manifest.permission.ACCESS_COARSE_LOCATION},73);else if(checked[3]&&Build.VERSION.SDK_INT>=33&&a.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)a.requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},74);})
+            .setNeutralButton("Actualizar programa",(d,i)->{refresh(true);Toast.makeText(a,"Consultando GitHub; revisa el diagnóstico",Toast.LENGTH_SHORT).show();}).setNegativeButton("Cerrar",null).show();
+    }
+    void diagnostics(Activity a){
+        new AlertDialog.Builder(a).setTitle("FUTUREO · diagnóstico").setMessage(status().toString()).setPositiveButton("Cerrar",null).setNeutralButton("Actualizar",(d,i)->refresh(true)).setNegativeButton("Borrar diario",(d,i)->new AlertDialog.Builder(a).setMessage("¿Borrar solo el diario de acciones? No afecta identidad ni recuerdos.").setPositiveButton("Borrar",(x,y)->storage.execute(()->{try{journal.clear();}catch(RuntimeException ignored){}})).setNegativeButton("Cancelar",null).show()).show();
+    }
+}

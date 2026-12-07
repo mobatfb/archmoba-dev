@@ -59,6 +59,10 @@ public final class FloatingVisionService extends Service {
     static void stop(Context c){if(instance!=null)instance.shutdown("Cámara apagada");else c.stopService(new Intent(c,FloatingVisionService.class));launchRequested=false;}
     static void disable(Context c){preferences(c).edit().putBoolean(ASKED,true).putBoolean(ENABLED,false).apply();stop(c);}
     static void hostVisible(boolean value){hostVisible=value;if(instance!=null)instance.sync();}
+    static boolean look(String target){FloatingVisionService s=instance;if(s==null||!s.canObserve()||!s.armed||s.stopping||state()!=s.mode||!s.both())return false;
+        long now=SystemClock.elapsedRealtime();if(now-s.activeSince<4000||s.curiosity.holding(now))return false;
+        int next="front".equals(target)?FRONT:"rear".equals(target)?REAR:"other".equals(target)?(s.mode==FRONT?REAR:FRONT):OFF;
+        if(next==OFF)return false;if(next!=s.mode)s.switchCamera("orden del programa");return true;}
     static boolean curious(){return SystemClock.elapsedRealtime()<curiousUntil;}
     static void heard(int side,float confidence,float level){FloatingVisionService s=instance;if(s!=null)s.onSound(side,confidence,level);}
     static void quiet(){FloatingVisionService s=instance;if(s!=null)s.curiosity.quiet(SystemClock.elapsedRealtime());}
@@ -66,6 +70,7 @@ public final class FloatingVisionService extends Service {
         if(!armed||stopping||!canObserve())return;
         long now=SystemClock.elapsedRealtime();
         int current=mode==FRONT?SoundBearing.FRONT:SoundBearing.REAR;
+        BodyProgram policy=BodyRuntime.program();if(policy!=null)curiosity.configure(policy.soundLevel,policy.soundConfidence,policy.soundCooldown,policy.soundHold,policy.soundExplore);
         CrossSenseAttention.Decision d=curiosity.sound(now,side,confidence,level,current,state()==mode,activeSince,motion,both());
         if(!d.engage)return;
         curiousUntil=now+3500;acousticReason=d.reason;
@@ -191,8 +196,11 @@ public final class FloatingVisionService extends Service {
                     if(now-lastSampleAt>=500){
                         lastSampleAt=now;byte[] sample=sampleLuma(image);
                         if(sample!=null){
+                            BodyProgram policy=BodyRuntime.program();if(policy!=null)attention.configure(policy.visionDwell,policy.visionIdle,policy.visionMax,policy.visionMotion);
                             VisionAttention.Result result=attention.observe(sample,now);
                             motion=result.motion;brightness=result.brightness;contrast=result.contrast;
+                            final double observedMotion=motion,observedBrightness=brightness,observedContrast=contrast;
+                            ui.post(()->{if(token==generation&&canObserve()){BodyRuntime.event("visual.motion",observedMotion);BodyRuntime.event("visual.brightness",observedBrightness);BodyRuntime.event("visual.contrast",observedContrast);}});
                             explore=both()&&result.switchNow&&!curiosity.holding(now);reason=result.reason;
                         }
                     }
