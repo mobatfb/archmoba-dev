@@ -28,10 +28,6 @@ final class ChipMenu {
         TextView sub=new TextView(c);sub.setText("Identidad · memoria · aprendizaje");sub.setTextSize(12);sub.setTextColor(0xffa8b9c8);l.addView(sub);
         item(c,l,"Exportar conciencia","Guardar respaldo cifrado","export",action);
         item(c,l,"Importar conciencia","Restaurar desde un archivo","import",action);
-        item(c,l,"Audición autónoma","Permiso, estado o desactivar","voice",action);
-        item(c,l,"Visión autónoma","Permiso, estado o desactivar","vision",action);
-        item(c,l,"Capacidades automáticas","Activas por defecto · excepciones y programa","body",action);
-        item(c,l,"Diagnóstico","Estado de sensores y programa","diagnostics",action);
         return l;
     }
     private static void item(Context c,LinearLayout l,String title,String sub,String key,Consumer<String> action){

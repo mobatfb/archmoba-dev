@@ -39,5 +39,5 @@ final class SignalBuffers {
     static float[] visual(){float[] a=rgb;return a!=null&&SystemClock.elapsedRealtime()-imageAt<2500?a.clone():null;}
     static float[] sound(){float[] a=pcm;return a!=null&&SystemClock.elapsedRealtime()-audioAt<1500?a.clone():null;}
     static float[] spectrum(){float[] a=features;return a!=null&&SystemClock.elapsedRealtime()-audioAt<1500?a.clone():null;}
-    static JSONObject status(){JSONObject j=new JSONObject();try{j.put("imageReady",visual()!=null);j.put("imageSide",SIDE);j.put("audioReady",spectrum()!=null);j.put("sampleRate",sampleRate);}catch(Exception ignored){}return j;}
+    static JSONObject status(){JSONObject j=new JSONObject();try{j.put("imageReady",rgb!=null&&SystemClock.elapsedRealtime()-imageAt<2500);j.put("imageSide",SIDE);j.put("audioReady",features!=null&&SystemClock.elapsedRealtime()-audioAt<1500);j.put("sampleRate",sampleRate);float[] spectrum=spectrum();if(spectrum!=null){JSONArray values=new JSONArray();for(float value:spectrum)values.put((double)value);j.put("spectrum",values);}}catch(Exception ignored){}return j;}
 }

@@ -14,7 +14,7 @@ import javax.crypto.spec.*;
 /** Transactional, row-based memory; legacy ROBOT1 imports and authenticated streaming ROBOT2 backups. */
 final class PersonalStore {
     static final int LIMIT=24*1024*1024;
-    private static final int MAX_ROW=8*1024*1024;
+    private static final int MAX_ROW=8*1024*1024,MAX_FRAME=24*1024*1024;
     private static final long MAX_TOTAL=512L*1024*1024;
     private static final byte[] MAGIC2="ROBOT2".getBytes(StandardCharsets.US_ASCII),MAGIC1="ROBOT1".getBytes(StandardCharsets.US_ASCII);
     private final SQLiteDatabase db;
@@ -40,7 +40,7 @@ final class PersonalStore {
         }
     }
     private static int bytes(String s){return s.getBytes(StandardCharsets.UTF_8).length;}
-    private String meta(String key){try(Cursor c=db.query("meta",new String[]{"v"},"k=?",new String[]{key},null,null,null)){return c.moveToFirst()?c.getString(0):null;}}
+    private String meta(String key){int length;try(Cursor cursor=db.rawQuery("SELECT length(v) FROM meta WHERE k=?",new String[]{key})){if(!cursor.moveToFirst())return null;length=cursor.getInt(0);}StringBuilder result=new StringBuilder(length);for(int i=1;i<=length;i+=65536){try(Cursor cursor=db.rawQuery("SELECT substr(v,?,65536) FROM meta WHERE k=?",new String[]{String.valueOf(i),key})){if(cursor.moveToFirst())result.append(cursor.getString(0));}}return result.toString();}
     private void put(String key,String value){ContentValues v=new ContentValues();v.put("k",key);v.put("v",value);if(db.insertWithOnConflict("meta",null,v,SQLiteDatabase.CONFLICT_REPLACE)<0)throw new IllegalStateException("No se pudo guardar");}
     private void space(int extra)throws IOException{
         File path=context.getDatabasePath("consciousness.db");if(path.length()+extra>MAX_TOTAL||context.getFilesDir().getUsableSpace()<Math.max(32L*1024*1024,extra*3L))throw new IOException("Espacio de memoria insuficiente");
@@ -85,7 +85,7 @@ final class PersonalStore {
         byte[] nonce=ByteBuffer.allocate(12).put(prefix).putInt(seq).array();Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");cipher.init(mode,key,new GCMParameterSpec(128,nonce));cipher.updateAAD(MAGIC2);cipher.updateAAD(ByteBuffer.allocate(4).putInt(seq).array());return cipher;
     }
     private static void frame(DataOutputStream out,SecretKeySpec key,byte[] prefix,int seq,JSONObject value)throws Exception{
-        byte[] raw=value.toString().getBytes(StandardCharsets.UTF_8);if(raw.length>MAX_ROW+1024)throw new IOException("Registro de respaldo demasiado grande");byte[] encrypted=frameCipher(Cipher.ENCRYPT_MODE,key,prefix,seq).doFinal(raw);out.writeInt(encrypted.length);out.write(encrypted);
+        byte[] raw=value.toString().getBytes(StandardCharsets.UTF_8);if(raw.length>MAX_FRAME)throw new IOException("Registro de respaldo demasiado grande");byte[] encrypted=frameCipher(Cipher.ENCRYPT_MODE,key,prefix,seq).doFinal(raw);out.writeInt(encrypted.length);out.write(encrypted);
     }
     synchronized void exportTo(OutputStream stream,char[] password,BackupPassword policy)throws Exception{
         requireIdentity();if(policy==null)throw new IOException("No hay política de respaldo");policy.require(password,true);
@@ -108,7 +108,7 @@ final class PersonalStore {
             }else if(Arrays.equals(magic,MAGIC2)){
                 byte[] salt=new byte[16],prefix=new byte[8];in.readFully(salt);in.readFully(prefix);SecretKeySpec key=derive(password,salt);long total=0;boolean identitySeen=false,cognitionSeen=false;
                 for(int seq=0;;seq++){
-                    int size=in.readInt();if(size<16||size>MAX_ROW+1024+16||(total+=size)>MAX_TOTAL*2||seq>2000000)throw new IOException("Respaldo fuera de límites");
+                    int size=in.readInt();if(size<16||size>MAX_FRAME+16||(total+=size)>MAX_TOTAL*2||seq>2000000)throw new IOException("Respaldo fuera de límites");
                     byte[] encrypted=new byte[size];in.readFully(encrypted);JSONObject f=new JSONObject(new String(frameCipher(Cipher.DECRYPT_MODE,key,prefix,seq).doFinal(encrypted),StandardCharsets.UTF_8));String type=f.getString("type");
                     if("end".equals(type)){if(!identitySeen||f.getInt("count")!=seq||in.read()!=-1)throw new IOException("Fin de respaldo inválido");break;}
                     String value=f.getString("value");

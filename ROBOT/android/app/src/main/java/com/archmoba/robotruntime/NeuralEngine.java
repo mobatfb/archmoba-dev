@@ -9,7 +9,8 @@ import java.util.concurrent.*;
 /** CPU inference for verified ONNX models with fixed, bounded float tensor inputs. */
 final class NeuralEngine{
     private final Context c;private final ExecutorService worker=Executors.newSingleThreadExecutor();
-    private volatile JSONObject last=new JSONObject();private boolean busy=false;private long lastRun=0;
+    private volatile JSONObject last=new JSONObject();private boolean busy=false;private long lastRun=0;private volatile long generation=0;
+    synchronized void clear(){generation++;last=new JSONObject();}
     NeuralEngine(Context c){this.c=c;}
     synchronized JSONObject request(JSONObject a){
         if(busy||android.os.SystemClock.elapsedRealtime()-lastRun<2000)return json("ok",false,"error","Motor ocupado");
@@ -22,10 +23,11 @@ final class NeuralEngine{
             else if("features".equals(source)){JSONArray x=a.getJSONArray("features");if(x.length()!=size||size>4096)throw new Exception();data=new float[x.length()];for(int i=0;i<data.length;i++){data[i]=(float)x.getDouble(i);if(!Float.isFinite(data[i]))throw new Exception();}}
             else throw new Exception();if(data==null||data.length!=size)throw new Exception();
         }catch(Exception e){return json("ok",false,"error","Fuente o dimensiones incompatibles");}
-        busy=true;lastRun=android.os.SystemClock.elapsedRealtime();last=json("ok",true,"pending",true,"id",id);
+        busy=true;final long ticket=generation;lastRun=android.os.SystemClock.elapsedRealtime();last=json("ok",true,"pending",true,"id",id);
         worker.execute(()->{
             try{
                 SignedModules.Package model=new SignedModules(c).refresh(id,"onnx",32*1024*1024);
+                if(ticket!=generation)return;
                 OrtEnvironment env=OrtEnvironment.getEnvironment();
                 try(OrtSession.SessionOptions opts=new OrtSession.SessionOptions()){
                     opts.setIntraOpNumThreads(1);opts.setInterOpNumThreads(1);
@@ -33,11 +35,11 @@ final class NeuralEngine{
                         if(session.getInputNames().size()!=1)throw new IllegalArgumentException("Se requiere una entrada");
                         try(OrtSession.Result r=session.run(Collections.singletonMap(session.getInputNames().iterator().next(),tensor))){
                             JSONArray outputs=new JSONArray();for(Map.Entry<String,OnnxValue> entry:r){OnnxValue v=entry.getValue();if(!(v instanceof OnnxTensor))continue;FloatBuffer buffer=((OnnxTensor)v).getFloatBuffer();if(buffer.remaining()>8192)throw new IllegalArgumentException("Salida demasiado grande");JSONArray values=new JSONArray();while(buffer.hasRemaining()){float x=buffer.get();values.put(Float.isFinite(x)?(double)x:0d);}outputs.put(json("name",entry.getKey(),"values",values));}
-                            last=json("ok",true,"pending",false,"id",id,"revision",model.revision,"outputs",outputs);
+                            if(ticket==generation)last=json("ok",true,"pending",false,"id",id,"revision",model.revision,"outputs",outputs);
                         }
                     }
                 }
-            }catch(Exception|LinkageError e){last=json("ok",false,"pending",false,"id",id,"error","Modelo no disponible o incompatible");}
+            }catch(Exception|LinkageError e){if(ticket==generation)last=json("ok",false,"pending",false,"id",id,"error","Modelo no disponible o incompatible");}
             finally{Arrays.fill(data,0f);synchronized(this){busy=false;}}
         });return last;
     }

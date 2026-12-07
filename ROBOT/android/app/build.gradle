@@ -6,9 +6,14 @@ android {
   applicationId 'com.archmoba.robotruntime'
   minSdk 26
   targetSdk 35
-  versionCode 17
-  versionName '2.0.1'
+  versionCode 18
+  versionName '2.1.0'
  }
  sourceSets { main { assets.srcDirs += ['../../body'] } }
  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
+
+dependencies {
+ implementation 'org.mozilla:rhino:1.7.15'
+ implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.20.0'
 }

@@ -29,7 +29,6 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public final class MainActivity extends Activity {
     private static final String ORIGIN="https://robot.local", PAGE=ORIGIN+"/brain.html";
     private static final int MEDIA=41,PICK=42,EXPORT=43,RESTORE=44,PACKAGE=45,VOICE=46,VISION=47;
-    private static final int BACKUP_MAX=PersonalStore.LIMIT+64;
     private ReleaseStore store; private PersonalStore personal; private PeerNetwork network;
     private BackupPolicyStore backupPolicies; private BackupPassword pendingBackupPolicy; private boolean backupPolicyLoading=false;
     private volatile ReleaseStore.Bundle active; private volatile String updateStatus="En espera";
@@ -56,7 +55,7 @@ public final class MainActivity extends Activity {
     @Override public void onCreate(Bundle state){
         super.onCreate(state);getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         try{
-            store=new ReleaseStore(this);personal=new PersonalStore(this);backupPolicies=new BackupPolicyStore(this,store);shortcutPublisher=new ShortcutPublisher(this);
+            store=new ReleaseStore(this);personal=PersonalStore.get(this);backupPolicies=new BackupPolicyStore(this,store);shortcutPublisher=new ShortcutPublisher(this);
             body=BodyRuntime.get(this);hardwareBroker=new HardwareBroker(this);network=new PeerNetwork(this,()->store.shareable(),()->store.publicHints(),()->{if(active==null)requestUpdate(true);else event(obj("type","peer"));});
             active=store.start();
             if(active!=null)openBrain(active);else{recoveryScreen("Buscando el cerebro inicial firmado...");requestUpdate(true);}
@@ -72,12 +71,8 @@ public final class MainActivity extends Activity {
         disposeWeb();epoch++;LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);l.setPadding(28,52,28,28);l.setBackgroundColor(Color.rgb(6,15,23));ScrollView s=new ScrollView(this);s.addView(l);
         TextView t=new TextView(this);t.setText("ROBOT · Recuperación\n\n"+message);t.setTextColor(0xffa7dfe9);t.setTextSize(18);l.addView(t);
         if(store!=null&&personal!=null){
-            button(l,"Buscar cerebro firmado",()->requestUpdate(true));
-            button(l,"Configurar fuente HTTPS",()->sourceDialog(""));button(l,"Fuentes sugeridas por robots",()->hintDialog());
-            button(l,"Importar paquete firmado",()->choosePackage());
-            button(l,"Comunidad local",()->communityDialog());button(l,"Relay de comunidad",()->relayDialog());
-            button(l,"Importar identidad cifrada",()->passwordDialog(false));
-            if(active!=null)button(l,"Regresar al cerebro",()->openBrain(active));
+            button(l,"Exportar conciencia",()->passwordDialog(true));
+            button(l,"Importar conciencia",()->passwordDialog(false));
         }
         setContentView(s);
     }
@@ -244,8 +239,8 @@ public final class MainActivity extends Activity {
         Uri uri=data.getData();final char[] password=pwd;final BackupPassword policy=chosen;
         worker.execute(()->{try{
             if(code==PICK){handleFile(uri);}
-            else if(code==EXPORT&&password!=null){byte[] bytes=personal.export(password,policy);try(OutputStream out=getContentResolver().openOutputStream(uri,"wt")){if(out==null)throw new IOException("Sin destino");out.write(bytes);}toast("Respaldo cifrado guardado");}
-            else if(code==RESTORE&&password!=null){byte[] bytes=ReleaseStore.read(getContentResolver().openInputStream(uri),BACKUP_MAX);personal.restore(bytes,password,policy);toast("Identidad restaurada");if(web!=null)event(obj("type","restored"));else if(active!=null)ui.post(()->openBrain(active));}
+            else if(code==EXPORT&&password!=null){try(OutputStream out=getContentResolver().openOutputStream(uri,"wt")){if(out==null)throw new IOException("Sin destino");personal.exportTo(out,password,policy);}toast("Respaldo cifrado guardado");}
+            else if(code==RESTORE&&password!=null){try(InputStream in=getContentResolver().openInputStream(uri)){if(in==null)throw new IOException("Sin origen");personal.restoreFrom(in,password,policy);}toast("Identidad restaurada");if(web!=null)event(obj("type","restored"));else if(active!=null)ui.post(()->openBrain(active));}
             else if(code==PACKAGE){byte[] raw=ReleaseStore.read(getContentResolver().openInputStream(uri),12*1024*1024);JSONObject pack=new JSONObject(new String(raw,StandardCharsets.UTF_8));byte[] m=Base64.decode(pack.getString("manifest"),Base64.DEFAULT);byte[] h=Base64.decode(pack.getString("brain"),Base64.DEFAULT);ReleaseStore.Bundle b=store.verify(m,h);if(store.install(b,true)){ui.post(()->openBrain(b));}else toast("Paquete anterior o ya instalado");}
         }catch(Exception e){toast(message(e));event(obj("type","file","error",message(e)));}finally{if(password!=null)Arrays.fill(password,'\0');}});
     }
@@ -269,7 +264,7 @@ public final class MainActivity extends Activity {
     private int temperature(){Intent i=registerReceiver(null,new IntentFilter(Intent.ACTION_BATTERY_CHANGED));return i==null?-1:i.getIntExtra(BatteryManager.EXTRA_TEMPERATURE,-1);}
     private final class Bridge{
         final int token;Bridge(int t){token=t;}boolean valid(){return token==epoch&&active!=null;}
-        @JavascriptInterface public String info(){if(!valid())return "{}";ReleaseStore.Bundle b=active;return obj("runtime","2.0.1","body",body.status(),"floatingVoice",FloatingFaceService.voiceSnapshot(),"floatingVision",FloatingVisionService.snapshot(),"abi",ReleaseStore.ABI,"version",b.version,"sequence",b.sequence,"battery",battery(),"temperatureTenthsC",temperature(),"memoryCount",personal.count(),"hardware",hardware(),"peers",network.snapshot(),"updateStatus",updateStatus).toString();}
+        @JavascriptInterface public String info(){if(!valid())return "{}";ReleaseStore.Bundle b=active;return obj("runtime","2.1.0","body",body.status(),"floatingVoice",FloatingFaceService.voiceSnapshot(),"floatingVision",FloatingVisionService.snapshot(),"abi",ReleaseStore.ABI,"version",b.version,"sequence",b.sequence,"battery",battery(),"temperatureTenthsC",temperature(),"memoryCount",personal.count(),"hardware",hardware(),"peers",network.snapshot(),"updateStatus",updateStatus).toString();}
         @JavascriptInterface public void revokeFloatingVoice(){ui.post(()->{if(valid()&&visible){pendingVoice=0;FloatingFaceService.disableAutoVoice(MainActivity.this);}});}
         @JavascriptInterface public void revokeFloatingVision(){ui.post(()->{if(valid()&&visible){pendingVision=0;FloatingVisionService.disable(MainActivity.this);}});}
         @JavascriptInterface public String identity(){return valid()?personal.identity():"null";}
@@ -296,7 +291,7 @@ public final class MainActivity extends Activity {
             if(!valid()||!visible||shortcutPublisher==null)return;
             worker.execute(()->{if(valid()&&visible)event(obj("type","shortcut","message",shortcutPublisher.pin()));});
         }
-        @JavascriptInterface public void hardwareSettings(){ui.post(()->{if(valid())hardwareBroker.settings(MainActivity.this);});}
+        @JavascriptInterface public void hardwareSettings(){if(valid())ui.post(()->{if(visible)scheduleBodyPermissions();});}
         @JavascriptInterface public void sourceHints(){ui.post(()->{if(valid())hintDialog();});}
         @JavascriptInterface public void relaySettings(){ui.post(()->{if(valid())relayDialog();});}
         @JavascriptInterface public void announce(){if(valid())publishRelay(token);}
@@ -331,12 +326,8 @@ public final class MainActivity extends Activity {
             if(chipPopup!=null)chipPopup.dismiss();
             if("export".equals(action))passwordDialog(true);
             if("import".equals(action))passwordDialog(false);
-            if("voice".equals(action))voiceDialog();
-            if("vision".equals(action))visionDialog();
-            if("body".equals(action))body.settings(this);
-            if("diagnostics".equals(action))body.diagnostics(this);
         });
-        ScrollView chipScroll=new ScrollView(this);chipScroll.addView(panel);chipPopup=new PopupWindow(chipScroll,Math.min(ChipMenu.dp(this,300),getResources().getDisplayMetrics().widthPixels-ChipMenu.dp(this,24)),Math.min(ChipMenu.dp(this,480),getResources().getDisplayMetrics().heightPixels-ChipMenu.dp(this,40)),true);
+        ScrollView chipScroll=new ScrollView(this);chipScroll.addView(panel);chipPopup=new PopupWindow(chipScroll,Math.min(ChipMenu.dp(this,300),getResources().getDisplayMetrics().widthPixels-ChipMenu.dp(this,24)),-2,true);
         chipPopup.setBackgroundDrawable(ChipMenu.background(0xff08131e,0xff65e7ff,18,this));chipPopup.setElevation(ChipMenu.dp(this,12));chipPopup.setOutsideTouchable(true);
         chipPopup.showAtLocation(anchor,Gravity.BOTTOM|Gravity.RIGHT,ChipMenu.dp(this,14),ChipMenu.dp(this,70));
     }
@@ -453,6 +444,6 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onResume(){super.onResume();visible=true;if(body!=null){body.foreground(true);body.refresh(false);}if(hardwareBroker!=null)hardwareBroker.resume();if(web!=null){web.onResume();web.evaluateJavascript("if(window.robotResume)window.robotResume();if(window.robotFaceStateSync)window.robotFaceStateSync();if(window.robotVisionStateSync)window.robotVisionStateSync()",null);}}
     @Override protected void onPause(){visible=false;if(body!=null)body.foreground(false);if(hardwareBroker!=null)hardwareBroker.pause();if(web!=null){web.evaluateJavascript("if(typeof stopVision==='function')stopVision();if(typeof stopMic==='function')stopMic();if(window.robotFaceStateSync)window.robotFaceStateSync();if(window.robotVisionStateSync)window.robotVisionStateSync();",null);web.onPause();}super.onPause();}
-    @Override public void onBackPressed(){if(web!=null){new AlertDialog.Builder(this).setTitle("Robot").setItems(new String[]{"Regresar al rostro","Recuperación","Rostro flotante","Voz del robot","Visión autónoma","Cerrar aplicación"},(d,i)->{if(i==0)web.evaluateJavascript("document.getElementById('panel').hidden=true",null);if(i==1)recoveryScreen("Configuración y recuperación");if(i==2)configureFloatingFace(true);if(i==3)voiceDialog();if(i==4)visionDialog();if(i==5){FloatingVisionService.stop(this);FloatingFaceService.endVoiceSession();stopService(new Intent(this,FloatingFaceService.class));finish();}}).show();}else if(active!=null)openBrain(active);else super.onBackPressed();}
+    @Override public void onBackPressed(){if(web!=null){web.evaluateJavascript("document.getElementById(\'panel\')&&(document.getElementById(\'panel\').hidden=true)",null);moveTaskToBack(true);}else if(active!=null)openBrain(active);else moveTaskToBack(true);}
     @Override protected void onDestroy(){ui.removeCallbacks(bodyPermissionTask);if(chipPopup!=null)chipPopup.dismiss();epoch++;disposeWeb();if(network!=null)network.close();if(hardwareBroker!=null)hardwareBroker.close();worker.shutdownNow();if(pendingPassword!=null)Arrays.fill(pendingPassword,'\0');super.onDestroy();}
 }

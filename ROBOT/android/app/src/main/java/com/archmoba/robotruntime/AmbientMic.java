@@ -103,6 +103,7 @@ final class AmbientMic {
                 // Avoid cancellation of acoustic activity by opposite channel phase.
                 int strongest=0;if(channels==2){long s0=0,s1=0;for(int k=0;k<frames;k++){long u=pcm[2*k],v=pcm[2*k+1];s0+=u*u;s1+=v*v;}strongest=s1>s0?1:0;}
                 for(int k=0;k<frames;k++)single[k]=pcm[k*channels+strongest];
+                if(!muted)SignalBuffers.audio(single,frames,rate);else SignalBuffers.clearAudio();
                 SoundAttention.Result result=policy.observe(single,frames);
                 SoundBearing.Result estimate=SoundBearing.Result.UNKNOWN;
                 if(!muted&&result.level>.09f&&frontChannel>=0&&channels==2)
@@ -120,6 +121,7 @@ final class AmbientMic {
     }};
     private void error(int ticket,String why){release();main.post(()->{if(!closed&&ticket==generation)listener.error(why);});}
     private void release(){
+        SignalBuffers.clearAudio();
         worker.removeCallbacks(poll);Arrays.fill(pcm,(short)0);Arrays.fill(single,(short)0);bearing.reset();
         if(recorder!=null){try{recorder.stop();}catch(RuntimeException ignored){}try{recorder.release();}catch(RuntimeException ignored){}recorder=null;}
     }

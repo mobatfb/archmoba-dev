@@ -194,7 +194,7 @@ public final class FloatingVisionService extends Service {
                     long now=SystemClock.elapsedRealtime();if(lastFrame==0)activeSince=now;lastFrame=now;attempts=0;
                     publish(mode,"Cámara "+cameraName()+" activa · "+(curious()?acousticReason:"autónoma"));
                     if(now-lastSampleAt>=500){
-                        lastSampleAt=now;byte[] sample=sampleLuma(image);
+                        lastSampleAt=now;SignalBuffers.image(image);byte[] sample=sampleLuma(image);
                         if(sample!=null){
                             BodyProgram policy=BodyRuntime.program();if(policy!=null)attention.configure(policy.visionDwell,policy.visionIdle,policy.visionMax,policy.visionMotion);
                             VisionAttention.Result result=attention.observe(sample,now);
@@ -251,6 +251,7 @@ public final class FloatingVisionService extends Service {
         publish(STARTING,reason+" · reintento automático");scheduleOpen(delay);
     }
     private void releaseCamera(){
+        SignalBuffers.clearImage();
         generation++;opening=false;lastFrame=0;activeSince=0;lastSampleAt=0;attention.clear();motion=brightness=contrast=0;
         if(session!=null){try{session.close();}catch(RuntimeException ignored){}session=null;}
         if(camera!=null){try{camera.close();}catch(RuntimeException ignored){}camera=null;}
