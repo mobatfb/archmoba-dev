@@ -412,6 +412,9 @@ class SearchBigFile(ttk.Frame):
                 )
             elif kind == "error":
                 self.status_var.set("Error durante el escaneo: " + str(data))
+            elif kind == "deleted":
+                successes, errors = data
+                self._finish_delete(successes, errors)
             elif kind == "done":
                 folders, checked, found, skipped, cancelled, limited = data
                 self.found_total = found
@@ -567,7 +570,13 @@ class SearchBigFile(ttk.Frame):
                     successes.append(iid)
                 except Exception as exc:
                     errors.append(f"{path}: {exc}")
-            self.events.put((self.session, "deleted", (successes, errors)))
+            # La cola está acotada: no bloquear indefinidamente el cierre.
+            while not self.closed:
+                try:
+                    self.events.put((self.session, "deleted", (successes, errors)), timeout=0.2)
+                    break
+                except queue.Full:
+                    continue
 
         threading.Thread(target=worker, daemon=True).start()
         return "break"
