@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#0a0e11" />
+    <title>WATITA · Demo del viaje</title>
+    <link rel="stylesheet" href="src/estilos.css" />
+    <script defer src="assets/iconos.js"></script>
+    <script defer src="src/escenas.js"></script>
+    <script defer src="src/app.js"></script>
+  </head>
+  <body>
+    <div
+      id="watita-viaje"
+      class="viz-dotted-background"
+      lang="es"
+      role="region"
+      aria-label="Demo interactiva de WATITA para Android"
+    >
+      <div class="wt">
+        <img id="wt-emblem" alt="" hidden src="assets/watita.png" />
+        <div class="screen" id="wt-page"></div>
+        <div role="status" aria-live="polite" class="sr" id="wt-announce"></div>
+      </div>
+    </div>
+    <noscript>Activa JavaScript para probar el viaje de WATITA.</noscript>
+  </body>
+</html>

@@ -2,7 +2,9 @@
 
 **Graba cinco segundos. Descubre en qué se convirtió tu momento anterior.**
 
-[Plan y lista de tareas](./PLAN.md) · [Proyecto Android](../apkbdev/projects/watita/)
+[Demo interactiva](./demo/) · [Plan y lista de tareas](./PLAN.md) · [Proyecto Android](../apkbdev/projects/watita/)
+
+Para probar el viaje, descarga [watita.html](./demo/watita.html) y ábrelo en el navegador. La [guía de la demo](./demo/README.md) indica dónde editar las escenas, el diseño y las reglas de grabación.
 
 ## Identidad visual
 

@@ -1,0 +1,867 @@
+/* Marco para abrir la demo fuera del chat. */
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: #0a0e11;
+  color: #f9fbf6;
+}
+.viz-dotted-background {
+  background-image: radial-gradient(circle, #ffffff24 0.8px, transparent 0.8px);
+  background-size: 16px 16px;
+  background-position: center;
+}
+.cursor-interaction {
+  cursor: pointer;
+}
+
+/* Estilos de la demo. */
+#watita-viaje {
+  display: grid;
+  place-items: start center;
+  width: 100%;
+  padding: 12px 0;
+  isolation: isolate;
+}
+#watita-viaje * {
+  box-sizing: border-box;
+}
+#watita-viaje [hidden] {
+  display: none !important;
+}
+#watita-viaje .wt {
+  --ink: #f9fbf6;
+  --mute: #b5bebd;
+  --lime: #c0fc46;
+  --green: #84ee67;
+  --base: #0a0e11;
+  --tile: #171d21;
+  --line: #2a3237;
+  --safe: 20px;
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  min-width: 0;
+  width: min(100%, 390px);
+  border-radius: 30px;
+  background: var(--base);
+  color: var(--ink);
+  box-shadow:
+    0 8px 36px #0002,
+    0 0 0 1px #ffffff18;
+  font:
+    400 15px/1.4 system-ui,
+    -apple-system,
+    'Segoe UI',
+    sans-serif;
+  letter-spacing: -0.015em;
+  text-align: left;
+  container-type: inline-size;
+  touch-action: manipulation;
+  color-scheme: dark;
+}
+#watita-viaje :is(h1, h2, h3, p, form, figure) {
+  margin: 0;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+}
+#watita-viaje .wt button {
+  margin: 0;
+  appearance: none;
+  min-height: 44px;
+  min-width: 44px;
+  border: 0;
+  background: none;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  vertical-align: middle;
+  font: inherit;
+  font-weight: 650;
+  color: inherit;
+  letter-spacing: inherit;
+  text-align: center;
+  border-radius: 14px;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    transform 0.16s,
+    background-color 0.16s,
+    opacity 0.16s;
+}
+#watita-viaje button:active:not(:disabled) {
+  transform: scale(0.965);
+}
+#watita-viaje .wt button:focus-visible {
+  outline: 3px solid #8bc9fe;
+  outline-offset: 1px;
+}
+#watita-viaje .wt button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+#watita-viaje .wt button:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+#watita-viaje .wt svg.lucide {
+  flex: none;
+  display: inline-block;
+  vertical-align: middle;
+  stroke-width: 1.9;
+}
+#watita-viaje .wt .filled svg {
+  fill: currentColor;
+}
+#watita-viaje .wt .lime {
+  color: var(--lime);
+}
+#watita-viaje .wt .muted {
+  color: var(--mute);
+}
+#watita-viaje .wt .small {
+  font-size: 12px;
+  letter-spacing: 0;
+  line-height: 1.45;
+}
+#watita-viaje .wt .label {
+  font-size: 11px;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+  font-weight: 750;
+}
+#watita-viaje .wt .flex {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+#watita-viaje .wt .between {
+  justify-content: space-between;
+}
+#watita-viaje .wt .center {
+  justify-content: center;
+  text-align: center;
+}
+#watita-viaje .wt .v {
+  display: flex;
+  flex-flow: column;
+  gap: 12px;
+}
+#watita-viaje .wt .wide {
+  width: 100%;
+}
+#watita-viaje .wt .grow {
+  flex: 1;
+  min-width: 0;
+}
+#watita-viaje .wt .time {
+  font-variant-numeric: tabular-nums;
+}
+#watita-viaje .wt .cta {
+  min-height: 51px;
+  padding: 10px 16px;
+  border-radius: 16px;
+  background: var(--lime);
+  color: #11190b;
+  font-size: 16px;
+  font-weight: 750;
+}
+#watita-viaje .wt .soft {
+  padding: 10px 14px;
+  background: var(--tile);
+  font-size: 14px;
+  color: var(--ink);
+  border: 1px solid var(--line);
+}
+#watita-viaje .wt .link {
+  font-size: 13px;
+  color: var(--mute);
+  padding: 0 6px;
+}
+#watita-viaje .wt .title {
+  font-size: 25px;
+  line-height: 1.12;
+  font-weight: 780;
+  letter-spacing: -0.045em;
+  text-wrap: balance;
+}
+#watita-viaje .wt .subtitle {
+  font-size: 18px;
+  line-height: 1.2;
+  font-weight: 750;
+  letter-spacing: -0.03em;
+  text-wrap: balance;
+}
+#watita-viaje .wt .scene {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+}
+#watita-viaje .wt .scene:is([data-mode='raw'], [data-mode='mix']) {
+  object-fit: cover;
+}
+#watita-viaje .wt .bubble svg.lucide {
+  width: 28px;
+  height: 28px;
+}
+#watita-viaje .wt .navitem svg.lucide {
+  width: 22px;
+  height: 22px;
+}
+#watita-viaje .wt .name svg.lucide {
+  width: 21px;
+  height: 21px;
+}
+#watita-viaje .screen {
+  min-height: 596px;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  isolation: isolate;
+}
+#watita-viaje .splash {
+  position: relative;
+  background: #080c0e;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  min-height: 615px;
+  isolation: isolate;
+}
+#watita-viaje .splash .backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+}
+#watita-viaje .splash .backdrop:after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    to bottom,
+    #06090b11,
+    transparent 36%,
+    #070b0f55 48%,
+    #080c0efc 64%,
+    #080c0e 84%
+  );
+}
+#watita-viaje .splash .hero-logo {
+  display: block;
+  width: 61%;
+  max-width: 235px;
+  height: auto;
+  aspect-ratio: 1;
+  object-fit: contain;
+  margin: 40px auto 35px;
+  filter: drop-shadow(0 0 20px #cdff372e) drop-shadow(0 12px 9px #09102dbf);
+}
+#watita-viaje .splash .join {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  width: 100%;
+  min-width: 0;
+  gap: 14px;
+  text-align: center;
+  padding: 0 26px 24px;
+}
+#watita-viaje .splash .join > * {
+  min-width: 0;
+}
+#watita-viaje .join .label {
+  line-height: 1.4;
+}
+#watita-viaje .join .intro {
+  display: grid;
+  gap: 9px;
+  margin-bottom: 7px;
+}
+#watita-viaje .join .name {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid #46524f;
+  background: #141b1d;
+  border-radius: 17px;
+  min-height: 56px;
+  padding: 2px 4px 2px 15px;
+  color: var(--lime);
+  font-size: 19px;
+}
+#watita-viaje .wt .name button {
+  color: var(--mute);
+}
+#watita-viaje .join .name:focus-within {
+  border-color: var(--lime);
+  box-shadow: 0 0 0 3px #c0fc4617;
+}
+#watita-viaje .name input {
+  background: none;
+  color: var(--ink);
+  font:
+    550 17px/1.4 system-ui,
+    sans-serif;
+  min-width: 0;
+  flex: 1;
+  border: none;
+  outline: 0;
+  padding: 6px 0;
+  caret-color: var(--lime);
+}
+#watita-viaje .name input::placeholder {
+  font-weight: 400;
+  color: #98a5a6;
+}
+#watita-viaje .error {
+  color: #ffb8a1;
+  font-size: 13px;
+}
+#watita-viaje .mast {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 15px var(--safe) 9px;
+}
+#watita-viaje .word {
+  font-size: 20px;
+  font-weight: 920;
+  line-height: 1;
+  font-style: italic;
+  letter-spacing: -0.065em;
+  color: var(--lime);
+}
+#watita-viaje .mast img {
+  width: 32px;
+  height: 32px;
+  object-fit: contain;
+}
+#watita-viaje .clock {
+  color: #bccec8;
+  letter-spacing: 0.03em;
+  font-size: 12px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 500;
+}
+#watita-viaje .navigation {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 2px;
+  padding: 7px 10px 13px;
+  border-bottom: 1px solid #fff1;
+}
+#watita-viaje .wt .navitem {
+  flex-direction: column;
+  gap: 6px;
+  color: var(--mute);
+  font-size: 12px;
+  font-weight: 530;
+}
+#watita-viaje .navitem .ring {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border: 1.5px solid #9de95a85;
+  border-radius: 50%;
+  background: #111917;
+  overflow: hidden;
+}
+#watita-viaje .wt .navitem[aria-pressed='true'] {
+  color: var(--lime);
+  font-weight: 700;
+}
+#watita-viaje .navitem[aria-pressed='true'] .ring {
+  background: #253817;
+  border: 2px solid var(--lime);
+  box-shadow: 0 0 14px #aeff421f;
+}
+#watita-viaje .avatar {
+  display: inline-block;
+  flex: none;
+  isolation: isolate;
+  position: relative;
+  border-radius: 50%;
+  overflow: hidden;
+  background: #0a1012;
+  aspect-ratio: 1;
+  width: 42px;
+}
+#watita-viaje .avatar img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+#watita-viaje .wt .pic {
+  width: 54px;
+  box-shadow:
+    0 0 0 2px #111,
+    0 0 0 3px #b5fa52;
+}
+#watita-viaje .wt .pic-small {
+  width: 32px;
+  box-shadow:
+    0 0 0 1px #111,
+    0 0 0 2px #bbff5b;
+}
+#watita-viaje .profile {
+  padding: 17px var(--safe) 16px;
+  display: grid;
+  gap: 16px;
+}
+#watita-viaje .handle {
+  font-size: 19px;
+  font-weight: 710;
+  letter-spacing: -0.04em;
+  overflow-wrap: anywhere;
+}
+#watita-viaje .stats {
+  display: grid;
+  grid-template-columns: 1fr 1.35fr 1fr;
+  align-items: center;
+  text-align: center;
+}
+#watita-viaje .stats > div + div {
+  border-inline-start: 1px solid var(--line);
+}
+#watita-viaje .stats b {
+  display: block;
+  color: var(--ink);
+  font-size: 19px;
+  font-weight: 720;
+  line-height: 1.1;
+}
+#watita-viaje .stats span {
+  color: var(--mute);
+  font-size: 12px;
+}
+#watita-viaje .art {
+  position: relative;
+  isolation: isolate;
+  background: #102025;
+  overflow: hidden;
+  flex: none;
+}
+#watita-viaje .wt .art > .scene {
+  z-index: -2;
+}
+#watita-viaje .art:before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(0deg, #040808f2, #04080888 21%, transparent 48%);
+}
+#watita-viaje .portal {
+  margin: 0 13px 15px;
+  border-radius: 22px;
+  min-height: 293px;
+  display: flex;
+  flex: 1;
+  align-items: stretch;
+  justify-content: space-between;
+  flex-direction: column;
+}
+#watita-viaje .wt .portal-tap {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  min-height: 270px;
+  flex: 1;
+  padding: 0 15px 18px;
+  justify-content: flex-end;
+  border-radius: 20px;
+}
+#watita-viaje .wt .bubble {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--lime);
+  color: #0a1107;
+  width: 60px;
+  height: 60px;
+  box-shadow:
+    0 0 0 5px #c3ff512a,
+    0 0 35px #a2ff4b5c;
+}
+#watita-viaje .middle {
+  position: absolute;
+  inset-inline-start: 50%;
+  inset-block-start: 39%;
+  transform: translate(-50%, -50%);
+}
+#watita-viaje .wt .portal .small {
+  margin-top: 6px;
+  color: #dde6e5;
+}
+#watita-viaje .sheet {
+  padding: 14px var(--safe) 22px;
+  gap: 14px;
+  display: flex;
+  flex-direction: column;
+}
+#watita-viaje .wt .topline {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) 44px;
+  align-items: center;
+  min-height: 62px;
+  padding: 9px 11px;
+  gap: 4px;
+  text-align: center;
+  font-weight: 680;
+  font-size: 15px;
+}
+#watita-viaje .wt .round {
+  width: 44px;
+  background: #ffffff0d;
+  border-radius: 50%;
+  border: 1px solid #ffffff0d;
+}
+#watita-viaje .cover {
+  height: 247px;
+  display: grid;
+  align-items: end;
+  text-align: center;
+  padding: 20px;
+  position: relative;
+}
+#watita-viaje .cover:before {
+  background:
+    linear-gradient(0deg, var(--base), transparent 36%), linear-gradient(180deg, var(--base), transparent 14%);
+}
+#watita-viaje .durations {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+#watita-viaje .wt .duration {
+  padding: 10px 4px;
+  border: 1px solid #384247;
+  background: #151c1f;
+  border-radius: 14px;
+  font-size: 15px;
+  min-height: 50px;
+  color: #e6eef0;
+}
+#watita-viaje .wt .duration[aria-pressed='true'] {
+  color: var(--lime);
+  background: #202e14;
+  border-color: var(--lime);
+}
+#watita-viaje .wt .note {
+  font-size: 13px;
+  color: var(--mute);
+  line-height: 1.5;
+}
+#watita-viaje .wt .help {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: 13px;
+  color: #cfdbd9;
+  padding-block: 2px;
+}
+#watita-viaje .wt .help svg {
+  margin-top: 2px;
+  color: var(--lime);
+}
+#watita-viaje .wt .mini {
+  padding: 9px 12px;
+  background: #222b26;
+  color: var(--lime);
+  font-size: 13px;
+}
+#watita-viaje .wt .sim {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 11px 12px;
+  background: #142321;
+  color: #a4e9d0;
+  border: 1px dashed #467266;
+  font-size: 13px;
+}
+#watita-viaje .wt .banner {
+  border-radius: 14px;
+  padding: 10px 15px;
+  display: flex;
+  justify-content: space-between;
+  color: var(--lime);
+  background: #233018;
+  font-size: 13px;
+  width: calc(100% - 24px);
+  margin: 10px auto 0;
+}
+#watita-viaje .wt .feedback {
+  color: #fff9cf;
+  text-align: center;
+  padding: 12px 10px;
+  background: #39301b;
+  border-radius: 14px;
+  font-size: 13px;
+}
+#watita-viaje .wt .camera {
+  min-height: 585px;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 26px 20px;
+}
+#watita-viaje .camera:before,
+#watita-viaje .movie:before {
+  background: linear-gradient(180deg, #030911b8, transparent 28%, transparent 58%, #040811e6);
+}
+#watita-viaje .wt .reticle {
+  width: 69%;
+  height: 158px;
+  display: grid;
+  place-items: center;
+  background:
+    linear-gradient(#fffb, #fffb) left top/19px 2px,
+    linear-gradient(#fffb, #fffb) left top/2px 19px,
+    linear-gradient(#fffb, #fffb) right top/19px 2px,
+    linear-gradient(#fffb, #fffb) right top/2px 19px,
+    linear-gradient(#fffb, #fffb) left bottom/19px 2px,
+    linear-gradient(#fffb, #fffb) left bottom/2px 19px,
+    linear-gradient(#fffb, #fffb) right bottom/19px 2px,
+    linear-gradient(#fffb, #fffb) right bottom/2px 19px;
+  background-repeat: no-repeat;
+  font-size: 90px;
+  font-weight: 850;
+  line-height: 1;
+  text-shadow: 0 2px 18px #0007;
+}
+#watita-viaje .wt .live {
+  padding: 7px 12px;
+  border-radius: 20px;
+  display: inline-flex;
+  gap: 7px;
+  align-items: center;
+  background: #081012bf;
+  font-weight: 650;
+  font-size: 13px;
+}
+#watita-viaje .wt .red {
+  background: #cf3642;
+}
+#watita-viaje .wt .shelf {
+  margin: 12px 13px 9px;
+  border-radius: 22px;
+}
+#watita-viaje .movie {
+  isolation: isolate;
+  height: 333px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 16px;
+}
+#watita-viaje .tall {
+  height: 392px;
+}
+#watita-viaje .wt .overlay {
+  color: white;
+  background: #080c128f;
+  border: 1px solid #ffffff3d;
+  border-radius: 50%;
+}
+#watita-viaje .wt .videoplay {
+  display: grid;
+  place-items: center;
+  position: absolute;
+  inset: 48% auto auto 50%;
+  width: 52px;
+  height: 52px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: #060b1166;
+  color: #fff;
+  backdrop-filter: blur(4px);
+  border: 1px solid #ffffff66;
+}
+#watita-viaje .wt .quietplay {
+  opacity: 0.52;
+  border: 0;
+  background: #0005;
+}
+#watita-viaje .wt .short {
+  font-weight: 680;
+  font-size: 14px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+#watita-viaje .bar {
+  height: 4px;
+  width: 100%;
+  border-radius: 4px;
+  background: #ffffff42;
+  overflow: hidden;
+}
+#watita-viaje .bar > div {
+  height: 100%;
+  background: var(--lime);
+  width: 0;
+}
+#watita-viaje .wt .action-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 0 14px 14px;
+}
+#watita-viaje .wt .pager {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  justify-content: flex-end;
+  font-size: 13px;
+  color: #e0e7e4;
+}
+#watita-viaje .wt .liked {
+  color: #ffb3bf;
+  background: #341e28;
+  border-color: #542837;
+}
+#watita-viaje .wt .liker {
+  font-size: 14px;
+  padding: 9px 12px;
+}
+#watita-viaje .wt .blank {
+  min-height: 384px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 25px;
+  gap: 12px;
+}
+#watita-viaje .blank .bubble {
+  box-shadow: none;
+  background: #202d1a;
+  color: var(--lime);
+}
+#watita-viaje .wt .rowlog {
+  display: flex;
+  width: 100%;
+  gap: 12px;
+  text-align: left;
+  padding: 11px 0;
+  border-radius: 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+  justify-content: flex-start;
+}
+#watita-viaje .thumb {
+  position: relative;
+  width: 48px;
+  height: 56px;
+  flex: none;
+  overflow: hidden;
+  border-radius: 10px;
+}
+#watita-viaje .wt .act-title {
+  font-size: 15px;
+  display: block;
+  margin-bottom: 3px;
+}
+#watita-viaje .wt .foot {
+  padding: 0 var(--safe) 18px;
+}
+#watita-viaje .wt .foot .cta {
+  min-height: 46px;
+  font-size: 15px;
+}
+#watita-viaje .wt .expand {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+#watita-viaje .wt .share {
+  background: #18211c;
+  border-radius: 16px;
+  padding: 14px;
+  gap: 8px;
+}
+#watita-viaje .wt .share .cta {
+  padding-inline: 11px;
+  font-size: 14px;
+}
+#watita-viaje .wt .share .link {
+  font-size: 14px;
+}
+#watita-viaje .wt .rail {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  align-items: center;
+}
+#watita-viaje .wt .mini-cover {
+  height: 158px;
+  border-radius: 17px;
+}
+#watita-viaje .wt .no-gap {
+  gap: 4px;
+}
+#watita-viaje .wt .sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+@media (max-width: 430px) {
+  #watita-viaje {
+    padding: 0;
+  }
+}
+@container (max-width:350px) {
+  #watita-viaje .wt .splash .join {
+    padding-inline: 18px;
+  }
+  #watita-viaje .wt .sheet {
+    padding-inline: 16px;
+  }
+  #watita-viaje .wt .hero-logo {
+    margin-top: 40px;
+    margin-bottom: 41px;
+  }
+  #watita-viaje .wt .splash {
+    min-height: 596px;
+  }
+  #watita-viaje .wt .action-row {
+    padding-inline: 10px;
+    gap: 6px;
+  }
+  #watita-viaje .wt .liker {
+    font-size: 13px;
+    padding-inline: 9px;
+  }
+  #watita-viaje .wt .pager {
+    gap: 4px;
+  }
+  #watita-viaje .wt .movie {
+    padding: 14px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #watita-viaje .wt button {
+    transition: none;
+  }
+}

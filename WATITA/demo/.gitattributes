@@ -1,0 +1,5 @@
+original/watita-viaje.html -text -diff linguist-generated=true
+watita.html text eol=lf -diff linguist-generated=true
+*.js text eol=lf
+*.css text eol=lf
+index.html text eol=lf
