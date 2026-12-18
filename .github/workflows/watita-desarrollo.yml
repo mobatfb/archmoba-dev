@@ -1,0 +1,85 @@
+name: WATITA - Desarrollo
+run-name: ${{ startsWith(github.event.head_commit.message, 'WATITA - Generar APK ') && 'WATITA / APK' || 'WATITA / Verificar' }} · ${{ github.run_number }}
+
+on:
+  push:
+    branches: [watita-dev]
+    paths:
+      - 'apkbdev/projects/watita/**'
+      - '.github/workflows/watita-desarrollo.yml'
+      - 'WATITA/solicitud-apk.json'
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Verificar WATITA
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    outputs:
+      apk: ${{ steps.mode.outputs.apk }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Comprobar si se pidió un APK para esta revisión
+        id: mode
+        if: startsWith(github.event.head_commit.message, 'WATITA - Generar APK ')
+        run: |
+          python3 - <<'PY'
+          import json, os, pathlib, subprocess, uuid
+          def git(*args):
+              return subprocess.check_output(['git', *args], text=True).strip()
+          path = 'WATITA/solicitud-apk.json'
+          data = json.loads(pathlib.Path(path).read_text())
+          if (git('diff', '--name-only', 'HEAD^', 'HEAD') != path
+              or git('rev-parse', 'HEAD^') != data['revision']
+              or git('log', '-1', '--format=%s') != 'WATITA - Generar APK ' + str(uuid.UUID(data['solicitud']))):
+              raise SystemExit('Solicitud de APK obsoleta o inválida')
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as dest:
+              print('apk=true', file=dest)
+          PY
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+      - name: Preparar Android
+        run: python3 apkbdev/tools/prepare_sdk.py
+      - name: Compilar y probar el código
+        run: gradle --no-daemon --project-dir apkbdev/projects/watita :app:compileDebugJavaWithJavac :app:testDebugUnitTest
+      - name: Generar APK bajo petición
+        if: steps.mode.outputs.apk == 'true'
+        run: python3 apkbdev/tools/build_apk.py --project watita
+      - uses: actions/upload-artifact@v4
+        if: steps.mode.outputs.apk == 'true'
+        with:
+          name: watita-debug
+          path: apkbdev/dist/watita/watita-debug.apk
+          if-no-files-found: error
+          retention-days: 30
+
+  publish:
+    name: Publicar APK de prueba
+    needs: test
+    if: needs.test.outputs.apk == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: watita-debug
+      - name: Adjuntar la APK al lanzamiento de prueba
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "watita-dev-$GITHUB_RUN_ID" watita-debug.apk \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "WATITA · APK de prueba $GITHUB_RUN_NUMBER" \
+            --notes "Compilación de prueba de watita-dev para $GITHUB_SHA." --prerelease
