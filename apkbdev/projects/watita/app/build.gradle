@@ -1,0 +1,21 @@
+plugins {
+    id 'com.android.application'
+}
+android {
+    namespace 'com.archmoba.watita'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'com.archmoba.watita'
+        minSdk 26
+        targetSdk 33
+        versionCode 1
+        versionName '0.1.0'
+        resValue 'string', 'app_version', "Versión ${versionName}"
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}

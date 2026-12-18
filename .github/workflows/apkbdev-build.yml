@@ -39,6 +39,8 @@ jobs:
             echo 'PROJECT_SLUG=actividades-registro' >> "$GITHUB_ENV"
           elif git diff --name-only HEAD^ HEAD | grep -q '^apkbdev/projects/tvapp/'; then
             echo 'PROJECT_SLUG=tvapp' >> "$GITHUB_ENV"
+          elif ! git diff --quiet HEAD^ HEAD -- apkbdev/projects/watita/; then
+            echo 'PROJECT_SLUG=watita' >> "$GITHUB_ENV"
           fi
 
       - name: Instalar Java 17

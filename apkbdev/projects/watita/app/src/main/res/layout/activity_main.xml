@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/fondo_inicio">
+
+    <ImageView
+        android:id="@+id/emblema"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center"
+        android:layout_marginHorizontal="24dp"
+        android:layout_marginVertical="56dp"
+        android:adjustViewBounds="true"
+        android:maxWidth="224dp"
+        android:maxHeight="224dp"
+        android:background="@drawable/watita_vidrio"
+        android:src="@drawable/watita_emblema"
+        android:contentDescription="@string/app_name" />
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginBottom="24dp"
+        android:text="@string/app_version"
+        android:textColor="#B3C3B3"
+        android:fontFamily="sans-serif-medium"
+        android:letterSpacing="0.08"
+        android:textSize="13sp" />
+</FrameLayout>

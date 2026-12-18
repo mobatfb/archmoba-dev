@@ -13,6 +13,7 @@ El entorno incluye herramientas, configuraciones y plantilla Android nativa Java
 | `tools/doctor.py` | Validar el entorno y las dependencias. |
 | `templates/native-java/` | Plantilla autónoma de nueva app Android. |
 | `projects/orbit-launcher/` | COLIBRÍ v0.21: puntos verdes automaticos que se apagan al abrir la app (permiso opcional de notificaciones) y dock glass al 55% con sensores optimizados. |
+| [`projects/watita/`](projects/watita/) | WATITA, proyecto Android nativo con ícono adaptable. |
 | `tests/` | Pruebas automáticas del generador. |
 | `docs/` | Guías de compilación, ambiente, CI y firma. |
 
@@ -38,7 +39,7 @@ Requiere JDK 17, Gradle 8.7 y Android Command-line Tools instalados en tu ordena
 
 En `Actions > APKBDEV - Android APK Builder > Run workflow`, selecciona la app por el nombre de su carpeta `projects`. Se crea un artifact de GitHub y una **Release de pruebas descargable** por ejecución, si la publicación está permitida por GitHub. La APK debug se firma automáticamente; para producción necesitarás una firma privada estable (ver `docs/FIRMAS.md`).
 
-Los commits a `main` dentro de APKBDEV compilan Orbit como comprobación.
+Los cambios en `projects/watita/` en `main` activan la compilación de WATITA. El flujo compila una sola app por ejecución y usa Orbit como opción predeterminada.
 
 ## Convenciones
 
