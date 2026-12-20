@@ -1350,3 +1350,59 @@ body {
   #watita-viaje .wt .creator-link { padding-right: 7px; }
   #watita-viaje .wt .pager .time { white-space: nowrap; }
 }
+
+/* Perfiles y publicaciones del hosting. */
+#watita-viaje .wt .community-info {
+  margin-top: -5px;
+  text-align: center;
+  color: var(--mute);
+  font-size: 13px;
+}
+#watita-viaje .wt .previous-posts {
+  padding: 13px;
+  background: #121e2b;
+  border: 1px solid #304157;
+  border-radius: 16px;
+  color: #e0eaf2;
+  line-height: 1.4;
+  font-size: 14px;
+}
+#watita-viaje .wt .previous-posts .mini {
+  margin-top: 10px;
+  border-radius: 12px;
+}
+#watita-viaje .wt .creator-name .title { overflow-wrap: anywhere; }
+#watita-viaje .wt .people-row {
+  --people-width: calc((100% - 12px) / 4);
+  grid-template-columns: none;
+  grid-auto-flow: column;
+  grid-auto-columns: var(--people-width);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x proximity;
+  padding-block: 4px 6px;
+  margin-block: -4px -6px;
+  scrollbar-width: thin;
+  scrollbar-color: #486148 transparent;
+}
+#watita-viaje .wt .more-people .people-row {
+  --people-width: calc((100% - 8px) / 3);
+  grid-template-columns: none;
+}
+#watita-viaje .wt .people-row .person {
+  min-width: 0;
+  scroll-snap-align: start;
+}
+#watita-viaje .wt .person > span:last-child {
+  display: block;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#watita-viaje .wt .liker { white-space: nowrap; }
+#watita-viaje .wt .clip-grid { align-items: start; }
+@container (max-width: 370px) {
+  #watita-viaje .wt .action-row .liker { font-size: 12px; gap: 4px; padding-inline: 7px; }
+  #watita-viaje .wt .action-row .pager { font-size: 12px; gap: 2px; }
+}

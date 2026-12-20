@@ -34,7 +34,7 @@
     (txt ? 'role="img" aria-label="' + txt + '"' : 'aria-hidden="true"') +
     '></canvas>';
   const logoImg = (cls) => '<img data-emblem class="' + cls + '" alt="WATITA">';
-  let samples = [], creators = {};
+  let samples = [], sampleCreators = {}, creators = {}, community = [], followers = 0;
   const titles = [
     'El callejón que volaba',
     'Globos sobre el agua',
@@ -85,10 +85,18 @@
       state = payload.estado;
       if (payload.muestras && payload.creadores) {
         samples = Object.entries(payload.muestras).map(([key, p]) => ({key, ...p}));
-        creators = payload.creadores;
+        sampleCreators = payload.creadores;
+      }
+      if (payload.comunidad) {
+        community = Object.entries(payload.comunidad.posts).map(([key, p]) =>
+          ({key, ...p, title: titles[p.v]}));
+        creators = {...payload.comunidad.autores, ...sampleCreators};
+        followers = payload.comunidad.seguidores;
       } else if (!payload.cuenta) {
-        creators = {};
+        creators = sampleCreators = {};
         samples = [];
+        community = [];
+        followers = 0;
       }
       cuenta = payload.cuenta || '';
       correo = payload.correo || '';
@@ -148,6 +156,7 @@
   const mixKeys = (t) =>
     t ? Array.from({ length: Math.max(0, t.count - (t.closed ? 0 : 1)) }, (_, i) => 'm' + (t.first + i)) : [];
   const post = (k) =>
+    community.find((p) => p.key === k) ||
     samples.find((p) => p.key === k) || {
       key: k,
       owner: state.name,
@@ -155,13 +164,21 @@
       title: titles[Number(k.slice(1)) % 4],
     };
   const own = (k) => k.startsWith('m');
-  const feed = () => [...state.shared].reverse().concat(samples.map((p) => p.key));
+  const feed = () => [...community, ...samples].map(p => p.key);
+  // Si el hosting retira un video, su enlace no debe abrir una mezcla inexistente.
+  const favorites = () => {
+    const available = new Set(feed());
+    return state.likes.filter(key => own(key) || available.has(key)).reverse();
+  };
+  const creatorId = p => p.author || p.owner;
+  const handle = id => creators[id]?.alias || id;
+  const hasRecording = p => Boolean(p.camara || state.clips[p.key]);
   const thumb = key => {
     const p = post(key);
     return p.media ? '<img class="scene" src="assets/' + p.media + '.webp" alt="">' : cc(p.v);
   };
   const avatar = (key, cls = '') => {
-    const id = key && !own(key) ? post(key).owner : '';
+    const id = key && !own(key) ? creatorId(post(key)) : '';
     const frame = id ? creators[id]?.cover : state.shared[state.shared.length - 1];
     const art = frame && id !== 'watita' ? thumb(frame) : logoImg('');
     return '<span class="avatar ' + cls + '">' + art + '</span>';
@@ -266,7 +283,7 @@
         '<video muted playsinline autoplay loop poster="assets/cielo.webp" aria-hidden="true"' +
         (prefersLess() ? '' : ' src="assets/cielo.mp4"') + '></video>' +
         '<div class="brand-top">' + logoImg('hero-logo') +
-        '<span class="private-tag">' + i('lock-keyhole', 14) + ' Demo privada</span></div>' +
+        '<span class="private-tag">' + i('globe', 14) + ' Demo social</span></div>' +
         '</div><div class="join"><div class="intro"><span class="label lime">Viajes de 1, 3 o 6 horas</span>' +
         '<h1 class="title">Tu universo te espera</h1>' +
         '<p class="note">Graba 5 segundos y descubre en tu próxima toma cómo se transformó la anterior.</p></div>' +
@@ -277,7 +294,7 @@
         '<div class="flex between"><span class="label lime">WATITA · Demo</span>' +
         btn('cancel-accounts','<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M6 18 18 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>', 'round', 'Cerrar') + '</div>' +
         '<h2 class="title" id="titulo-cuentas">Elige una cuenta</h2>' +
-        '<p class="note" id="explica-cuentas">Son correos de prueba. Cada perfil conserva sus propios viajes y favoritas.</p>' +
+        '<p class="note" id="explica-cuentas">Cada cuenta conserva sus viajes y favoritas. En «Todo» verás lo que comparten los demás.</p>' +
         '<div class="lista-cuentas"></div></dialog>',
       'Continuar con Google en el simulador de WATITA'
     );
@@ -331,10 +348,11 @@
   // La cuenta activa y el perfil visitado siempre se mantienen separados.
   let visiting = '';
   const followed = () => (state.following || []).filter(id => Object.hasOwn(creators, id));
-  const totalLikes = p => p.likes + (liked(p.key) ? 1 : 0);
+  const totalLikes = p => p.comunidad ? p.likes : p.likes + (liked(p.key) ? 1 : 0);
   const gallery = id => {
     const cover = creators[id].cover;
-    const clips = samples.filter(p => p.owner === id && p.key !== cover);
+    const clips = (creators[id].comunidad ? community : samples)
+      .filter(p => creatorId(p) === id && p.key !== cover);
     return [post(cover), ...clips];
   };
   const formatter = new Intl.NumberFormat('es-EC');
@@ -343,16 +361,21 @@
     if (!ids.length) return '';
     return '<section class="people ' + css + '"><h2>' + title + '</h2><div class="people-row">' +
       ids.map(id => btn('visit-' + id,
-        avatar(creators[id].cover, 'creator-mini') + '<span>@' + id + '</span>',
-        'person', 'Ver perfil de @' + id)).join('') + '</div></section>';
+        avatar(creators[id].cover, 'creator-mini') + '<span>@' + handle(id) + '</span>',
+        'person', 'Ver perfil de @' + handle(id))).join('') + '</div></section>';
   }
 
   function renderCreator() {
     const id = visiting, person = creators[id], posts = gallery(id);
-    const isFollowing = followed().includes(id);
+    const isFollowing = followed().includes(id), alias = handle(id);
+    const badge = person.comunidad ? 'Comunidad' : 'Perfil simulado';
+    const identity = person.comunidad
+      ? '<div class="creator-name"><h1 class="title">@' + alias + '</h1></div>'
+      : '<div class="creator-name"><h1 class="title">' + person.name + '</h1>' +
+        '<span class="muted">@' + alias + '</span></div><p class="bio">' + person.bio + '</p>';
     const counter = (n, label) => '<div><b>' + number(n) + '</b><span>' + label + '</span></div>';
     const stats = counter(posts.length, 'Publicaciones') +
-      counter(person.fans + Number(isFollowing), 'Seguidores') +
+      counter(person.fans + Number(isFollowing && !person.comunidad), 'Seguidores') +
       counter(posts.reduce((n, p) => n + totalLikes(p), 0), 'Me gusta');
     const cards = posts.map(p => btn('show-' + p.key,
       thumb(p.key) +
@@ -365,19 +388,18 @@
       '<article class="creator" data-owner="' + id + '"><header class="creator-cover">' +
         thumb(person.cover) + '<div class="flex between">' +
         btn('back-creator', i('chevron-left', 25), 'round', 'Volver') +
-        '<span class="sample-badge">Perfil simulado</span></div></header>' +
+        '<span class="sample-badge">' + badge + '</span></div></header>' +
         '<section class="identity"><div class="portrait-row">' +
         avatar(person.cover, 'creator-photo') +
         btn('follow', i(isFollowing ? 'check' : 'plus', 18) + (isFollowing ? 'Siguiendo' : 'Seguir'),
-          'follow-button', (isFollowing ? 'Dejar de seguir a @' : 'Seguir a @') + id) +
-        '</div><div class="creator-name"><h1 class="title">' + person.name + '</h1>' +
-        '<span class="muted">@' + id + '</span></div><p class="bio">' + person.bio + '</p>' +
+          'follow-button', (isFollowing ? 'Dejar de seguir a @' : 'Seguir a @') + alias) +
+        '</div>' + identity +
         '<div class="stats">' + stats + '</div></section>' +
         '<section class="gallery"><div class="flex between"><h2 class="subtitle">Publicaciones</h2>' +
         '<span class="small muted">' + i('timer', 15) + ' 5 s</span></div>' +
         '<div class="clip-grid">' + cards + '</div></section>' +
         creatorStrip('Más perfiles', other, 'more-people') + '</article>',
-      'Perfil simulado de ' + person.name + ', @' + id
+      'Perfil de @' + alias
     );
     $('[data-do="follow"]').setAttribute('aria-pressed', String(isFollowing));
   }
@@ -391,7 +413,7 @@
     renderCreator();
     $('[data-do="follow"]').focus({preventScroll:true});
     window.scrollTo(0, y);
-    announce((seguir ? 'Ahora sigues a @' : 'Dejaste de seguir a @') + id);
+    announce((seguir ? 'Ahora sigues a @' : 'Dejaste de seguir a @') + handle(id));
   }
 
   // Guarda solo un índice en el historial del navegador. Los datos del
@@ -436,7 +458,7 @@
       renderCreator();
     } else if (view === 'all' || view === 'favorites' || view === 'player') {
       if (view === 'all') collection = feed();
-      if (view === 'favorites') collection = state.likes.slice().reverse();
+      if (view === 'favorites') collection = favorites();
       const clipIndex = collection.indexOf(current);
       pageN = clipIndex === -1 ? Math.min(pageN, collection.length - 1) : clipIndex;
       if (collection.length) mediaView(snap.playing, clipIndex !== -1);
@@ -502,7 +524,9 @@
       : 'Elige por cuánto tiempo recibir avisos';
     const glyph = active() ? (ready ? 'camera' : 'bell-ring') : 'plus';
     const action = active() ? 'resume' : 'go-plan';
-    const stats = [state.trips.length, state.shared.length, state.likes.length]
+    const mine = community.filter(p => own(p.key));
+    const earlier = state.shared.filter(k => !published(k));
+    const stats = [state.trips.length, mine.length, favorites().length]
       .map(
         (n, k) =>
           '<div><b>' + n + '</b><span>' + ['Viajes', 'Publicaciones', 'Favoritas'][k] + '</span></div>',
@@ -516,7 +540,14 @@
       '</h1><div class="small muted correo-activo"></div></div>' +
       btn('logout', 'Salir', 'mini salir', 'Cerrar sesión') + '</div><div class="stats">' +
       stats +
-      '</div></div>';
+      '</div>' +
+      (mine.length ? '<div class="community-info">' +
+        number(followers) + (followers === 1 ? ' seguidor' : ' seguidores') + ' · ' +
+        number(mine.reduce((acc, p) => acc + p.likes, 0)) + ' Me gusta en tus publicaciones</div>' : '') +
+      (state.shared.length ? btn('posted', i('globe', 17) + ' Mis publicaciones', 'soft wide') : '') +
+      (earlier.length ? '<div class="previous-posts"><p>Las publicaciones anteriores solo las ves tú. Elige cuáles quieres compartir.</p>' +
+        btn('previous-posts', 'Revisar anteriores (' + earlier.length + ')', 'mini wide') + '</div>' : '') +
+      '</div>';
     const portal = hero(
       'gate',
       btn(
@@ -535,10 +566,9 @@
     );
     let history = '';
     const historyOffset = active() ? 1 : 0;
-    if (state.trips.length > historyOffset || state.shared.length || (active() && t.count > 1)) {
+    if (state.trips.length > historyOffset || (active() && t.count > 1)) {
       history =
         '<div class="foot v">' +
-        (state.shared.length ? btn('posted', i('globe', 17) + ' Mis publicaciones', 'soft wide') : '') +
         (active() && t.count > 1 ? btn('past', i('play', 17) + ' Mezclas disponibles', 'soft wide') : '') +
         state.trips
           .slice()
@@ -824,7 +854,7 @@
     );
   }
   function activity() {
-    const liked = state.likes.slice().reverse(),
+    const liked = favorites(),
       shared = state.shared.slice().reverse();
     if (!liked.length && !shared.length) return empty('activity');
     const entries = (arr, label) =>
@@ -851,21 +881,25 @@
             .join('') +
           '</section>'
         : '';
-    return '<div class="sheet">' + entries(shared, 'Compartidas') + entries(liked, 'Me gusta') + '</div>';
+    return '<div class="sheet">' + entries(shared.filter(published), 'En Todo') +
+      entries(shared.filter(k => !published(k)), 'Anteriores · Solo para ti') + entries(liked, 'Me gusta') + '</div>';
   }
   const liked = (k) => state.likes.includes(k),
-    published = (k) => state.shared.includes(k);
+    published = k => Boolean(state.publicadas?.[k]),
+    earlierPost = k => state.shared.includes(k) && !published(k);
   const caption = () =>
-    published(current) ? 'Compartida en tu demo' : own(current) ? 'Solo para ti' : 'WATITA';
+    published(current) ? 'Compartida en Todo' : own(current) ? 'Solo para ti' : 'WATITA';
   const autoNext = () => view === 'player' && story && pageN < collection.length - 1;
   function pantalla(p) {
     if (p.media) {
       const src = 'assets/' + p.media;
       return '<video class="scene" playsinline muted preload="metadata" poster="' + src + '.webp" src="api.php?muestra=' + p.key + '&amp;v=3"></video>';
     }
-    if (!state.clips[p.key]) return cc(p.v, 'mix', position, p.title + ', animación de prueba');
-    return '<video class="scene" muted playsinline preload="auto" src="api.php?cuenta=' + encodeURIComponent(cuenta) + '&amp;clip=' + p.key + '"></video>' +
-      cc(p.v, 'mix', position, 'Tu mezcla de cinco segundos') + '<span class="portal-fx"></span>';
+    if (!hasRecording(p)) return cc(p.v, 'mix', position, p.title + ', animación de prueba');
+    const source = own(p.key) ? 'clip' : 'publicacion';
+    return '<video class="scene" muted playsinline preload="auto" src="api.php?cuenta=' +
+      encodeURIComponent(cuenta) + '&amp;' + source + '=' + encodeURIComponent(p.key) + '"></video>' +
+      cc(p.v, 'mix', position, 'Mezcla de cinco segundos') + '<span class="portal-fx"></span>';
   }
   function movie() {
     const p = post(current),
@@ -878,18 +912,19 @@
       pantalla(p) +
       '<div class="flex between">' +
       (isOwn ? '<div class="flex grow">' + author + '</div>'
-        : btn('visit-' + p.owner, author + i('chevron-right', 16), 'creator-link', 'Ver perfil de @' + p.owner)) +
+        : btn('visit-' + creatorId(p), author + i('chevron-right', 16), 'creator-link', 'Ver perfil de @' + p.owner)) +
       '<span class="live time" id="wt-sec">0:05</span></div>' +
       btn('play', i('play', 23), 'videoplay', 'Reproducir') +
       '<figcaption class="v"><div class="v no-gap"><span class="small">' +
-      (isOwn ? caption() : btn('visit-' + p.owner, 'Viaje de @' + p.owner, 'byline', 'Ver perfil de @' + p.owner)) +
+      (isOwn ? caption() : btn('visit-' + creatorId(p), 'Viaje de @' + p.owner, 'byline', 'Ver perfil de @' + p.owner)) +
       '</span><h2 class="subtitle">' +
       p.title +
       '</h2></div><div class="bar"><div id="wt-time"></div></div></figcaption></figure></div>' +
       '<div class="action-row">' +
       btn(
         'love',
-        i('heart', 18) + (liked(current) ? 'Te gusta' : 'Me gusta'),
+        i('heart', 18) + (liked(current) ? 'Te gusta' : 'Me gusta') +
+          (p.comunidad ? ' ' + number(p.likes) : ''),
         'soft liker' + (liked(current) ? ' liked filled' : ''),
         'Me gusta · ' + p.title,
       ) +
@@ -912,21 +947,24 @@
       return (
         '<div class="flex center small lime">' +
         i('check', 15) +
-        ' Compartida en Todo · Avatar actualizado</div>'
+        ' Visible para las demás cuentas en Todo</div>'
       );
-    if (question && liked(current))
+    if (question && (liked(current) || earlierPost(current)))
       return (
-        '<div class="v share"><h3 class="subtitle">¿Compartir en Todo?</h3><p class="small muted">Solo tú verás esta publicación de prueba. El segundo 3 será tu nuevo avatar.</p><div class="flex">' +
+        '<div class="v share"><h3 class="subtitle">¿Compartir en Todo?</h3><p class="small muted">' +
+        'Las demás cuentas de esta web podrán ver tu ' +
+        (hasRecording(post(current)) ? 'grabación de 5 segundos y su mezcla' : 'mezcla') +
+        ' con tu usuario @' + state.name + ', incluso desde otros dispositivos.</p><div class="flex">' +
         btn('publish', i('send', 16) + ' Compartir', 'cta grow') +
         btn('private', 'Solo para mí', 'link grow') +
         '</div></div>'
       );
-    if (liked(current))
+    if (liked(current) || earlierPost(current))
       return (
         '<div class="flex between"><span class="small muted">' +
         (savedPrivately ? 'Guardada en privado' : 'Solo para ti') +
         '</span>' +
-        btn('ask-share', i('send', 16) + ' Compartir', 'mini') +
+        btn('ask-share', i('send', 16) + ' Compartir en Todo', 'mini') +
         '</div>'
       );
     return '<div class="small muted center">Al dar «Me gusta» podrás compartir esta mezcla.</div>';
@@ -945,7 +983,7 @@
     $('#wt-sec').textContent = '0:0' + Math.ceil(5 - position);
     const canvas = $('.movie>canvas');
     if (redraw && canvas) paint(canvas, post(current).v, position, 'mix');
-    if (canvas && state.clips[current]) {
+    if (canvas && hasRecording(post(current))) {
       const k = Math.max(0, Math.min(1, (position - 1.68) / 1.29));
       const radio = 84 * k * k * (3 - 2 * k);
       canvas.style.clipPath = 'circle(' + radio + '% at 50% 46%)';
@@ -1099,7 +1137,7 @@
     if (!await api('favorita', {id: current})) return;
     if (depth === 0) forgetVisits();
     if (view === 'favorites' && found) {
-      collection = state.likes.slice().reverse();
+      collection = favorites();
       if (!collection.length) return go('favorites');
       pageN = Math.min(pageN, collection.length - 1);
       return mediaView(true);
@@ -1109,13 +1147,13 @@
     mediaView(resume && !question, true);
     announce(found ? 'Se quitó de Favoritas' : 'En Favoritas');
   }
-  // Compartir solo afecta al perfil y al feed de esta demo.
+  // La confirmación expresa también se aplica a las publicaciones de versiones anteriores.
   async function publish() {
-    if (!question || !own(current) || !liked(current) || published(current)) return;
-    if (!await api('compartir', {id: current})) return;
+    if (!question || !own(current) || (!liked(current) && !earlierPost(current)) || published(current)) return;
+    if (!await api('compartir', {id: current, alcance: 'todo'})) return;
     question = false;
     mediaView(false, true);
-    announce('Compartida en esta demo. Se actualizó tu avatar con el segundo tres.');
+    announce('Compartida en Todo. Las otras cuentas ya pueden ver tu mezcla.');
   }
   function go(target, restoring = false) {
     if (!restoring) forgetVisits();
@@ -1132,7 +1170,7 @@
     }
     if (social.includes(view)) {
       if (view === 'all' || view === 'favorites') {
-        collection = view === 'all' ? feed() : state.likes.slice().reverse();
+        collection = view === 'all' ? feed() : favorites();
         pageN = 0;
         if (collection.length) return mediaView(true);
       }
@@ -1208,7 +1246,11 @@
     if (action.startsWith('show-')) return openCreatorClip(action.slice(5));
     if (action === 'back-creator' || action === 'go-creator') return backVisit();
     if (action === 'follow') return toggleFollowing();
-    if (action.startsWith('tab-')) return go(action.slice(4));
+    if (action.startsWith('tab-')) {
+      // Al volver a Todo se ven también los cambios hechos en otros dispositivos.
+      if (await api('leer')) go(action.slice(4));
+      return;
+    }
     if (action.startsWith('go-')) {
       if (view === 'offer' && active()) modeBefore = t.times[t.turn];
       return go(action.slice(3));
@@ -1251,7 +1293,11 @@
       return j?.count ? showCollection(mixKeys(j), 0, 'profile', false, true) : go('profile');
     }
     if (action === 'past') return showCollection(mixKeys(t), 0, 'profile', false, true);
-    if (action === 'posted') return showCollection(state.shared.slice().reverse(), 0, 'profile');
+    if (action === 'posted' || action === 'previous-posts') {
+      const keys = action === 'posted' ? state.shared : state.shared.filter(earlierPost);
+      window.scrollTo(0, 0);
+      return showCollection(keys.slice().reverse(), 0, 'profile');
+    }
     if (action.startsWith('watch-')) {
       forgetVisits();
       window.scrollTo(0, 0);

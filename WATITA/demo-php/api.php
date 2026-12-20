@@ -9,6 +9,7 @@ require __DIR__ . '/src/almacen.php';
 require __DIR__ . '/src/creadores.php';
 require __DIR__ . '/src/viajes.php';
 require __DIR__ . '/src/cuentas.php';
+require __DIR__ . '/src/comunidad.php';
 
 try {
     $metodo = $_SERVER['REQUEST_METHOD'];
@@ -26,6 +27,11 @@ try {
     $cuentas = cuentasDePrueba($base);
     if (in_array($metodo, ['GET', 'HEAD'], true)) {
         $actual = seleccionActual($base);
+        if (isset($_GET['publicacion'])) {
+            comprobar(isset($cuentas[$actual]) && ($_GET['cuenta'] ?? '') === $actual
+                && is_string($_GET['publicacion']), 'Recurso no disponible.', 404);
+            servirPublicacion($raiz, $_GET['publicacion']);
+        }
         $clave = $_GET['clip'] ?? null;
         comprobar(isset($cuentas[$actual]) && ($_GET['cuenta'] ?? '') === $actual && is_string($clave),
             'Recurso no disponible.', 404);
@@ -83,7 +89,16 @@ try {
     if ($accion !== 'leer') {
         comprobar(($_POST['rev'] ?? '') === (string)$p['rev'],
             'Tu viaje cambió en otra pestaña. Recarga para continuar.', 409);
-        modificar($p, $accion, $_POST);
+        $idSocial = $_POST['id'] ?? '';
+        $externa = is_string($idSocial) && (
+            ($accion === 'favorita' && str_starts_with($idSocial, 'v')) ||
+            ($accion === 'seguir' && str_starts_with($idSocial, 'u'))
+        );
+        modificar($p, $accion, $_POST, $externa ? comunidad($raiz, $p) : []);
+        // Una página antigua que promete visibilidad privada nunca publica por accidente.
+        $publicar = $accion === 'compartir' && ($_POST['alcance'] ?? '') === 'todo';
+        if ($publicar || $externa) registrarParticipante($raiz, $dir, $p);
+        if ($publicar) publicarMezcla($p, $idSocial);
         if ($accion === 'toma' && $_POST['modo'] === 'camara') {
             $key = 'm' . (array_sum(array_column($p['trips'], 'count')) - 1);
             $ext = recibirVideo($key, $dir, $raiz, (int)$config['espacio_mb']);
@@ -100,8 +115,11 @@ try {
             throw $e;
         }
     }
-    fclose($lock);
     $respuesta = ['estado' => $p, 'ahora' => ahora($p), 'cuenta' => $actual, 'correo' => $cuentas[$actual]['correo']];
+    if (in_array($accion, ['leer', 'compartir', 'favorita', 'seguir'], true)) {
+        $respuesta['comunidad'] = comunidad($raiz, $p);
+    }
+    fclose($lock);
     if ($accion === 'leer') {
         $respuesta['creadores'] = CREADORES;
         $respuesta['muestras'] = MUESTRAS;

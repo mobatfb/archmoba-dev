@@ -1,4 +1,4 @@
-WATITA · Demo PHP v3.1 · Viajes y avisos
+WATITA · Demo PHP v3.2 · Publicaciones entre cuentas
 
 Acceso de prueba
 
@@ -13,10 +13,28 @@ un correo de ejemplo. Para personalizarlo en el hosting puedes definir la
 variable de entorno WATITA_CORREO_BRYAN. Cualquier visitante de la demo
 que abra el selector verá la dirección configurada.
 
+Compartir entre cuentas
+
+1. Abre una mezcla revelada de tu viaje y pulsa «Me gusta». Elige «Compartir»
+   para que aparezca en «Todo» y en tu perfil público. Si usaste la cámara,
+   otras cuentas podrán ver tanto la grabación de cinco segundos como su
+   mezcla. «Solo para mí» la deja en tus favoritas sin publicarla.
+2. Tus publicaciones de versiones anteriores permanecen privadas. Para mostrar
+   una, abre «Mi perfil», pulsa «Revisar anteriores», busca la mezcla y toca
+   «Compartir en Todo». Confirma con «Compartir». Puedes repetirlo con cada una.
+3. Entra con otra cuenta y toca «Todo». Las publicaciones más recientes van
+   primero. Si ya estás en «Todo», toca la pestaña otra vez para actualizar.
+   Pulsa el nombre del autor para ver sus publicaciones o seguirlo.
+4. También funciona en otros navegadores y dispositivos que abran la misma
+   instalación. Los perfiles públicos muestran el alias, las publicaciones
+   y los contadores de seguidores y «Me gusta». Las demás tomas, los viajes
+   y las listas de favoritas y seguidos quedan en cada perfil de prueba.
+   El selector de acceso sigue siendo una simulación.
+
 Visitar a otros creadores
 
 1. En «Todo», toca la foto o el nombre de un creador encima del video.
-   También puedes elegir una de las cuatro fotos de «Explora perfiles».
+   También puedes deslizar la fila «Explora perfiles» y elegir una foto.
 2. Prueba con @celin. Toca «Seguir» y abre «El gol del jaguar». Usa las
    flechas o desliza a los lados para ver sus otras dos publicaciones.
 3. Toca «Me gusta» para guardar el video en «Favoritas». Con «Volver al
@@ -26,8 +44,8 @@ Visitar a otros creadores
    Para dejar de seguir a alguien, abre su perfil y vuelve a tocar «Siguiendo».
 
 Los creadores @watita, @luna.ec, @celin y @maria.ec son ficticios. Sus cifras
-iniciales son de ejemplo. Las interacciones solo cambian para tu cuenta de
-prueba. Las 12 publicaciones duran cinco segundos cada una. La demo incluye
+iniciales son de ejemplo. Solo para esos cuatro perfiles las interacciones
+se calculan por cuenta. Sus 12 publicaciones duran cinco segundos. Hay
 tres videos de WATITA y nueve animaciones que se dibujan en el navegador.
 No hace falta activar la cámara ni iniciar un viaje para visitar los perfiles.
 Cada cuenta de acceso conserva sus grabaciones por separado.
@@ -46,10 +64,10 @@ Instalar en cPanel
 
 Actualizar una instalación existente
 
-El parche de viajes se instala sobre la demo PHP v3. Extrae el parche en
-la carpeta de WATITA y reemplaza los archivos que incluye. Conserva el
-selector de cuentas, la configuración, los recursos y los datos guardados.
-Recarga la página para usar el nuevo calendario.
+El parche v3.2 se instala sobre la demo PHP v3 de perfiles o v3.1 de viajes.
+Incluye los avisos de viaje y las publicaciones entre cuentas. Reemplaza los
+archivos incluidos y recarga la página. No modifica src/cuentas.php, config.php
+ni los videos guardados. Para instalar desde cero, usa la versión completa.
 
 Guarda una copia de la aplicación y de watita_datos. Extrae el ZIP dentro de
 la carpeta donde ya está el index.php de WATITA. Si antes lo tenías en
@@ -93,12 +111,14 @@ Datos de la demo
 PHP crea watita_datos junto a public_html, fuera del sitio público. Cada
 instalación guarda la selección del navegador en seleccion.json y cada perfil
 tiene su propio perfil.json y sus tomas de video. El ZIP viene sin datos de uso.
-Los efectos se dibujan en el navegador. Las escenas de prueba no suben videos.
+El índice privado comunidad/ permite localizar los perfiles participantes.
+No hay una segunda copia de los videos. Los efectos se dibujan en el navegador.
+Las escenas de prueba no suben videos.
 
 El navegador conserva una cookie durante 180 días desde la última apertura.
 Cambiar de navegador, cerrar una ventana de incógnito o borrar la cookie puede
 dejar tus perfiles anteriores sin acceso. Elegir el mismo correo en otro
-dispositivo abre un perfil independiente.
+dispositivo abre un perfil independiente, aunque el alias sea el mismo.
 
 Este selector simulado no verifica identidades. Quien use el mismo navegador
 podrá entrar en los perfiles de prueba. Si quieres limitar las visitas, activa

@@ -32,13 +32,14 @@ function revelada(array $p, string $key): bool {
     return false;
 }
 
-function modificar(array &$p, string $accion, array $entrada): void {
+function modificar(array &$p, string $accion, array $entrada, array $red = []): void {
     $hora = ahora($p);
     comprobar($p['name'] !== '', 'Selecciona una cuenta de prueba.', 409);
     if ($accion === 'seguir') {
         $id = $entrada['id'] ?? '';
         $seguir = $entrada['seguir'] ?? '';
-        comprobar(is_string($id) && isset(CREADORES[$id]), 'Elige un perfil de muestra.');
+        comprobar(is_string($id) && (isset(CREADORES[$id]) || isset($red['autores'][$id])),
+            'Elige un perfil disponible.');
         comprobar(in_array($seguir, ['0', '1'], true), 'Elige si quieres seguir el perfil.');
         $lista = $p['following'] ?? [];
         if ($seguir === '1') {
@@ -51,7 +52,9 @@ function modificar(array &$p, string $accion, array $entrada): void {
     }
     if ($accion === 'favorita' || $accion === 'compartir') {
         $key = $entrada['id'] ?? '';
-        comprobar(is_string($key) && revelada($p, $key), 'La mezcla aún no está disponible.', 409);
+        comprobar(is_string($key) && (revelada($p, $key)
+            || ($accion === 'favorita' && isset($red['posts'][$key]))),
+            'La mezcla aún no está disponible.', 409);
         $favorita = in_array($key, $p['likes'], true);
         if ($accion === 'favorita') {
             if ($favorita) {
@@ -60,7 +63,8 @@ function modificar(array &$p, string $accion, array $entrada): void {
                 $p['likes'][] = $key;
             }
         } else {
-            comprobar($favorita && str_starts_with($key, 'm'), 'Primero dale Me gusta a una mezcla tuya.');
+            comprobar(($favorita || in_array($key, $p['shared'], true)) && str_starts_with($key, 'm'),
+                'Primero dale Me gusta a una mezcla tuya.');
             if (!in_array($key, $p['shared'], true)) $p['shared'][] = $key;
         }
         return;
