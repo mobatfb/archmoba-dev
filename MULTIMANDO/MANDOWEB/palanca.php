@@ -636,8 +636,9 @@ if (is_readable($cssFile)) {
  .control-deck{min-height:310px}
 }
 </style>
-<script src="assets/mando-recovery.js?v=2.2.4" defer></script>
-<script src="control.php?v=6.2.0" defer></script>
+<link rel="stylesheet" href="assets/layout-v7.css?v=7.0.0">
+<script src="assets/mando-v7.js?v=7.0.0" defer></script>
+<script src="assets/gamepad-v7.js?v=7.0.0" defer></script>
 <script src="assets/futureo-stream-v3.js?v=3.0.0" defer></script>
 </head>
 <body>
@@ -645,7 +646,14 @@ if (is_readable($cssFile)) {
   <header class="app-header">
     <div class="brand"><div class="brand-mark" aria-hidden="true">M<span class="brand-spark"></span></div>
       <div><strong>MULTIMANDO</strong><small>CONTROL REMOTO WEB</small></div></div>
-    <div class="connection-pill" id="connectionPill" role="status"><span class="pulse"></span><span id="connectionText">SIN CONEXIÓN</span></div>
+    <div class="header-tools">
+      <div class="turn-clock" id="turnClock" role="status"><strong id="timeLeft">--:--</strong><small id="clockStatus">SIN TURNO</small></div>
+      <div class="connection-pill" id="connectionPill" title="Estado de conexión"><span class="pulse"></span><span id="connectionText">SIN CONEXIÓN</span></div>
+      <button type="button" class="header-icon" id="openKeys" title="Configurar teclado" aria-label="Configurar teclado">⌨</button>
+      <button type="button" class="header-icon" id="openGamepad" title="Configurar mando físico" aria-label="Configurar mando físico"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M10 9h12c4 0 7 7 7 12 0 4-3 5-6 2l-3-3h-8l-3 3c-3 3-6 2-6-2 0-5 3-12 7-12Z"/><path d="M10 12v7m-3.5-3.5h7m8-2h.1m3 4h.1"/></svg></button>
+      <button type="button" class="header-icon" id="rotateLayout" title="Girar pantalla" aria-label="Girar pantalla"><svg viewBox="0 0 32 32" aria-hidden="true"><rect x="10" y="5" width="12" height="22" rx="2" transform="rotate(-35 16 16)"/><path d="M3 17A13 13 0 0 1 14 3m-5 0 5 0-1 5M29 15A13 13 0 0 1 18 29m5 0-5 0 1-5"/></svg></button>
+      <button type="button" class="header-icon" id="fullScreen" title="Pantalla completa" aria-label="Pantalla completa"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M4 12V4h8m8 0h8v8M4 20v8h8m8 0h8v-8"/></svg></button>
+    </div>
   </header>
 
   <section class="connect-panel" aria-label="Conectar control remoto">
@@ -668,7 +676,9 @@ if (is_readable($cssFile)) {
 
   <section class="status-hud" aria-label="Estado de tu control">
     <div class="stat"><span>MI CONTROL</span><strong id="mySlot">—</strong><small id="myStatus">Sin asignar</small></div>
-    <div class="stat"><span>TIEMPO RESTANTE</span><strong class="mono" id="timeLeft">--:--</strong><small id="clockStatus">Definido por el anfitrión</small></div>
+    <div class="slot-strip" role="group" aria-label="Preferencia de mando virtual">
+      <?php for ($slot = 1; $slot <= 8; $slot++): ?><button type="button" class="slot-button" data-slot="<?= $slot ?>" aria-pressed="false" title="Preferir mando <?= $slot ?>"><?= $slot ?></button><?php endfor; ?>
+    </div>
     <div class="stat"><span>EN ESPERA</span><strong class="mono" id="queueCount">—</strong><small id="myQueuePosition">Sin conexión</small></div>
   </section>
 
@@ -687,7 +697,7 @@ if (is_readable($cssFile)) {
   <section class="control-deck" aria-label="Palanca y botones remotos">
     <div class="deck-header">
       <div class="deck-title"><span class="tiny-led"></span><strong>PALANCA DIGITAL</strong><small id="roomId">SALA —</small></div>
-      <div class="deck-badges"><button type="button" class="keys-config-btn" id="openKeys" title="Personalizar teclas del mando">TECLAS</button><span id="gamepadStatus">TECLADO · TÁCTIL</span><span class="slot-indicator" id="slotIndicator">SIN TURNO</span></div>
+      <div class="deck-badges"><span id="gamepadStatus">TECLADO · TÁCTIL</span><span class="slot-indicator" id="slotIndicator">SIN TURNO</span></div>
     </div>
     <div class="controls" id="controllerArea">
       <div class="joystick-zone">
@@ -766,6 +776,17 @@ if (is_readable($cssFile)) {
     <div id="keyGrid" class="key-grid" aria-label="Asignación de teclas"></div>
     <p id="keyMessage" class="key-message" role="status">Configuración lista.</p>
     <div class="key-dialog-foot"><button id="resetKeys" type="button">RESTAURAR TECLAS</button><button type="button" id="saveKeys">LISTO</button></div>
+  </dialog>
+  <dialog id="gamepadDialog" class="key-dialog" aria-labelledby="gamepadTitle">
+    <div class="key-dialog-head"><div><strong id="gamepadTitle">CONFIGURAR MANDO FÍSICO</strong><small>USB / Bluetooth · pulsa un botón del mando para detectarlo.</small></div><button type="button" class="key-dialog-close" id="closeGamepad">CERRAR</button></div>
+    <label class="pad-setting">Dispositivo <select id="padDevice"><option value="">Sin mando detectado</option></select></label>
+    <p class="key-instructions">Selecciona una acción y mueve el eje o presiona el botón físico. Suelta todos los controles antes de aprender otra acción.</p>
+    <div id="padMapping" class="key-grid"></div>
+    <label class="pad-setting">Zona muerta <input id="padDeadzone" type="range" min="0" max="40" value="17"><output id="padDeadValue">17%</output></label>
+    <label class="pad-setting">Sensibilidad <input id="padSensitivity" type="range" min="25" max="200" step="5" value="100"><output id="padSensValue">100%</output></label>
+    <label class="pad-setting"><input id="padHideTouch" type="checkbox"> Ocultar el mando virtual (ampliar juego)</label>
+    <p id="padMessage" class="key-message" role="status"></p>
+    <div class="key-dialog-foot"><button id="padReset" type="button">RESTAURAR</button><button id="padSave" type="button">GUARDAR</button></div>
   </dialog>
   <footer><span class="footer-system">SOLO CONTROL REMOTO · JUGADORES, COLA Y TURNOS ADMINISTRADOS POR PYTHON</span><span class="footer-credit">Idea original: Bryan Paredes Gracia (FUTUREO - RYANEXX)</span></footer>
 </main>

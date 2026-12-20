@@ -219,3 +219,6 @@ el anfitrion v1.8.1 de la carpeta ANFITRION. Los paquetes ZIP originales
 contienen una frase privada para descifrar palanca.enc; esa frase NO esta
 en GitHub y debe conservarse en el servidor de despliegue. Para instalar
 en el hosting, publica el contenido de esta carpeta en la ruta web actual.
+
+## MANDOWEB 7.0.0
+Consulta [instalación y cambios de v7](README_V7.md). Para el reloj continuo y el estado de los ocho mandos, usa el anfitrión v2.4.7.

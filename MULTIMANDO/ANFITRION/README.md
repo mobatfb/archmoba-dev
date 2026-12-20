@@ -50,3 +50,6 @@ Usa los dispositivos vJoy configurados en Windows y es la variante destinada a *
 - No ejecutar los dos anfitriones a la vez atendiendo a la misma sala web.
 - FUTUREO VJOY (driver nuevo experimental) es otro proyecto, en `../FUTUREO_VJOY/`, y no sustituye estas variantes.
 - Solo se renombraron y guardaron los dos archivos. No se modifico su codigo fuente.
+
+## FUTUREO v2.4.7 — turnos continuos
+[Descargar anfitrión v2.4.7](MULTIMANDO_FUTUREO_Anfitrion_v2_4_7.py). Usa MANDOWEB 7.0.0 para mostrar el tiempo restante, los puestos y el turno libre. La regla de pausa sin cola de versiones previas se sustituye por cuenta descendente continua tras activación, sin expulsión al llegar a cero mientras nadie espera. Conserva los drivers y dependencias anteriores.
