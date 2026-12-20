@@ -636,9 +636,9 @@ if (is_readable($cssFile)) {
  .control-deck{min-height:310px}
 }
 </style>
-<link rel="stylesheet" href="assets/layout-v7.css?v=7.0.0">
-<script src="assets/mando-v7.js?v=7.0.0" defer></script>
-<script src="assets/gamepad-v7.js?v=7.0.0" defer></script>
+<link rel="stylesheet" href="assets/layout-v7.css?v=7.0.3">
+<script src="assets/mando-v7.js?v=7.0.3" defer></script>
+<script src="assets/gamepad-v7.js?v=7.0.1" defer></script>
 <script src="assets/futureo-stream-v3.js?v=3.0.0" defer></script>
 </head>
 <body>
@@ -743,7 +743,7 @@ if (is_readable($cssFile)) {
         </div>
         <div class="aux-buttons">
           <button class="aux-btn" type="button" data-action="select" title="SELECT: tecla Retroceso (Backspace)">SELECT</button>
-          <button class="aux-btn aux-primary" type="button" data-action="start">START</button>
+          <button class="aux-btn aux-primary" type="button" data-action="start" title="START / PAUSA">PAUSA</button>
         </div>
         <span class="micro-hint">WASD · U I O / J K L</span>
       </div>

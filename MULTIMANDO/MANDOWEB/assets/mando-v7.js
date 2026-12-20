@@ -402,14 +402,27 @@ document.querySelectorAll("[data-slot]").forEach(b=>b.addEventListener("click",(
 window.MMGamepad={allowed,release,mode:()=>mode,touchActive:()=>stickPointer!==null||(mode==="analog"&&[...keyHeld].some(k=>["ar","ab","iz","de"].includes(keymap[k]))),
  press:a=>press(a,"pad"),lift:a=>lift(a,"pad"),axes:(x,y,force=false)=>stickPointer===null&&![...keyHeld].some(k=>["ar","ab","iz","de"].includes(keymap[k]))&&axes(x,y,force)};
 let layoutOverride=null;
-const coarse=matchMedia("(pointer:coarse)");
 function applyLayout(){
  const physical=innerWidth>=innerHeight?"horizontal":"vertical";
  const desired=layoutOverride||physical;
  document.documentElement.dataset.mmLayout=desired;
- document.documentElement.dataset.mmRotate=coarse.matches&&physical!==desired?(desired==="horizontal"?"cw":"ccw"):"none";
+ const touch=matchMedia("(pointer:coarse)").matches;
+ document.documentElement.dataset.mmRotate=touch&&physical!==desired?(desired==="horizontal"?"cw":"ccw"):"none";
 }
-el("rotateLayout")?.addEventListener("click",()=>{release();layoutOverride=document.documentElement.dataset.mmLayout==="horizontal"?"vertical":"horizontal";applyLayout();});
+el("rotateLayout")?.addEventListener("click",async()=>{
+ release();
+ const current=document.documentElement.dataset.mmLayout;
+ const desired=current==="horizontal"?"vertical":"horizontal";
+ layoutOverride=desired;
+ applyLayout();
+ // Orientation lock is optional: most mobile browsers only permit it in
+ // fullscreen and Safari may not expose it. The responsive layout still works.
+ try{
+  if(screen.orientation?.lock && document.fullscreenElement){
+   await screen.orientation.lock(desired);
+  }
+ }catch{}
+});
 el("fullScreen")?.addEventListener("click",async()=>{
  try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen();}
  catch{say(u.feedback,"El navegador no permite modo de pantalla completa.");}

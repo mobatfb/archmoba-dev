@@ -68,8 +68,102 @@ html[data-mm-rotate="ccw"] .app-shell{transform:translate(-50%,-50%) rotate(-90d
 .aux-buttons{flex:none;height:25px;min-height:0;gap:4px;display:flex;align-items:center}
 .aux-btn{height:24px;width:min(48%,100px);font-size:10px;padding:0}
 [hidden]{display:none!important}
+
+/* Los botones auxiliares nunca se recortan: SELECT y PAUSA ocupan una fila
+   propia debajo de A/B/X/Y/L/R. */
+.action-zone{
+  display:grid;
+  grid-template-rows:minmax(0,1fr) auto;
+  align-items:center;
+  justify-items:center;
+  overflow:visible;
+}
+.action-zone .action-buttons{
+  grid-row:1;
+  height:auto;
+  min-height:0;
+  max-height:100%;
+  align-self:center;
+}
+.action-zone .aux-buttons{
+  grid-row:2;
+  width:100%;
+  height:30px;
+  min-height:30px;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  position:relative;
+  z-index:4;
+}
+.action-zone .aux-btn{
+  display:grid;
+  place-items:center;
+  visibility:visible;
+  opacity:1;
+}
+
 /* Horizontal and desktop: game canvas takes center, touch zones flank it. */
-html[data-mm-layout="horizontal"] .app-shell{grid-template-columns:minmax(0,1fr) minmax(0,2.75fr) minmax(0,1fr);grid-template-rows:auto auto auto minmax(0,1fr)}
+html[data-mm-layout="horizontal"] .app-shell{
+  grid-template-columns:minmax(0,1fr) minmax(0,2.75fr) minmax(0,1fr);
+  grid-template-rows:auto auto auto minmax(0,1fr);
+}
+html[data-mm-layout="horizontal"] .app-header,
+html[data-mm-layout="horizontal"] .connect-panel,
+html[data-mm-layout="horizontal"] .status-hud{
+  grid-column:1/-1;
+}
+html[data-mm-layout="horizontal"] .connect-panel{
+  grid-row:2;
+  display:flex;
+  align-items:center;
+  width:100%;
+  min-width:0;
+  min-height:0;
+  flex-wrap:nowrap;
+  white-space:nowrap;
+  overflow:hidden;
+}
+html[data-mm-layout="horizontal"] .nickname-field{
+  flex:1 1 auto;
+  min-width:0;
+}
+html[data-mm-layout="horizontal"] .nickname-field input{
+  min-width:0;
+  max-width:none;
+  width:100%;
+}
+html[data-mm-layout="horizontal"] .connect-tools{
+  flex:0 0 auto;
+  display:flex;
+  align-items:center;
+  flex-wrap:nowrap;
+  white-space:nowrap;
+}
+html[data-mm-layout="horizontal"] .connect-tools > *{
+  flex:0 0 auto;
+  white-space:nowrap;
+}
+html[data-mm-layout="horizontal"] .status-hud{
+  grid-row:3;
+  display:flex;
+  align-items:center;
+  width:100%;
+  min-width:0;
+  min-height:0;
+}
+html[data-mm-layout="horizontal"] .status-hud .stat{
+  display:none;
+}
+html[data-mm-layout="horizontal"] .slot-strip{
+  width:100%;
+  flex:1 1 auto;
+  grid-template-columns:repeat(8,minmax(0,1fr));
+}
+html[data-mm-layout="horizontal"] .slot-button{
+  width:100%;
+  min-width:0;
+}
 html[data-mm-layout="horizontal"] .control-deck,html[data-mm-layout="horizontal"] .controls{display:contents}
 html[data-mm-layout="horizontal"] .joystick-zone{grid-column:1;grid-row:4;background:#0c1c30;border-radius:8px}
 html[data-mm-layout="horizontal"] .action-zone{grid-column:3;grid-row:4;background:#0c1c30;border-radius:8px}
@@ -77,6 +171,77 @@ html[data-mm-layout="horizontal"] .futureo-stream-panel{grid-column:2;grid-row:4
 html[data-mm-layout="horizontal"] .direction-mode-option{font-size:clamp(6px,4.2cqw,10px)}
 html[data-mm-layout="vertical"] .direction-mode-option{font-size:clamp(7px,4.5cqw,11px)}
 html[data-mm-layout="horizontal"] .app-header{display:flex}
+html[data-mm-layout="horizontal"] .action-zone .action-buttons{
+  height:auto;
+  max-height:calc(100% - 34px);
+}
+html[data-mm-layout="horizontal"] .action-zone .aux-buttons{
+  margin-top:0;
+}
+/* v7.0.2: en horizontal, encabezado y conexión comparten la primera línea.
+   La fila siguiente queda reservada para los mandos 1–8. */
+html[data-mm-layout="horizontal"] .app-shell{
+  grid-template-columns:minmax(108px,.82fr) minmax(0,2.15fr) auto;
+  grid-template-rows:auto auto minmax(0,1fr);
+}
+html[data-mm-layout="horizontal"] .app-header{
+  display:contents;
+}
+html[data-mm-layout="horizontal"] .app-header .brand{
+  grid-column:1;
+  grid-row:1;
+  align-self:center;
+  min-width:0;
+}
+html[data-mm-layout="horizontal"] .app-header .header-tools{
+  grid-column:3;
+  grid-row:1;
+  align-self:center;
+}
+html[data-mm-layout="horizontal"] .connect-panel{
+  grid-column:2;
+  grid-row:1;
+  align-self:center;
+  width:100%;
+  min-width:0;
+  min-height:0;
+  padding:3px;
+  gap:3px;
+  flex-wrap:nowrap;
+  white-space:nowrap;
+  overflow:hidden;
+}
+html[data-mm-layout="horizontal"] .connect-panel .nickname-field{
+  flex:1 1 auto;
+  min-width:0;
+}
+html[data-mm-layout="horizontal"] .connect-panel .connect-tools{
+  flex:0 0 auto;
+  display:flex;
+  flex-wrap:nowrap;
+  gap:3px;
+  white-space:nowrap;
+}
+html[data-mm-layout="horizontal"] .connect-panel .connect-tools > *{
+  flex:0 0 auto;
+  white-space:nowrap;
+}
+html[data-mm-layout="horizontal"] .status-hud{
+  grid-column:1/-1;
+  grid-row:2;
+}
+html[data-mm-layout="horizontal"] .futureo-stream-panel{
+  grid-column:2;
+  grid-row:3;
+}
+html[data-mm-layout="horizontal"] .joystick-zone{
+  grid-column:1;
+  grid-row:3;
+}
+html[data-mm-layout="horizontal"] .action-zone{
+  grid-column:3;
+  grid-row:3;
+}
 html.mm-hide-touch .app-shell{grid-template-rows:auto auto auto minmax(0,1fr)}
 html.mm-hide-touch .control-deck,html.mm-hide-touch .joystick-zone,html.mm-hide-touch .action-zone{display:none!important}
 html.mm-hide-touch .futureo-stream-panel{grid-column:1/-1;grid-row:4}
@@ -87,3 +252,92 @@ html.mm-hide-touch .futureo-stream-panel{grid-column:1/-1;grid-row:4}
 #padMapping button.listening{border-color:#6be9ff;background:#215877}
 @media(max-width:390px){.brand-mark{display:none}.brand strong{font-size:11px}.header-tools{gap:2px}.header-icon{width:26px;height:28px}.turn-clock{max-width:90px}.turn-clock small{font-size:7px}}
 @media(prefers-reduced-motion:reduce){.turn-clock.urgent{animation:none}}
+
+/* v7.0.3: mobile orientation safety.
+   Keep the layout fixed to the visible viewport. Some browsers shift a
+   90-degree transformed panel out of view and show only a black backdrop. */
+html,body{
+  width:100%; height:100%;
+  min-height:0;
+  overflow:hidden;
+}
+.app-shell,
+html[data-mm-rotate="cw"] .app-shell,
+html[data-mm-rotate="ccw"] .app-shell{
+  position:fixed;
+  inset:0;
+  top:0;
+  left:0;
+  transform:none;
+  width:100vw;
+  height:100vh;
+  width:100dvw;
+  height:100dvh;
+  margin:0;
+  min-height:0;
+  max-height:none;
+}
+/* Preserve all controls when using the horizontal layout in a mobile browser. */
+html[data-mm-layout="horizontal"] .app-shell{
+  grid-template-rows:minmax(0,auto) minmax(0,auto) minmax(0,1fr);
+}
+html[data-mm-layout="horizontal"] .app-header .brand,
+html[data-mm-layout="horizontal"] .connect-panel,
+html[data-mm-layout="horizontal"] .app-header .header-tools{
+  overflow:visible;
+}
+html[data-mm-layout="horizontal"] .header-tools,
+html[data-mm-layout="horizontal"] .connect-panel,
+html[data-mm-layout="horizontal"] .connect-tools{
+  flex-wrap:nowrap;
+  white-space:nowrap;
+}
+html[data-mm-layout="horizontal"] .header-tools{
+  min-width:0;
+  justify-content:flex-end;
+}
+html[data-mm-layout="horizontal"] .nickname-field input{min-width:0;}
+
+/* 7.0.3b: centered manual rotation, using the actual viewport edges.
+   The translate() is applied before rotate() about the top-left corner. */
+html[data-mm-rotate="cw"] .app-shell,
+html[data-mm-rotate="ccw"] .app-shell{
+  position:fixed;
+  top:0;left:0;
+  --screen-w:100dvh;
+  --screen-h:100dvw;
+  width:100vh;
+  height:100vw;
+  width:100dvh;
+  height:100dvw;
+  inset:auto;
+  transform-origin:0 0;
+}
+html[data-mm-rotate="cw"] .app-shell{
+  transform:translateX(100vw) rotate(90deg);
+  transform:translateX(100dvw) rotate(90deg);
+}
+html[data-mm-rotate="ccw"] .app-shell{
+  transform:translateY(100vh) rotate(-90deg);
+  transform:translateY(100dvh) rotate(-90deg);
+}
+/* The previous mobile margins moved SELECT and PAUSA under the screen. */
+html[data-mm-layout="vertical"] .joystick-zone,
+html[data-mm-layout="vertical"] .action-zone{
+  margin:0!important;
+  align-self:stretch;
+  justify-self:stretch;
+  height:100%;
+}
+html[data-mm-layout="vertical"] .joystick-zone,
+html[data-mm-layout="vertical"] .action-zone{
+  transform:none!important;
+}
+html[data-mm-layout="vertical"] .action-zone .aux-buttons{
+  margin-top:0;
+}
+/* Neutralize legacy phone offsets also when the content is manually rotated. */
+html[data-mm-layout] .joystick-zone,
+html[data-mm-layout] .action-zone{
+  transform:none!important;
+}

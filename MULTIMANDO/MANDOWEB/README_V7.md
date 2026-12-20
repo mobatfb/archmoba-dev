@@ -17,3 +17,11 @@ El nuevo cliente parte del código de rescate existente, que es legible y no req
 `node tests/test_mando_v7.cjs`: simulación de estado, orientación, mando físico, remapeo, cuenta y neutralización.
 `python MULTIMANDO_FUTUREO_Anfitrion_v2_4_7.py --selftest`: pruebas del árbitro, FIFO, capacidad, recuperación y streaming sin driver real.
 La prueba en dispositivos reales, hosting PHP y transmisión en vivo debe ejecutarse después de instalar; el entorno de desarrollo no contiene PHP operativo ni un navegador ejecutable.
+
+## Ajustes 7.0.1, 7.0.2 y 7.0.3
+- Primera linea horizontal: MULTIMANDO, nombre, AUTO, CONECTAR, SALIR, reloj e iconos.
+- Segunda linea horizontal: los mandos 1 a 8.
+- SELECT y PAUSA visibles en vertical y horizontal. PAUSA conserva la accion START.
+- Giro virtual centrado con origen en el borde visible, sin desplazar el mando fuera de la pantalla.
+- Ajuste de desplazamientos antiguos de palanca y botones en celulares.
+- Para instalar, reemplaza los archivos del parche en la raiz de MANDOWEB, sin carpeta contenedora.
