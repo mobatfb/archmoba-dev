@@ -41,10 +41,11 @@ const AvisosViaje = (() => {
     registro = r;
     return r;
   }
-  async function cambiar(cuenta) {
+  async function cambiar(cuenta, social = false) {
     if (activos(cuenta)) {
       guardar(clave(cuenta), '0');
-      actualizar('', '', 0);
+      if (social) retirarSocial();
+      else actualizar('', '', 0);
       return 'Seguirás viendo los avisos dentro de WATITA.';
     }
     try {
@@ -53,7 +54,8 @@ const AvisosViaje = (() => {
       if (permiso !== 'granted') return 'Sin permiso. Los avisos aparecerán dentro de WATITA.';
       await preparar();
       guardar(clave(cuenta), '1');
-      return 'Recibirás un aviso cuando te toque grabar.';
+      return social ? 'Recibirás avisos de Me gusta y seguidores mientras WATITA esté abierta.'
+        : 'Recibirás un aviso cuando te toque grabar.';
     } catch {
       return 'Este navegador solo mostrará avisos dentro de WATITA.';
     }
@@ -85,5 +87,42 @@ const AvisosViaje = (() => {
       }
     } catch { /* Aunque falle el aviso del sistema, la invitación sigue en pantalla. */ }
   }
-  return {soporte, activos, cambiar, actualizar};
+  const etiqueta = 'watita-actividad';
+  let perfil = '';
+  async function retirarSocial() {
+    if (!soporte) return;
+    try {
+      const r = registro || await navigator.serviceWorker.getRegistration(scope);
+      if (!r?.active || r.scope !== scope) return;
+      for (const n of await r.getNotifications({tag: etiqueta})) {
+        if (n.tag === etiqueta && (!perfil || n.data?.cuenta !== perfil ||
+            !activos('actividad-' + perfil))) n.close();
+      }
+    } catch { /* La bandeja de la web sigue disponible. */ }
+  }
+  function seleccionar(cuenta) {
+    if (perfil === cuenta) return;
+    perfil = cuenta;
+    retirarSocial();
+  }
+  function novedades(id, lista) {
+    const key = clave('actividad-' + id) + ':ultimo';
+    const ultimo = Number(leer(key) || 0);
+    if (!lista.length || lista[0].id <= ultimo) return [];
+    guardar(key, String(lista[0].id));
+    return lista.filter(n => !n.leida && n.id > ultimo);
+  }
+  async function notificar(cuenta, id, body) {
+    if (!activos('actividad-' + cuenta)) return;
+    try {
+      const r = await preparar();
+      if (perfil !== cuenta || !activos('actividad-' + cuenta)) return;
+      await r.showNotification('WATITA · Actividad', {
+        body, icon: new URL('assets/watita.png', location.href).href,
+        tag: etiqueta, renotify: true, data: {cuenta, id}
+      });
+      if (perfil !== cuenta) retirarSocial();
+    } catch { /* El aviso se conserva en Actividad. */ }
+  }
+  return {soporte, activos, cambiar, actualizar, seleccionar, novedades, notificar};
 })();

@@ -10,6 +10,7 @@ require __DIR__ . '/src/creadores.php';
 require __DIR__ . '/src/viajes.php';
 require __DIR__ . '/src/cuentas.php';
 require __DIR__ . '/src/comunidad.php';
+require __DIR__ . '/src/notificaciones.php';
 
 try {
     $metodo = $_SERVER['REQUEST_METHOD'];
@@ -70,6 +71,22 @@ try {
         pantallaDeAcceso($cuentas);
     }
     $dir = carpetaCuenta($raiz, $token, $actual);
+    if ($accion === 'avisos' || $accion === 'leidas') {
+        $b = $accion === 'leidas'
+            ? marcarLeidas($dir, (int)($_POST['hasta'] ?? 0))
+            : leerBandeja($dir);
+        $cambio = ($_POST['version'] ?? '') !== (string)$b['version'];
+        $datos = ['cuenta' => $actual, 'bandeja' => $cambio ? $b : null];
+        if ($cambio && $accion === 'avisos') {
+            $red = comunidad($raiz, leerPerfil($dir . '/perfil.json'));
+            $datos['seguidores'] = $red['seguidores'];
+            $datos['totales'] = [];
+            foreach ($red['posts'] as $clave => $post) {
+                if (str_starts_with($clave, 'm')) $datos['totales'][$clave] = $post['likes'];
+            }
+        }
+        respuesta($datos);
+    }
     $archivo = $dir . '/perfil.json';
     $lock = bloqueo(carpeta($dir) . '/viaje.lock');
     $p = leerPerfil($archivo);
@@ -86,6 +103,7 @@ try {
     $anterior = $p;
     actualizar($p);
     $nuevoVideo = null;
+    $externa = false;
     if ($accion !== 'leer') {
         comprobar(($_POST['rev'] ?? '') === (string)$p['rev'],
             'Tu viaje cambió en otra pestaña. Recarga para continuar.', 409);
@@ -114,6 +132,14 @@ try {
             if ($nuevoVideo !== null) @unlink($nuevoVideo);
             throw $e;
         }
+        if ($externa) {
+            try {
+                notificarReaccion($raiz, $anterior, $p, $accion, $idSocial);
+            } catch (Throwable $e) {
+                // La reacción ya se guardó. Repetirla podría quitar el Me gusta.
+                error_log('WATITA: no se pudo guardar el aviso. ' . $e->getMessage());
+            }
+        }
     }
     $respuesta = ['estado' => $p, 'ahora' => ahora($p), 'cuenta' => $actual, 'correo' => $cuentas[$actual]['correo']];
     if (in_array($accion, ['leer', 'compartir', 'favorita', 'seguir'], true)) {
@@ -121,6 +147,7 @@ try {
     }
     fclose($lock);
     if ($accion === 'leer') {
+        $respuesta['bandeja'] = leerBandeja($dir);
         $respuesta['creadores'] = CREADORES;
         $respuesta['muestras'] = MUESTRAS;
     }

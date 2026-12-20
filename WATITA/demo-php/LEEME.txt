@@ -1,4 +1,4 @@
-WATITA · Demo PHP v3.2 · Publicaciones entre cuentas
+WATITA · Demo PHP v3.3 · Notificaciones de Me gusta y seguidores
 
 Acceso de prueba
 
@@ -64,8 +64,8 @@ Instalar en cPanel
 
 Actualizar una instalación existente
 
-El parche v3.2 se instala sobre la demo PHP v3 de perfiles o v3.1 de viajes.
-Incluye los avisos de viaje y las publicaciones entre cuentas. Reemplaza los
+El parche v3.3 funciona sobre la demo PHP v3, v3.1 y v3.2. Incluye los avisos
+de viaje, las publicaciones entre cuentas y las notificaciones. Reemplaza los
 archivos incluidos y recarga la página. No modifica src/cuentas.php, config.php
 ni los videos guardados. Para instalar desde cero, usa la versión completa.
 
@@ -93,7 +93,28 @@ Probar un viaje
    enseguida, incluso si cerraste el anterior sin grabar. Cada cuenta puede
    tener un viaje activo a la vez. Los anteriores quedan en «Mi perfil».
 
-Notificaciones
+Notificaciones de Me gusta y seguidores
+
+«Actividad» muestra los avisos recibidos por la cuenta seleccionada. El número
+verde indica cuántos quedan sin leer. Pulsa el aviso de un Me gusta para abrir
+el video. Si el nuevo seguidor tiene publicaciones, puedes abrir su perfil.
+Usa «Marcar como leídas» para quitar el contador sin borrar los avisos.
+
+Puedes probarlo desde un segundo navegador o cambiando de cuenta. Comparte
+una mezcla de Bryan. Entra como Sol, pulsa «Me gusta» en ese video y sigue
+a Bryan. Al regresar a Bryan, abre «Actividad» para ver ambos avisos.
+
+La web comprueba los cambios cada ocho segundos mientras está activa. En
+«Actividad» puedes pulsar «Activar avisos del navegador» si usas HTTPS y tu
+navegador lo permite. La opción es independiente de los avisos del viaje.
+Con la página cerrada o suspendida, revisa los avisos al regresar a la cuenta
+en el navegador original. El selector de Google sigue siendo simulado.
+
+Se guardan hasta 100 avisos por perfil en notificaciones.json. Solo cuentan
+las interacciones nuevas de otras cuentas en tus publicaciones y perfil.
+Al retirar un Me gusta o dejar de seguir, desaparece el aviso correspondiente.
+
+Avisos del viaje
 
 Deja abierta la página de WATITA para recibir los avisos. Cada uno dura tres
 minutos y ofrece una sola toma. Los avisos aparecen dentro de la demo.

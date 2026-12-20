@@ -16,12 +16,12 @@ iniciarNavegador();
   <meta name="theme-color" content="#080e15">
   <title>WATITA · Tu viaje</title>
   <link rel="icon" href="assets/watita.png">
-  <link rel="stylesheet" href="src/estilos.css?v=5">
+  <link rel="stylesheet" href="src/estilos.css?v=6">
   <script defer src="assets/iconos.js"></script>
   <script defer src="src/escenas.js?v=3"></script>
   <script defer src="src/camara.js?v=2"></script>
-  <script defer src="src/avisos.js?v=4"></script>
-  <script defer src="src/app.js?v=5"></script>
+  <script defer src="src/avisos.js?v=6"></script>
+  <script defer src="src/app.js?v=6"></script>
 </head>
 <body>
   <main id="watita-viaje" aria-label="WATITA">
@@ -32,6 +32,7 @@ iniciarNavegador();
       </div>
       <div id="wt-announce" role="status" aria-live="polite" class="sr"></div>
       <div id="wt-status" role="status" hidden></div>
+      <button type="button" id="wt-social" hidden></button>
     </div>
   </main>
   <noscript>Activa JavaScript para probar WATITA.</noscript>

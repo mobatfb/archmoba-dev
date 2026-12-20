@@ -1406,3 +1406,48 @@ body {
   #watita-viaje .wt .action-row .liker { font-size: 12px; gap: 4px; padding-inline: 7px; }
   #watita-viaje .wt .action-row .pager { font-size: 12px; gap: 2px; }
 }
+
+/* Notificaciones privadas de Actividad. */
+#watita-viaje .wt [data-do="tab-activity"] { position:relative; }
+#watita-viaje .activity-count {
+  position:absolute; top:-2px; left:calc(50% + 9px); min-width:21px;
+  padding:0 4px; border-radius:14px; font:800 11px/18px "DM Sans",sans-serif;
+  background:var(--lime); color:#142008; border:2px solid var(--base);
+}
+#watita-viaje .alert-section {
+  padding:12px var(--safe) 18px; border-bottom:1px solid #ffffff16;
+}
+#watita-viaje .alert-heading {
+  display:flex; align-items:center; justify-content:space-between; gap:6px; min-height:44px;
+}
+#watita-viaje .wt .alert-read, #watita-viaje #wt-inbox summary {
+  color:var(--lime); font-size:12px; cursor:pointer;
+}
+#watita-viaje #wt-inbox summary { padding:12px 0; }
+#watita-viaje .wt .alert-row, #watita-viaje .wt #wt-social {
+  display:flex; text-align:left; align-items:center; justify-content:flex-start;
+  padding:13px 12px; gap:11px; border-radius:16px; width:100%; color:var(--ink);
+  font-size:14px; line-height:1.4; font-weight:550; overflow-wrap:anywhere;
+}
+#watita-viaje .wt .alert-row { margin:5px 0; color:#ced8df; }
+#watita-viaje .wt .alert-row.fresh {
+  background:#12222a; color:var(--ink); box-shadow:inset 3px 0 var(--lime);
+}
+#watita-viaje .alert-icon {
+  width:36px; height:36px; flex-shrink:0; display:grid; place-items:center;
+  border-radius:50%; background:#213326; color:var(--lime);
+}
+#watita-viaje .alert-icon.love { color:#ffa4b9; background:#402330; }
+#watita-viaje .alert-icon.love svg { fill:currentColor; }
+#watita-viaje .alert-date {
+  display:block; font-size:12px; font-weight:450; color:var(--mute); margin-top:3px;
+}
+#watita-viaje #wt-social-opt { margin-top:15px; }
+#watita-viaje #wt-social-opt p { font-size:12px; margin-top:8px; }
+#watita-viaje .wt #wt-social {
+  position:fixed; z-index:8; top:max(12px,env(safe-area-inset-top)); left:50%;
+  transform:translateX(-50%); width:min(92vw,414px); background:#14242e;
+  border:1px solid #51636f; box-shadow:0 9px 30px #0009;
+}
+#watita-viaje .wt #wt-social[hidden] { display:none; }
+#watita-viaje .wt .alert-row > svg, #watita-viaje #wt-social > svg {flex-shrink:0;}

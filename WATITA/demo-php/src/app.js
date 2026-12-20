@@ -98,7 +98,10 @@
         community = [];
         followers = 0;
       }
+      const previous = cuenta;
       cuenta = payload.cuenta || '';
+      if (cuenta !== previous) resetInbox();
+      updateInbox(payload.bandeja);
       correo = payload.correo || '';
       cuentas = payload.cuentas || {};
       base = payload.ahora;
@@ -219,6 +222,8 @@
     notice('');
     page.innerHTML = html;
     root.dataset.screen = view;
+    updateBadge();
+    if (['activity', 'record', 'offer', 'saving', 'login'].includes(view)) hideToast();
     if ($('.correo-activo')) $('.correo-activo').textContent = correo;
     if (!['player', 'all', 'favorites'].includes(view)) window.scrollTo(0, 0);
     page.querySelectorAll('[data-emblem]').forEach((n) => {
@@ -260,6 +265,7 @@
             '" class="navitem cursor-interaction"><span class="ring">' +
             (k === 1 ? avatar() : i(images[k], 23)) +
             '</span>' +
+            (key === 'activity' ? '<span class="activity-count" hidden></span>' : '') +
             names[k] +
             '</button>',
         )
@@ -541,9 +547,7 @@
       btn('logout', 'Salir', 'mini salir', 'Cerrar sesión') + '</div><div class="stats">' +
       stats +
       '</div>' +
-      (mine.length ? '<div class="community-info">' +
-        number(followers) + (followers === 1 ? ' seguidor' : ' seguidores') + ' · ' +
-        number(mine.reduce((acc, p) => acc + p.likes, 0)) + ' Me gusta en tus publicaciones</div>' : '') +
+      (mine.length ? '<div class="community-info">' + reactionSummary(mine) + '</div>' : '') +
       (state.shared.length ? btn('posted', i('globe', 17) + ' Mis publicaciones', 'soft wide') : '') +
       (earlier.length ? '<div class="previous-posts"><p>Las publicaciones anteriores solo las ves tú. Elige cuáles quieres compartir.</p>' +
         btn('previous-posts', 'Revisar anteriores (' + earlier.length + ')', 'mini wide') + '</div>' : '') +
@@ -853,10 +857,142 @@
       '</div>'
     );
   }
+  // Los avisos de la comunidad no reservan el reproductor ni el reloj del viaje.
+  const toast = root.querySelector('#wt-social');
+  let inbox = {version: -1, lista: []}, toastTimer, polling = false, generation = 0;
+  const unread = () => inbox.lista.filter(n => !n.leida).length;
+  const reactionSummary = mine =>
+    number(followers) + (followers === 1 ? ' seguidor' : ' seguidores') + ' · ' +
+    number(mine.reduce((acc, p) => acc + p.likes, 0)) + ' Me gusta en tus publicaciones';
+  const alertText = n => n.video
+    ? 'A @' + n.alias + ' le gustó tu video «' + post(n.video).title + '».'
+    : '@' + n.alias + ' empezó a seguirte.';
+  const alertIcon = n => '<span class="alert-icon ' + (n.video ? 'love' : 'follow') + '">' +
+    i(n.video ? 'heart' : 'plus', 19) + '</span>';
+  function hideToast() {
+    clearTimeout(toastTimer);
+    toast.hidden = true;
+    toast.replaceChildren();
+  }
+  function resetInbox() {
+    ++generation;
+    inbox = {version: -1, lista: []};
+    hideToast();
+    AvisosViaje.seleccionar(cuenta);
+  }
+  function updateBadge() {
+    const badge = $('.activity-count');
+    if (!badge) return;
+    const n = unread();
+    badge.hidden = !n;
+    badge.textContent = n > 99 ? '99+' : String(n);
+    badge.parentElement.setAttribute('aria-label', n ? 'Actividad, ' + n + ' sin leer' : 'Actividad');
+  }
+  function updateInbox(next) {
+    if (!next || next.version <= inbox.version || !cuenta) return;
+    inbox = next;
+    updateBadge();
+    const list = $('#wt-inbox');
+    if (list) list.innerHTML = inboxRows();
+    if (!unread() || !inbox.lista.some(n => String(n.id) === toast.dataset.id && !n.leida)) hideToast();
+    const fresh = AvisosViaje.novedades(state.socialId || cuenta, inbox.lista);
+    if (!fresh.length) return;
+    const first = fresh[0];
+    const text = fresh.length > 1 ? 'Tienes ' + fresh.length + ' notificaciones nuevas.' : alertText(first);
+    announce(text);
+    if (view === 'activity' && !document.hidden) return;
+    AvisosViaje.notificar(cuenta, first.id, text);
+    if (['record', 'saving', 'offer'].includes(view)) return;
+    clearTimeout(toastTimer);
+    toast.dataset.id = first.id;
+    toast.innerHTML = (fresh.length === 1 ? alertIcon(first) : i('bell-ring', 19)) +
+      '<span class="grow">' + text + '</span>' + i('chevron-right', 17);
+    toast.hidden = false;
+    toastTimer = setTimeout(hideToast, 5500);
+  }
+  async function requestInbox(mark = false) {
+    if (!cuenta || failed || (!mark && (polling || busy ||
+        (document.hidden && !AvisosViaje.activos('actividad-' + cuenta))))) return;
+    const token = generation;
+    if (!mark) polling = true;
+    const data = new URLSearchParams({accion: mark ? 'leidas' : 'avisos',
+      cuenta, version: String(inbox.version), hasta: String(inbox.version)});
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 9000);
+    try {
+      const res = await fetch('api.php', {method: 'POST', body: data, cache: 'no-store',
+        headers: {'X-Watita': 'demo-php'}, signal: controller.signal});
+      if (token !== generation) return;
+      if (!res.ok) throw new Error('Bandeja no disponible');
+      const payload = await res.json();
+      if (token !== generation || payload.cuenta !== cuenta || !payload.bandeja ||
+          payload.bandeja.version <= inbox.version) return;
+      if (payload.totales) {
+        followers = payload.seguidores;
+        const mine = community.filter(p => own(p.key));
+        for (const p of mine) p.likes = payload.totales[p.key] ?? p.likes;
+        const summary = $('.community-info'), count = $('.reaction-total');
+        if (summary) summary.textContent = reactionSummary(mine);
+        if (count && own(current)) count.textContent = number(post(current).likes);
+      }
+      updateInbox(payload.bandeja);
+    } catch {
+      const error = $('#wt-inbox-error');
+      if (mark && token === generation && error) error.textContent = 'No se pudo marcar la lectura. Inténtalo de nuevo.';
+    } finally {
+      clearTimeout(timeout);
+      if (!mark) polling = false;
+    }
+  }
+  function inboxRows() {
+    const count = unread();
+    const rows = inbox.lista.map(n => {
+      const action = n.video ? 'watch-' + n.video : creators[n.actor] ? 'visit-' + n.actor : '';
+      const time = new Date(n.fecha * 1000).toLocaleString('es-EC', {
+        day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'});
+      const content = alertIcon(n) + '<span class="grow">' + alertText(n) +
+        '<span class="alert-date">' + time + '</span></span>';
+      const css = 'alert-row' + (n.leida ? '' : ' fresh');
+      return action ? btn(action, content + i('chevron-right', 16), css)
+        : '<div class="' + css + '">' + content + '</div>';
+    });
+    return '<div class="alert-heading"><h2 class="subtitle">Notificaciones</h2>' +
+      (count ? btn('read-alerts', 'Marcar como leídas', 'alert-read') : '') + '</div>' +
+      (rows.length ? rows.slice(0, 5).join('') + (rows.length > 5 ?
+        '<details><summary>Ver ' + (rows.length - 5) + ' anteriores</summary>' +
+          rows.slice(5).join('') + '</details>' : '') :
+        '<p class="small muted">Aquí verás quién te sigue y a quién le gustan tus videos.</p>');
+  }
+  function socialControls() {
+    if (!AvisosViaje.soporte) return '';
+    const on = AvisosViaje.activos('actividad-' + cuenta);
+    return '<div id="wt-social-opt">' + btn('social-opt', i(on ? 'check' : 'bell-ring', 16) +
+      (on ? 'Desactivar avisos del navegador' : 'Activar avisos del navegador'), 'soft wide') +
+      '<p class="small muted center" role="status">Para Me gusta y seguidores mientras WATITA esté abierta.</p></div>';
+  }
+  async function configureSocial(button) {
+    const box = $('#wt-social-opt');
+    button.disabled = true;
+    const message = await AvisosViaje.cambiar('actividad-' + cuenta, true);
+    if (!box?.isConnected) return;
+    box.outerHTML = socialControls();
+    $('#wt-social-opt p').textContent = message;
+  }
+  async function openInbox() {
+    if (busy || failed || !cuenta || ['record', 'saving'].includes(view)) return;
+    hideToast();
+    if (await api('leer')) go('activity');
+  }
+  toast.addEventListener('click', openInbox);
+  setInterval(() => requestInbox(), 8000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) requestInbox(); });
+
   function activity() {
+    const alerts = '<section class="alert-section"><div id="wt-inbox">' + inboxRows() +
+      '</div><div id="wt-inbox-error" class="small" role="status"></div>' + socialControls() + '</section>';
     const liked = favorites(),
       shared = state.shared.slice().reverse();
-    if (!liked.length && !shared.length) return empty('activity');
+    if (!liked.length && !shared.length) return alerts;
     const entries = (arr, label) =>
       arr.length
         ? '<section><h2 class="subtitle">' +
@@ -881,7 +1017,7 @@
             .join('') +
           '</section>'
         : '';
-    return '<div class="sheet">' + entries(shared.filter(published), 'En Todo') +
+    return alerts + '<div class="sheet">' + entries(shared.filter(published), 'En Todo') +
       entries(shared.filter(k => !published(k)), 'Anteriores · Solo para ti') + entries(liked, 'Me gusta') + '</div>';
   }
   const liked = (k) => state.likes.includes(k),
@@ -924,7 +1060,7 @@
       btn(
         'love',
         i('heart', 18) + (liked(current) ? 'Te gusta' : 'Me gusta') +
-          (p.comunidad ? ' ' + number(p.likes) : ''),
+          (p.comunidad ? ' <span class="reaction-total">' + number(p.likes) + '</span>' : ''),
         'soft liker' + (liked(current) ? ' liked filled' : ''),
         'Me gusta · ' + p.title,
       ) +
@@ -1242,6 +1378,8 @@
       return;
     }
     if (action === 'logout') return salir();
+    if (action === 'read-alerts') return requestInbox(true);
+    if (action === 'social-opt') return configureSocial(button);
     if (action.startsWith('visit-')) return openCreator(action.slice(6));
     if (action.startsWith('show-')) return openCreatorClip(action.slice(5));
     if (action === 'back-creator' || action === 'go-creator') return backVisit();
@@ -1331,13 +1469,16 @@
   });
   if (AvisosViaje.soporte) navigator.serviceWorker.addEventListener('message', e => {
     const t = trip();
+    if (e.data?.type === 'actividad-watita' && e.data.cuenta === cuenta) return openInbox();
     if (e.data?.type !== 'aviso-watita' || busy || failed || view === 'record' ||
         !available(t) || noticeId(t) !== e.data.id) return;
     scheduledOffer();
   });
   api('leer').then(ok => {
     if (!ok) return;
-    go(state.name ? 'profile' : 'login');
+    const activityLink = cuenta && location.hash === '#actividad-' + cuenta;
+    if (location.hash.startsWith('#actividad-')) history.replaceState(history.state, '', location.pathname + location.search);
+    go(activityLink ? 'activity' : state.name ? 'profile' : 'login');
     clockId = setInterval(tick, 500);
   });
   if (typeof ResizeObserver !== 'undefined') {
