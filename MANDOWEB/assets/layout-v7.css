@@ -1,0 +1,176 @@
+/* Layout v7. The DOM and websocket stay mounted in every orientation. */
+html,body{width:100%;height:100%;margin:0;overflow:hidden;overscroll-behavior:none;min-width:0}
+body{position:relative}
+.app-shell{
+ --screen-w:100dvw;--screen-h:100dvh;--unit:1dvh;
+ width:var(--screen-w);height:var(--screen-h);max-width:none;min-width:0;min-height:0;
+ position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);
+ margin:0;padding:max(4px,env(safe-area-inset-top)) max(4px,env(safe-area-inset-right)) max(4px,env(safe-area-inset-bottom)) max(4px,env(safe-area-inset-left));
+ gap:clamp(3px,var(--unit),8px);display:grid;grid-template-columns:minmax(0,1fr);
+ grid-template-rows:auto auto auto minmax(0,1.12fr) minmax(0,1fr);align-content:stretch;overflow:hidden;
+}
+html[data-mm-rotate="cw"] .app-shell,html[data-mm-rotate="ccw"] .app-shell{--screen-w:100dvh;--screen-h:100dvw;--unit:1dvw;padding:max(5px,env(safe-area-inset-left)) max(5px,env(safe-area-inset-top)) max(5px,env(safe-area-inset-right)) max(5px,env(safe-area-inset-bottom))}
+html[data-mm-rotate="cw"] .app-shell{transform:translate(-50%,-50%) rotate(90deg)}
+html[data-mm-rotate="ccw"] .app-shell{transform:translate(-50%,-50%) rotate(-90deg)}
+.app-header,.connect-panel,.status-hud,.futureo-stream-panel,.control-deck{grid-column:1/-1;min-width:0;min-height:0;max-height:none;width:100%;align-self:stretch;margin:0}
+.app-header{display:flex;grid-row:1;gap:5px;min-height:0;justify-content:space-between}
+.brand{gap:5px;flex:1;min-width:0}
+.brand-mark{width:clamp(24px,calc(var(--unit)*5),40px);height:clamp(24px,calc(var(--unit)*5),40px);font-size:clamp(15px,calc(var(--unit)*3),23px);border-radius:8px}
+.brand strong{font-size:clamp(10px,calc(var(--unit)*2.1),19px);letter-spacing:.03em;white-space:nowrap}
+.brand small{display:none}
+.header-tools{display:flex;align-items:center;gap:3px;min-width:0;flex:none}
+.header-icon{padding:3px;width:clamp(27px,calc(var(--unit)*6),38px);height:clamp(27px,calc(var(--unit)*6),38px);display:grid;place-items:center;border:1px solid #3d6888;border-radius:7px;background:#15374c;color:#7be6fb;font-size:19px;flex:none}
+.header-icon svg{width:90%;height:90%;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.turn-clock{min-width:52px;max-width:122px;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:2px 5px;border:1px solid #305a78;border-radius:8px;color:#80e9ff;background:#10283c;text-align:center;line-height:1}
+.turn-clock strong{font-size:clamp(16px,calc(var(--unit)*3.4),26px);font-variant-numeric:tabular-nums;white-space:nowrap}
+.turn-clock small{font-size:clamp(7px,calc(var(--unit)*1.2),10px);line-height:1.15;font-weight:750;margin-top:2px;max-width:100px}
+.turn-clock.free{color:#86f1b5;border-color:#40785e}
+.turn-clock.urgent{color:#ffb350;border-color:#b7813c;animation:mm-clock 1s steps(2,end) infinite}
+@keyframes mm-clock{50%{color:#fff1d0;background:#632c22}}
+.connection-pill{padding:0;border:0;background:transparent;width:10px;height:12px;display:grid;place-items:center;flex:none}
+#connectionText{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.connect-panel{grid-row:2;display:flex;padding:4px;gap:4px;border-radius:8px;justify-content:space-between}
+.nickname-field{flex:1;min-width:0}.nickname-field span{display:none}.nickname-field input{width:100%;max-width:none;min-width:0;height:clamp(27px,calc(var(--unit)*5),39px);padding:0 6px;font-size:12px}
+.connect-tools{gap:3px;flex:none}.connect-btn,.disconnect-btn{height:clamp(27px,calc(var(--unit)*5),39px);font-size:clamp(9px,calc(var(--unit)*1.5),12px);padding:0 7px}
+.auto-choice{min-width:0!important;padding:0 4px!important;font-size:10px;gap:2px!important}
+.status-hud{grid-row:3;display:flex;align-items:center;gap:4px}
+.status-hud .stat{display:flex;flex-direction:column;justify-content:center;gap:0;padding:2px 4px;border-radius:6px;min-width:0;flex:none;text-align:center}
+.status-hud .stat:before,.status-hud .stat>span,.status-hud .stat small{display:none}
+.status-hud .stat strong{font-size:12px;line-height:1.2;margin:0;min-width:15px}
+.status-hud .stat:last-child:after{content:"COLA";font-size:7px;color:var(--muted);font-weight:bold}
+.status-hud .stat:first-child:after{content:"MI MANDO";font-size:7px;color:var(--muted);font-weight:bold}
+.slot-strip{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:3px;flex:1}
+.slot-button{height:clamp(24px,calc(var(--unit)*4.7),35px);color:#b8d7e9;font-weight:900;font-size:12px;background:#192d43;border:1px solid #345675;border-radius:6px;padding:0;min-width:0}
+.slot-button:disabled{opacity:1;cursor:default}
+.slot-button.available{color:#75e4ae;border-color:#327e63;background:#173d36}
+.slot-button.occupied{color:#e8b86b;background:#4a3824;border-color:#9d7439}
+.slot-button.unavailable{color:#7890a2;background:#101b2b;border-color:#233447}
+.slot-button.mine,.slot-button.preferred{color:#e8fcff;background:#20647d;border-color:#6be9ff;box-shadow:inset 0 0 0 1px #6be9ff}
+.futureo-stream-panel{grid-row:4;display:flex;align-self:stretch;max-height:none;border-radius:8px;min-height:0}
+.futureo-stream-head{display:none}
+.futureo-stream-panel .futureo-stream-media{flex:1 1 0;min-height:0;aspect-ratio:auto}
+.futureo-stream-panel .futureo-stream-media canvas{height:100%;width:100%;object-fit:contain;min-width:0;min-height:0}
+.futureo-stream-foot{display:none}
+.futureo-stream-expanded .futureo-stream-foot{display:flex}
+.control-deck{grid-row:5;display:grid;grid-template-rows:minmax(0,1fr);min-height:0;overflow:visible;border:0;border-radius:8px;box-shadow:none;background:#0c1c30}
+.deck-header,.deck-footer,.app-shell>footer{display:none}
+.controls{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-rows:minmax(0,1fr);height:100%;min-height:0;padding:0 3px;gap:6px;align-items:stretch;justify-items:stretch}
+.joystick-zone,.action-zone{container-type:size;display:flex;min-height:0;min-width:0;width:100%;height:100%;margin:0;padding:3px;gap:3px;justify-content:center;align-items:center;overflow:hidden}
+.joystick-zone .control-label,.action-zone .control-label,.micro-hint{display:none}
+.direction-mode-switch{position:static;margin:0!important;flex:none;display:flex;width:100%;max-width:270px;min-height:0;padding:2px;gap:1px}
+.direction-mode-option{min-width:0;flex:1;font-size:clamp(7px,1.65cqw,11px);padding:4px 2px;white-space:nowrap}
+.joystick-zone .joystick-frame,.joystick-zone .dpad-frame{flex:none;width:min(100cqw,calc(100cqh - 30px),300px);height:min(100cqw,calc(100cqh - 30px),300px);max-width:100%;max-height:none;margin:0;touch-action:none}
+.joystick-thumb{min-width:0;min-height:0}
+.action-zone .action-buttons{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:repeat(3,minmax(0,1fr));grid-template-areas:"l r" "x y" "a b";width:min(100cqw,calc(100cqh * .9),260px);height:calc(100cqh - 31px);min-height:0;max-height:310px;gap:3px;margin:0;align-items:center;justify-items:center}
+.btn-l{grid-area:l}.btn-r{grid-area:r}.btn-x{grid-area:x}.btn-y{grid-area:y}.btn-a{grid-area:a}.btn-b{grid-area:b}
+.action-zone .action-btn{width:min(100%,calc((100cqh - 40px)/3),94px);height:auto;aspect-ratio:1;font-size:clamp(12px,12cqw,30px);border-width:2px;min-height:0;margin:0;box-shadow:inset 0 4px 8px #fff2,0 3px 0 #050d1d}
+.action-zone .btn-l,.action-zone .btn-r{width:min(100%,90px);aspect-ratio:2.1;max-height:100%;border-radius:12px;font-size:clamp(10px,9cqw,23px)}
+.aux-buttons{flex:none;height:25px;min-height:0;gap:4px;display:flex;align-items:center}
+.aux-btn{height:24px;width:min(48%,100px);font-size:10px;padding:0}
+[hidden]{display:none!important}
+
+/* Los botones auxiliares nunca se recortan: SELECT y PAUSA ocupan una fila
+   propia debajo de A/B/X/Y/L/R. */
+.action-zone{
+  display:grid;
+  grid-template-rows:minmax(0,1fr) auto;
+  align-items:center;
+  justify-items:center;
+  overflow:visible;
+}
+.action-zone .action-buttons{
+  grid-row:1;
+  height:auto;
+  min-height:0;
+  max-height:100%;
+  align-self:center;
+}
+.action-zone .aux-buttons{
+  grid-row:2;
+  width:100%;
+  height:30px;
+  min-height:30px;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  position:relative;
+  z-index:4;
+}
+.action-zone .aux-btn{
+  display:grid;
+  place-items:center;
+  visibility:visible;
+  opacity:1;
+}
+
+/* Horizontal and desktop: game canvas takes center, touch zones flank it. */
+html[data-mm-layout="horizontal"] .app-shell{
+  grid-template-columns:minmax(0,1fr) minmax(0,2.75fr) minmax(0,1fr);
+  grid-template-rows:auto auto auto minmax(0,1fr);
+}
+html[data-mm-layout="horizontal"] .app-header,
+html[data-mm-layout="horizontal"] .connect-panel,
+html[data-mm-layout="horizontal"] .status-hud{
+  grid-column:1/-1;
+}
+html[data-mm-layout="horizontal"] .connect-panel{
+  grid-row:2;
+  display:flex;
+  align-items:center;
+  width:100%;
+  min-width:0;
+  min-height:0;
+}
+html[data-mm-layout="horizontal"] .nickname-field{
+  flex:1 1 auto;
+  min-width:0;
+}
+html[data-mm-layout="horizontal"] .connect-tools{
+  flex:0 0 auto;
+  display:flex;
+  align-items:center;
+}
+html[data-mm-layout="horizontal"] .status-hud{
+  grid-row:3;
+  display:flex;
+  align-items:center;
+  width:100%;
+  min-width:0;
+  min-height:0;
+}
+html[data-mm-layout="horizontal"] .status-hud .stat{
+  display:none;
+}
+html[data-mm-layout="horizontal"] .slot-strip{
+  width:100%;
+  flex:1 1 auto;
+  grid-template-columns:repeat(8,minmax(0,1fr));
+}
+html[data-mm-layout="horizontal"] .slot-button{
+  width:100%;
+  min-width:0;
+}
+html[data-mm-layout="horizontal"] .control-deck,html[data-mm-layout="horizontal"] .controls{display:contents}
+html[data-mm-layout="horizontal"] .joystick-zone{grid-column:1;grid-row:4;background:#0c1c30;border-radius:8px}
+html[data-mm-layout="horizontal"] .action-zone{grid-column:3;grid-row:4;background:#0c1c30;border-radius:8px}
+html[data-mm-layout="horizontal"] .futureo-stream-panel{grid-column:2;grid-row:4}
+html[data-mm-layout="horizontal"] .direction-mode-option{font-size:clamp(6px,4.2cqw,10px)}
+html[data-mm-layout="vertical"] .direction-mode-option{font-size:clamp(7px,4.5cqw,11px)}
+html[data-mm-layout="horizontal"] .app-header{display:flex}
+html[data-mm-layout="horizontal"] .action-zone .action-buttons{
+  height:auto;
+  max-height:calc(100% - 34px);
+}
+html[data-mm-layout="horizontal"] .action-zone .aux-buttons{
+  margin-top:0;
+}
+html.mm-hide-touch .app-shell{grid-template-rows:auto auto auto minmax(0,1fr)}
+html.mm-hide-touch .control-deck,html.mm-hide-touch .joystick-zone,html.mm-hide-touch .action-zone{display:none!important}
+html.mm-hide-touch .futureo-stream-panel{grid-column:1/-1;grid-row:4}
+.pad-setting{display:flex;align-items:center;gap:8px;margin:10px 0;font-size:12px;color:#d7eaef}
+.pad-setting select{flex:1;min-width:0;background:#11283f;color:#e6f7ff;border:1px solid #456381;padding:8px;border-radius:6px}
+.pad-setting input[type=range]{flex:1;min-width:0}
+#padMapping button{overflow:hidden;text-overflow:ellipsis;min-width:0;font-size:11px;padding:9px 3px;border:1px solid #456381;border-radius:8px;background:#122d43;color:#dfedff}
+#padMapping button.listening{border-color:#6be9ff;background:#215877}
+@media(max-width:390px){.brand-mark{display:none}.brand strong{font-size:11px}.header-tools{gap:2px}.header-icon{width:26px;height:28px}.turn-clock{max-width:90px}.turn-clock small{font-size:7px}}
+@media(prefers-reduced-motion:reduce){.turn-clock.urgent{animation:none}}
