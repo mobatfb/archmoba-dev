@@ -67,6 +67,21 @@ async function getUrl(){
  const data=await res.json();
  return wsUrl(data.url||"");
 }
+/* El ultimo nombre se guarda por separado de la sesion de juego.
+   No almacenar tokens ni conectarse usando un nombre recordado. */
+const lastPlayerKey="mm_last_player_v7";
+function validName(value){
+ const name=typeof value==="string"?value.trim().replace(/\s+/g," "):"";
+ return name&&name.length<=10?name:"";
+}
+function rememberName(value){
+ const name=validName(value);
+ if(!name)return;
+ try{localStorage.setItem(lastPlayerKey,name);}catch{}
+}
+function restoreName(){
+ try{return validName(localStorage.getItem(lastPlayerKey));}catch{return "";}
+}
 function getSavedToken(){
  try{const obj=JSON.parse(sessionStorage.getItem("mm_rescue_session")||"null");
   return obj?.name===player&&typeof obj.token==="string"?obj.token:"";
@@ -282,8 +297,12 @@ u.connect.addEventListener("click",()=>{
  if(trying||ws)return;
  const name=u.nick.value.trim().replace(/\s+/g," ");
  if(!name||name.length>10){explain("Nombre de jugador: entre 1 y 10 caracteres.");return;}
+ rememberName(name);
  player=name;manualLeave=false;retryUntil=0;connect();
 });
+/* Persiste el nombre escrito al cambiarlo; el ultimo nombre valido se conserva
+   incluso si el usuario recarga o cierra la pestana sin iniciar un turno. */
+u.nick.addEventListener("input",()=>rememberName(u.nick.value));
 u.exit?.addEventListener("click",()=>{
  manualLeave=true;clearTimeout(retryTimer);clearInterval(heartTimer);
  release();
@@ -291,6 +310,7 @@ u.exit?.addEventListener("click",()=>{
   const prev=ws;ws=null;
   try{if(prev.readyState===WebSocket.OPEN)prev.send("bye");prev.close(1000,"Salir")}catch{}
  }
+ rememberName(u.nick.value);
  removeToken();reset();badge("offline","SIN CONEXIÓN");say(u.feedback,"Mando desconectado.");
 });
 u.auto?.addEventListener("change",()=>{
@@ -430,9 +450,12 @@ el("fullScreen")?.addEventListener("click",async()=>{
 window.addEventListener("resize",applyLayout);
 window.addEventListener("orientationchange",()=>{layoutOverride=null;release();applyLayout();});
 applyLayout();
+/* Prellenar el nombre no inicia un turno; solo el token de sesion
+   existente permite recuperar automaticamente una partida al refrescar. */
+u.nick.value=restoreName()||u.nick.value;
 try{
  const saved=JSON.parse(sessionStorage.getItem("mm_rescue_session")||"null");
- if(saved?.name&&saved?.token){u.auto.checked=saved.auto!==false;if(u.url)u.url.value=saved.url||"";if(u.manual)u.manual.hidden=u.auto.checked;u.nick.value=saved.name;player=saved.name;manualLeave=false;retryUntil=Date.now()+30000;connect(true);}
+ if(saved?.name&&saved?.token){u.auto.checked=saved.auto!==false;if(u.url)u.url.value=saved.url||"";if(u.manual)u.manual.hidden=u.auto.checked;u.nick.value=saved.name;rememberName(saved.name);player=saved.name;manualLeave=false;retryUntil=Date.now()+30000;connect(true);}
 }catch{}
 drawState();setInterval(drawState,250);
 })();
