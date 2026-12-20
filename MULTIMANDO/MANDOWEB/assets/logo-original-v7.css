@@ -1,0 +1,24 @@
+/* MULTIMANDO v7.0.4 - Preserve the original M logo and cyan status dot.
+   Compact layouts must resize this mark, never remove it. */
+html .app-shell .brand .brand-mark {
+    display: grid !important;
+    place-items: center;
+    flex: 0 0 auto;
+    position: relative;
+}
+html .app-shell .brand .brand-spark {
+    display: block !important;
+}
+@media (max-width: 390px) {
+    html .app-shell .brand { gap: 4px; min-width: 0; }
+    html .app-shell .brand .brand-mark {
+        width: 24px;
+        height: 24px;
+        font-size: 15px;
+        border-radius: 7px;
+    }
+    html .app-shell .brand strong {
+        font-size: 10px;
+        letter-spacing: .02em;
+    }
+}

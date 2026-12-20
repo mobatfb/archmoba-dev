@@ -637,6 +637,7 @@ if (is_readable($cssFile)) {
 }
 </style>
 <link rel="stylesheet" href="assets/layout-v7.css?v=7.0.3">
+<link rel="stylesheet" href="assets/logo-original-v7.css?v=7.0.4">
 <script src="assets/mando-v7.js?v=7.0.3" defer></script>
 <script src="assets/gamepad-v7.js?v=7.0.1" defer></script>
 <script src="assets/futureo-stream-v3.js?v=3.0.0" defer></script>
