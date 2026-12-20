@@ -1,0 +1,98 @@
+WATITA · Demo PHP v3 · Perfiles simulados
+
+Acceso de prueba
+
+Toca «Continuar con Google» y elige una de las cuatro cuentas de prueba.
+WATITA simula el selector. No se conecta con Google ni pide contraseñas.
+Para cambiar de cuenta entra en «Mi perfil», toca «Salir» y elige otro perfil.
+Cada cuenta conserva sus viajes, videos, favoritas y seguidos. Al volver
+a abrir la página en el mismo navegador se mantiene el último perfil activo.
+
+La primera opción es Bryan Paredes (@bryan.paredes). Por defecto muestra
+un correo de ejemplo. Para personalizarlo en el hosting puedes definir la
+variable de entorno WATITA_CORREO_BRYAN. Cualquier visitante de la demo
+que abra el selector verá la dirección configurada.
+
+Visitar a otros creadores
+
+1. En «Todo», toca la foto o el nombre de un creador encima del video.
+   También puedes elegir una de las cuatro fotos de «Explora perfiles».
+2. Prueba con @celin. Toca «Seguir» y abre «El gol del jaguar». Usa las
+   flechas o desliza a los lados para ver sus otras dos publicaciones.
+3. Toca «Me gusta» para guardar el video en «Favoritas». Con «Volver al
+   perfil» verás el contador actualizado. La flecha de arriba a la izquierda
+   te devuelve a la pantalla anterior.
+4. En «Mi perfil» encontrarás a los creadores que sigues en «Siguiendo».
+   Para dejar de seguir a alguien, abre su perfil y vuelve a tocar «Siguiendo».
+
+Los creadores @watita, @luna.ec, @celin y @maria.ec son ficticios. Sus cifras
+iniciales son de ejemplo. Las interacciones solo cambian para tu cuenta de
+prueba. Las 12 publicaciones duran cinco segundos cada una. La demo incluye
+tres videos de WATITA y nueve animaciones que se dibujan en el navegador.
+No hace falta activar la cámara ni iniciar un viaje para visitar los perfiles.
+Cada cuenta de acceso conserva sus grabaciones por separado.
+
+Instalar en cPanel
+
+1. Usa PHP 8.0 o superior, de preferencia 8.2 o posterior. Activa HTTPS para
+   usar la cámara del teléfono. No necesitas MySQL, Composer ni Google Cloud.
+2. Abre la carpeta de destino en el administrador de archivos de cPanel.
+   Si usas el repositorio, comprime el contenido de WATITA/demo-php/ sin
+   incluir la carpeta contenedora. Sube el ZIP y extráelo. index.php quedará
+   en esa carpeta, junto a api.php, config.php, assets/ y src/.
+3. Si eliges public_html, abre https://tudominio.com/ con tu propio dominio.
+   Si usas una carpeta o un subdominio, abre la dirección correspondiente.
+   Una vez instalado, retira el ZIP de la zona pública.
+
+Actualizar una instalación existente
+
+Guarda una copia de la aplicación y de watita_datos. Extrae el ZIP dentro de
+la carpeta donde ya está el index.php de WATITA. Si antes lo tenías en
+public_html/watita, extrae el ZIP directamente allí. Si personalizaste
+config.php, conserva tus valores de almacenamiento.
+Mantén la misma ruta, dominio y cookies para conservar el acceso a tus pruebas.
+Si vienes de la versión 2 se conservan los viajes y las favoritas. No borres
+watita_datos. Las nuevas fichas de ejemplo están en src/creadores.php.
+Si vienes de la primera versión, toca «Continuar con Google» y elige
+«Mi perfil anterior» para recuperar el nombre y los viajes originales.
+
+Probar un viaje
+
+1. En «Mi perfil», pulsa «Iniciar viaje». Elige una hora para recibir tres
+   avisos, o tres o seis horas para recibir cuatro.
+2. Toca «Usar escena de prueba» o «Usar mi cámara» para grabar cinco segundos
+   sin sonido. El conteo previo se puede cancelar.
+3. Pulsa «Demo · Adelantar al aviso». La segunda toma revela la primera mezcla.
+   Usa «Me gusta» para guardarla en «Favoritas».
+4. «Terminar viaje» revela la última mezcla. «Demo · Pasar al día siguiente»
+   permite repetir la prueba sin esperar 24 horas. Solo cambia el reloj del
+   perfil activo. Las publicaciones de la demo se ven en ese mismo perfil.
+
+Datos de la demo
+
+PHP crea watita_datos junto a public_html, fuera del sitio público. Cada
+instalación guarda la selección del navegador en seleccion.json y cada perfil
+tiene su propio perfil.json y sus tomas de video. El ZIP viene sin datos de uso.
+Los efectos se dibujan en el navegador. Las escenas de prueba no suben videos.
+
+El navegador conserva una cookie durante 180 días desde la última apertura.
+Cambiar de navegador, cerrar una ventana de incógnito o borrar la cookie puede
+dejar tus perfiles anteriores sin acceso. Elegir el mismo correo en otro
+dispositivo abre un perfil independiente.
+
+Este selector simulado no verifica identidades. Quien use el mismo navegador
+podrá entrar en los perfiles de prueba. Si quieres limitar las visitas, activa
+«Privacidad del directorio» en cPanel.
+
+Si algo falla
+
+- Si PHP no puede crear watita_datos, crea esa carpeta al mismo nivel que
+  public_html y da permiso de escritura al usuario de PHP. Puedes indicar
+  una ruta absoluta en el campo 'datos' de config.php, fuera del sitio público.
+- Si no aparece la cámara, comprueba HTTPS y los permisos del navegador.
+  También puedes probar el viaje con una escena de muestra.
+- Para subir tomas, activa file_uploads y configura upload_max_filesize en
+  2 MB o más y post_max_size en 4 MB o más.
+- El límite de video es de 2 MB por toma y 256 MB por instalación. Puedes
+  modificar este último en config.php. El hosting conserva los videos hasta
+  que su responsable los retire. No hay limpieza automática.

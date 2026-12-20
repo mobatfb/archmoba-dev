@@ -1,0 +1,1299 @@
+(() => {
+  const root = document.getElementById('watita-viaje');
+  const page = root.querySelector('#wt-page'),
+    logo = root.querySelector('#wt-emblem');
+  const announce = (msg) => {
+    root.querySelector('#wt-announce').textContent = msg;
+  };
+  const status = root.querySelector('#wt-status');
+  const $ = (sel) => page.querySelector(sel);
+  // Recursos incluidos en el ZIP.
+  const i = (x, size = 19) => {
+    const dibujo = iconosWatita[x];
+    if (!dibujo) throw new Error('Falta el ícono ' + x);
+    return `<svg xmlns="http://www.w3.org/2000/svg" class="lucide lucide-${x}" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${dibujo}</svg>`;
+  };
+  const btn = (act, label, css = 'soft', access = '') =>
+    '<button class="cursor-interaction ' +
+    css +
+    '" type="button" data-do="' +
+    act +
+    '"' +
+    (access ? ' aria-label="' + access + '"' : '') +
+    '>' +
+    label +
+    '</button>';
+  const cc = (variant, mode = 'mix', s = 3, txt = '') =>
+    '<canvas class="scene" data-mode="' +
+    mode +
+    '" data-v="' +
+    variant +
+    '" data-sec="' +
+    s +
+    '" ' +
+    (txt ? 'role="img" aria-label="' + txt + '"' : 'aria-hidden="true"') +
+    '></canvas>';
+  const logoImg = (cls) => '<img data-emblem class="' + cls + '" alt="WATITA">';
+  let samples = [], creators = {};
+  const titles = [
+    'El callejón que volaba',
+    'Globos sobre el agua',
+    'Próxima parada, Saturno',
+    'Un vagón en el cielo',
+  ];
+  const two = (n) => String(Math.floor(n)).padStart(2, '0');
+  const clock = (t) => two((t / 3600) % 24) + ':' + two((t / 60) % 60);
+  const short = (t) => two(t / 60) + ':' + two(t % 60);
+  const remaining = (t) => {
+    const m = Math.max(1, Math.ceil((t.start + 86400 - now()) / 60)),
+      hours = Math.floor(m / 60);
+    return [hours ? hours + ' h' : '', m % 60 ? (m % 60) + ' min' : ''].filter(Boolean).join(' ');
+  };
+  let cuentas = {}, cuenta = '', correo = '';
+  let state = { name: '', rev: 0, trips: [], likes: [], shared: [], clips: {} };
+  let base = 0, sync = performance.now(), busy = false, failed = false;
+  const now = () => base + (performance.now() - sync) / 1000;
+  function notice(msg) {
+    status.textContent = msg;
+    status.hidden = !msg;
+  }
+  function problema(msg) {
+    failed = true;
+    stop();
+    Camara.parar();
+    page.innerHTML = '<div class="loading"><h1 class="title">No se pudo continuar</h1>' +
+      '<p class="note" id="wt-error"></p>' + btn('reload', 'Volver a cargar', 'cta wide') + '</div>';
+    $('#wt-error').textContent = msg;
+    announce(msg);
+  }
+  async function api(accion, datos = {}) {
+    if (busy || failed) return false;
+    busy = true;
+    const body = new FormData();
+    body.set('accion', accion);
+    body.set('rev', String(state.rev));
+    body.set('cuenta', cuenta);
+    Object.entries(datos).forEach(([clave, valor]) => body.set(clave, valor));
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 45000);
+    const espera = setTimeout(() => notice(['leer', 'elegir'].includes(accion) ? 'Abriendo tu viaje…' : accion === 'salir' ? 'Cerrando sesión…' : 'Guardando en el hosting…'), 360);
+    page.setAttribute('aria-busy', 'true');
+    try {
+      const res = await fetch('api.php', {method: 'POST', body, cache: 'no-store',
+        credentials: 'same-origin', headers: { 'X-Watita': 'demo-php' }, signal: controller.signal});
+      const payload = await res.json();
+      if (!res.ok || !payload.estado) {
+        problema(payload.error || 'No se pudo guardar el cambio. Vuelve a cargar la página.');
+        return false;
+      }
+      state = payload.estado;
+      if (payload.muestras && payload.creadores) {
+        samples = Object.entries(payload.muestras).map(([key, p]) => ({key, ...p}));
+        creators = payload.creadores;
+      } else if (!payload.cuenta) {
+        creators = {};
+        samples = [];
+      }
+      cuenta = payload.cuenta || '';
+      correo = payload.correo || '';
+      cuentas = payload.cuentas || {};
+      base = payload.ahora;
+      sync = performance.now();
+      return true;
+    } catch {
+      problema('No se confirmó el guardado. Revisa tu conexión y vuelve a abrir la prueba.');
+      return false;
+    } finally {
+      busy = false;
+      clearTimeout(timeout);
+      clearTimeout(espera);
+      notice('');
+      page.removeAttribute('aria-busy');
+    }
+  }
+  const trip = () => state.trips[state.trips.length - 1];
+  // El plazo de 24 horas corre desde el inicio, incluso si cierras antes.
+  const newDay = () => !trip() || now() >= trip().start + 86400;
+  const active = () => trip() && !trip().closed;
+  const available = (t) =>
+    t &&
+    !t.closed &&
+    t.turn < t.times.length &&
+    now() >= t.times[t.turn] &&
+    now() < t.times[t.turn] + 180 &&
+    now() < t.end;
+  // Durante el viaje se reserva la última toma hasta que llegue la siguiente.
+  const mixKeys = (t) =>
+    t ? Array.from({ length: Math.max(0, t.count - (t.closed ? 0 : 1)) }, (_, i) => 'm' + (t.first + i)) : [];
+  const post = (k) =>
+    samples.find((p) => p.key === k) || {
+      key: k,
+      owner: state.name,
+      v: Number(k.slice(1)) % 4,
+      title: titles[Number(k.slice(1)) % 4],
+    };
+  const own = (k) => k.startsWith('m');
+  const feed = () => [...state.shared].reverse().concat(samples.map((p) => p.key));
+  const thumb = key => {
+    const p = post(key);
+    return p.media ? '<img class="scene" src="assets/' + p.media + '.webp" alt="">' : cc(p.v);
+  };
+  const avatar = (key, cls = '') => {
+    const id = key && !own(key) ? post(key).owner : '';
+    const frame = id ? creators[id]?.cover : state.shared[state.shared.length - 1];
+    const art = frame && id !== 'watita' ? thumb(frame) : logoImg('');
+    return '<span class="avatar ' + cls + '">' + art + '</span>';
+  };
+  const demoTime = () =>
+    '<span class="clock time">Demo · <span data-clock>' + clock(now()) + '</span></span>';
+  const social = ['all', 'profile', 'favorites', 'activity'];
+  let view = state.name ? 'profile' : 'login',
+    duration = 3,
+    pageN = 0,
+    current = '',
+    collection = [],
+    origin = 'profile',
+    question = false,
+    savedPrivately = false,
+    earlyFrom = 'wait',
+    story = false,
+    warning = '',
+    position = 3,
+    playing = false;
+  let cameraStart = 0,
+    frame = 0,
+    mediaId = 0,
+    clockId = 0,
+    lastFrame = -1,
+    modeBefore = '',
+    turnSeen = -1;
+  const prefersLess = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  const stop = () => {
+    cancelAnimationFrame(frame);
+    frame = 0;
+    mediaId++;
+    playing = false;
+    $('.movie video')?.pause();
+  };
+  function mount(html, caption) {
+    stop();
+    notice('');
+    page.innerHTML = html;
+    root.dataset.screen = view;
+    if ($('.correo-activo')) $('.correo-activo').textContent = correo;
+    if (!['player', 'all', 'favorites'].includes(view)) window.scrollTo(0, 0);
+    page.querySelectorAll('[data-emblem]').forEach((n) => {
+      n.src = logo.src;
+    });
+    page
+      .querySelectorAll('canvas')
+      .forEach((canvas) =>
+        paint(canvas, Number(canvas.dataset.v), Number(canvas.dataset.sec), canvas.dataset.mode),
+      );
+    if (caption) announce(caption);
+  }
+  const top = (label, back = 'profile') =>
+    '<div class="topline">' +
+    btn('go-' + back, i('chevron-left', 23), 'round', 'Volver') +
+    '<span>' +
+    label +
+    '</span><span></span></div>';
+  const hero = (type, inner = '', typeclass = 'cover') =>
+    '<div class="art ' + typeclass + '">' + cc(0, type) + inner + '</div>';
+  const mast = () =>
+    '<div class="mast"><span class="flex">' +
+    logoImg('') +
+    '<span class="word">WATITA</span></span>' +
+    demoTime() +
+    '</div>';
+  const nav = () => {
+    const names = ['Todo', 'Mi perfil', 'Favoritas', 'Actividad'],
+      images = ['orbit', '', 'heart', 'activity'];
+    return (
+      '<nav class="navigation" aria-label="Navegación de prueba">' +
+      social
+        .map(
+          (key, k) =>
+            '<button type="button" data-do="tab-' +
+            key +
+            '" aria-pressed="' +
+            (view === key) +
+            '" class="navitem cursor-interaction"><span class="ring">' +
+            (k === 1 ? avatar() : i(images[k], 23)) +
+            '</span>' +
+            names[k] +
+            '</button>',
+        )
+        .join('') +
+      '</nav>'
+    );
+  };
+  const note = (icon, txt) => '<div class="help">' + i(icon, 17) + '<span>' + txt + '</span></div>';
+  const xp = () => (available(trip()) ? 'Hay un aviso para ti' : 'Viaje activo');
+  const banner = () =>
+    active() && view !== 'profile'
+      ? btn(
+          'resume',
+          i(available(trip()) ? 'bell-ring' : 'orbit', 16) + xp() + i('chevron-right', 16),
+          'banner',
+        )
+      : '';
+  function login() {
+    mount(
+      '<div class="splash"><div class="backdrop">' +
+        '<video muted playsinline autoplay loop poster="assets/cielo.webp" aria-hidden="true"' +
+        (prefersLess() ? '' : ' src="assets/cielo.mp4"') + '></video>' +
+        '<div class="brand-top">' + logoImg('hero-logo') +
+        '<span class="private-tag">' + i('lock-keyhole', 14) + ' Demo privada</span></div>' +
+        '</div><div class="join"><div class="intro"><span class="label lime">Un viaje al día</span>' +
+        '<h1 class="title">Tu universo te espera</h1>' +
+        '<p class="note">Graba 5 segundos y descubre en tu próxima toma cómo se transformó la anterior.</p></div>' +
+        btn('google', '<img src="assets/google.png" alt="" width="22" height="22">Continuar con Google', 'google-button wide') +
+        '<p class="muted small">Acceso simulado con correos de prueba.<br>Tu cuenta real de Google no se utiliza.</p>' +
+      '</div></div>' +
+      '<dialog class="cuentas" aria-labelledby="titulo-cuentas" aria-describedby="explica-cuentas">' +
+        '<div class="flex between"><span class="label lime">WATITA · Demo</span>' +
+        btn('cancel-accounts','<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M6 18 18 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>', 'round', 'Cerrar') + '</div>' +
+        '<h2 class="title" id="titulo-cuentas">Elige una cuenta</h2>' +
+        '<p class="note" id="explica-cuentas">Son correos de prueba. Cada perfil conserva sus propios viajes y favoritas.</p>' +
+        '<div class="lista-cuentas"></div></dialog>',
+      'Continuar con Google en el simulador de WATITA'
+    );
+    const dialog = $('.cuentas');
+    const portada = $('.backdrop video');
+    if (prefersLess()) portada.pause();
+    for (const [id, persona] of Object.entries(cuentas)) {
+      const opcion = document.createElement('button');
+      opcion.type = 'button';
+      opcion.dataset.do = 'account-' + id;
+      opcion.className = 'opcion-cuenta cursor-interaction';
+      opcion.innerHTML = '<span aria-hidden="true" class="iniciales"></span>' +
+        '<span class="datos-cuenta"><b></b><span class="small muted"></span></span>' + i('chevron-right', 19);
+      opcion.querySelector('.iniciales').textContent = persona.iniciales;
+      opcion.querySelector('b').textContent = persona.nombre;
+      opcion.querySelector('.small').textContent = persona.correo;
+      $('.lista-cuentas').append(opcion);
+    }
+    dialog.addEventListener('close', () => {
+      if (!prefersLess() && portada.isConnected) portada.play().catch(() => {});
+    });
+    dialog.addEventListener('click', (event) => {
+      if (event.target !== dialog) return;
+      const box = dialog.getBoundingClientRect();
+      if (event.clientX < box.left || event.clientX > box.right ||
+          event.clientY < box.top || event.clientY > box.bottom) dialog.close();
+    });
+  }
+
+  async function elegir(id) {
+    if (!Object.hasOwn(cuentas, id)) return;
+    $('.cuentas').close();
+    if (await api('elegir', { id })) {
+      modeBefore = -1;
+      duration = 3;
+      go('profile');
+    }
+  }
+
+  async function salir() {
+    if (!await api('salir')) return;
+    collection = [];
+    current = warning = '';
+    pageN = 0;
+    story = question = savedPrivately = false;
+    modeBefore = -1;
+    duration = 3;
+    go('login');
+  }
+
+  // La cuenta activa y el perfil visitado siempre se mantienen separados.
+  let visiting = '';
+  const followed = () => (state.following || []).filter(id => Object.hasOwn(creators, id));
+  const totalLikes = p => p.likes + (liked(p.key) ? 1 : 0);
+  const gallery = id => {
+    const cover = creators[id].cover;
+    const clips = samples.filter(p => p.owner === id && p.key !== cover);
+    return [post(cover), ...clips];
+  };
+  const formatter = new Intl.NumberFormat('es-EC');
+  const number = n => formatter.format(n);
+  function creatorStrip(title, ids, css = '') {
+    if (!ids.length) return '';
+    return '<section class="people ' + css + '"><h2>' + title + '</h2><div class="people-row">' +
+      ids.map(id => btn('visit-' + id,
+        avatar(creators[id].cover, 'creator-mini') + '<span>@' + id + '</span>',
+        'person', 'Ver perfil de @' + id)).join('') + '</div></section>';
+  }
+
+  function renderCreator() {
+    const id = visiting, person = creators[id], posts = gallery(id);
+    const isFollowing = followed().includes(id);
+    const counter = (n, label) => '<div><b>' + number(n) + '</b><span>' + label + '</span></div>';
+    const stats = counter(posts.length, 'Publicaciones') +
+      counter(person.fans + Number(isFollowing), 'Seguidores') +
+      counter(posts.reduce((n, p) => n + totalLikes(p), 0), 'Me gusta');
+    const cards = posts.map(p => btn('show-' + p.key,
+      thumb(p.key) +
+      '<span class="clip-icon">' + i('play', 14) + '</span>' +
+      '<span class="clip-text"><b>' + p.title + '</b><span class="clip-count' +
+      (liked(p.key) ? ' is-liked' : '') + '">' + i('heart', 13) + number(totalLikes(p)) + '</span></span>',
+      'clip-card', 'Reproducir ' + p.title + ', ' + totalLikes(p) + ' Me gusta')).join('');
+    const other = Object.keys(creators).filter(otherId => otherId !== id);
+    mount(
+      '<article class="creator" data-owner="' + id + '"><header class="creator-cover">' +
+        thumb(person.cover) + '<div class="flex between">' +
+        btn('back-creator', i('chevron-left', 25), 'round', 'Volver') +
+        '<span class="sample-badge">Perfil simulado</span></div></header>' +
+        '<section class="identity"><div class="portrait-row">' +
+        avatar(person.cover, 'creator-photo') +
+        btn('follow', i(isFollowing ? 'check' : 'plus', 18) + (isFollowing ? 'Siguiendo' : 'Seguir'),
+          'follow-button', (isFollowing ? 'Dejar de seguir a @' : 'Seguir a @') + id) +
+        '</div><div class="creator-name"><h1 class="title">' + person.name + '</h1>' +
+        '<span class="muted">@' + id + '</span></div><p class="bio">' + person.bio + '</p>' +
+        '<div class="stats">' + stats + '</div></section>' +
+        '<section class="gallery"><div class="flex between"><h2 class="subtitle">Publicaciones</h2>' +
+        '<span class="small muted">' + i('timer', 15) + ' 5 s</span></div>' +
+        '<div class="clip-grid">' + cards + '</div></section>' +
+        creatorStrip('Más perfiles', other, 'more-people') + '</article>',
+      'Perfil simulado de ' + person.name + ', @' + id
+    );
+    $('[data-do="follow"]').setAttribute('aria-pressed', String(isFollowing));
+  }
+
+  async function toggleFollowing() {
+    if (view !== 'creator') return;
+    const id = visiting, seguir = !followed().includes(id);
+    if (!await api('seguir', {id, seguir: seguir ? '1' : '0'})) return;
+    if (view !== 'creator' || visiting !== id) return;
+    const y = window.scrollY;
+    renderCreator();
+    $('[data-do="follow"]').focus({preventScroll:true});
+    window.scrollTo(0, y);
+    announce((seguir ? 'Ahora sigues a @' : 'Dejaste de seguir a @') + id);
+  }
+
+  // Guarda solo un índice en el historial del navegador. Los datos del
+  // reproductor viven en esta pestaña y se descartan al cambiar de sección.
+  let trail = [], depth = 0, visitSequence = 0, browserNav = false;
+  function forgetVisits() {
+    trail = [];
+    depth = 0;
+    visiting = '';
+    browserNav = false;
+  }
+  function captureView() {
+    return { view, visiting, origin, current, collection: collection.slice(), pageN,
+      playing, position, story, question, savedPrivately, y: window.scrollY,
+      focus: document.activeElement?.dataset.do || '' };
+  }
+  function pushVisit() {
+    if (!trail.length) {
+      visitSequence++;
+      try {
+        history.replaceState({watita:visitSequence, depth:0}, '');
+        history.scrollRestoration = 'manual';
+        browserNav = true;
+      } catch { browserNav = false; }
+    }
+    trail[depth] = captureView();
+    depth++;
+    trail.length = depth;
+    if (browserNav) {
+      try { history.pushState({watita:visitSequence, depth}, ''); }
+      catch { browserNav = false; }
+    }
+  }
+  function restoreVisit(index) {
+    const snap = trail[index];
+    if (!snap || failed || !state.name) return;
+    trail[depth] = captureView();
+    depth = index;
+    ({view, visiting, origin, current, pageN, position, story, question, savedPrivately} = snap);
+    collection = snap.collection.slice();
+    if (view === 'creator') {
+      renderCreator();
+    } else if (view === 'all' || view === 'favorites' || view === 'player') {
+      if (view === 'all') collection = feed();
+      if (view === 'favorites') collection = state.likes.slice().reverse();
+      const clipIndex = collection.indexOf(current);
+      pageN = clipIndex === -1 ? Math.min(pageN, collection.length - 1) : clipIndex;
+      if (collection.length) mediaView(snap.playing, clipIndex !== -1);
+      else go('favorites');
+    } else {
+      go(view, true);
+    }
+    if (snap.focus) {
+      const anchor = Array.from(page.querySelectorAll('[data-do]')).find(b => b.dataset.do === snap.focus);
+      anchor?.focus({preventScroll:true});
+    }
+    window.scrollTo(0, snap.y);
+  }
+  function backVisit() {
+    if (!depth) return go('all');
+    if (browserNav && history.state?.watita === visitSequence && history.state.depth === depth)
+      return history.back();
+    restoreVisit(depth - 1);
+  }
+  function openCreator(id) {
+    if (!Object.hasOwn(creators,id)) return;
+    if (view === 'player' && origin === 'creator' && visiting === id) return backVisit();
+    pushVisit();
+    visiting = id;
+    view = 'creator';
+    renderCreator();
+    $('[data-do="back-creator"]').focus({preventScroll:true});
+  }
+  function openCreatorClip(key) {
+    if (view !== 'creator') return;
+    const keys = gallery(visiting).map(p => p.key);
+    if (!keys.includes(key)) return;
+    pushVisit();
+    window.scrollTo(0,0);
+    showCollection(keys, keys.indexOf(key), 'creator');
+    $('[data-do="go-creator"]').focus({preventScroll:true});
+  }
+  window.addEventListener('popstate', e => {
+    if (!browserNav || e.state?.watita !== visitSequence) return;
+    // Si se estaba guardando un cambio, restablecer la pantalla con los datos ya confirmados.
+    const restore = () => {
+      if (failed || !browserNav || history.state?.watita !== visitSequence) return;
+      if (busy) return setTimeout(restore, 75);
+      if (depth !== history.state.depth) restoreVisit(history.state.depth);
+    };
+    restore();
+  });
+  window.addEventListener('keydown', e => {
+    if (depth && e.key === 'Escape' && !busy && !failed) {
+      e.preventDefault();
+      backVisit();
+    }
+  });
+
+  function profile() {
+    const t = trip(),
+      ready = available(t);
+    const title = active()
+      ? ready
+        ? '¡Es tu momento!'
+        : 'Viaje activo'
+      : newDay()
+        ? 'Iniciar viaje'
+        : 'Ver mi viaje';
+    const flag = active()
+      ? ready
+        ? 'OK para grabar · Un solo intento'
+        : 'El portal está cerrado por ahora'
+      : newDay()
+        ? 'Una oportunidad cada 24 horas.'
+        : t.count
+          ? t.count + (t.count === 1 ? ' momento' : ' momentos') + ' · Viaje terminado'
+          : 'Viaje terminado';
+    const glyph = active()
+      ? ready
+        ? 'camera'
+        : 'lock-keyhole'
+      : newDay()
+        ? 'plus'
+        : t.count
+          ? 'play'
+          : 'lock-keyhole';
+    const action = active() ? 'resume' : newDay() ? 'go-plan' : 'archive-0';
+    const stats = [state.trips.length, state.shared.length, state.likes.length]
+      .map(
+        (n, k) =>
+          '<div><b>' + n + '</b><span>' + ['Viajes', 'Publicaciones', 'Favoritas'][k] + '</span></div>',
+      )
+      .join('');
+    const info =
+      '<div class="profile"><div class="flex" style="gap:14px">' +
+      avatar(null, 'pic') +
+      '<div class="grow"><h1 class="handle">@' +
+      state.name +
+      '</h1><div class="small muted correo-activo"></div></div>' +
+      btn('logout', 'Salir', 'mini salir', 'Cerrar sesión') + '</div><div class="stats">' +
+      stats +
+      '</div></div>';
+    const portal = hero(
+      glyph === 'lock-keyhole' ? 'locked' : 'gate',
+      btn(
+        action,
+        '<span class="middle bubble">' +
+          i(glyph, 30) +
+          '</span><span class="title">' +
+          title +
+          '</span><span class="small">' +
+          flag +
+          '</span>',
+        'portal-tap',
+        title,
+      ),
+      'portal',
+    );
+    const recent =
+      !active() && !newDay()
+        ? '<div class="foot">' +
+          btn(
+            'check-lock',
+            i('lock-keyhole', 16) + ' Próximo viaje a las ' + clock(t.start + 86400),
+            'soft wide',
+          ) +
+          btn('day', i('fast-forward', 16) + ' Demo · Pasar al día siguiente', 'sim wide') +
+          '<div id="lock-alert" class="feedback" role="status" hidden></div></div>'
+        : '';
+    let history = '';
+    const historyOffset = t && newDay() ? 0 : 1;
+    if (state.trips.length > historyOffset || state.shared.length || (active() && t.count > 1)) {
+      history =
+        '<div class="foot v">' +
+        (state.shared.length ? btn('posted', i('globe', 17) + ' Mis publicaciones', 'soft wide') : '') +
+        (active() && t.count > 1 ? btn('past', i('play', 17) + ' Mezclas disponibles', 'soft wide') : '') +
+        state.trips
+          .slice()
+          .reverse()
+          .slice(historyOffset)
+          .map((old, j) =>
+            btn(
+              'archive-' + (j + historyOffset),
+              'Viaje ' +
+                (state.trips.length - historyOffset - j) +
+                ' · ' +
+                old.count +
+                (old.count === 1 ? ' toma' : ' tomas'),
+              'soft wide',
+            ),
+          )
+          .join('') +
+        '</div>';
+    }
+    const ids = followed().reverse();
+    const strip = ids.length
+      ? creatorStrip('Siguiendo', ids, 'following-people')
+      : creatorStrip('Descubre perfiles', Object.keys(creators));
+    return info + portal + recent + strip + history;
+  }
+  function setup() {
+    mount(
+      top('Nuevo viaje') +
+        hero('gate', '<span class="label lime">Una vez cada 24 horas</span>') +
+        '<div class="sheet expand"><h1 class="title center">¿Cuánto durará tu viaje?</h1><div class="durations" role="group" aria-label="Duración del viaje">' +
+        [1, 3, 6]
+          .map(
+            (n) =>
+              '<button type="button" data-do="hours-' +
+              n +
+              '" class="duration cursor-interaction" aria-pressed="' +
+              (n === duration) +
+              '">' +
+              n +
+              (n === 1 ? ' hora' : ' horas') +
+              '</button>',
+          )
+          .join('') +
+        '</div>' +
+        note('bell-ring', 'Graba ahora y deja la página abierta para ver los avisos. También puedes adelantar el reloj de prueba.') +
+        note('timer', 'Cada aviso dura 3 minutos y permite una sola toma de 5 segundos.') +
+        btn('begin', 'Iniciar viaje', 'cta wide') +
+        '</div>',
+      'Elige la duración del viaje',
+    );
+  }
+  // Se guarda el calendario de avisos una sola vez por viaje.
+  async function begin() {
+    if (!newDay() || active()) return go('profile');
+    if (await api('viaje', { horas: duration })) go('offer');
+  }
+  function offer(mensaje = '') {
+    const t = trip();
+    if (!available(t)) return go('wait');
+    const prompt = t.count === 0 ? 'Graba tu primer momento' : 'Graba algo diferente';
+    const copy =
+      t.count === 0
+        ? 'La mezcla se revelará con tu próxima toma.'
+        : 'Al terminar verás cómo cambió la toma anterior.';
+    mount(
+      top('Viaje activo') +
+        '<div class="art cover">' +
+        cc(t.first + t.count, 'raw', 0, 'Vista simulada de la cámara trasera') +
+        '<div class="center"><span class="live">' +
+        i('bell-ring', 16) +
+        ' Aviso · <span class="time" data-deadline>' +
+        short(Math.ceil(t.times[t.turn] + 180 - now())) +
+        '</span></span></div></div>' +
+        '<div class="sheet expand center"><span class="lime label">Es tu momento</span><h1 class="title">' +
+        prompt +
+        '</h1><p class="note">' +
+        copy +
+        '</p>' +
+        (mensaje ? '<p id="wt-camera-error" role="alert" class="error"></p>' : '') +
+        (Camara.soporta() ? btn('camera', i('camera') + ' Usar mi cámara · 5 s', 'cta wide') +
+          '<p class="small muted">La toma se guarda sin audio en la carpeta privada de esta demo.</p>'
+          : '<p class="small muted">Para usar la cámara, abre la demo por HTTPS en un navegador compatible.</p>') +
+        btn('ok', i('play', 17) + ' Usar escena de prueba', (Camara.soporta() ? 'soft' : 'cta') + ' wide') +
+        '<div class="flex between">' +
+        btn('skip', 'Dejar pasar el aviso', 'link') +
+        btn('end', 'Terminar viaje', 'link') +
+        '</div></div>',
+      prompt,
+    );
+    if (mensaje) $('#wt-camera-error').textContent = mensaje;
+  }
+  // La cámara solo se pide tras pulsar el botón. El turno se consume al guardar en PHP.
+  let tomaId = 0;
+  function cancelCapture(mensaje = '') {
+    if (view !== 'record') return;
+    tomaId++;
+    Camara.parar();
+    cancelAnimationFrame(frame);
+    if (!available(trip())) return go('wait');
+    view = 'offer';
+    offer(mensaje);
+  }
+  async function capture(real = false) {
+    if (view !== 'offer' || !available(trip())) return;
+    const t = trip(), variant = (t.first + t.count) % 4;
+    const id = ++tomaId;
+    view = 'record';
+    turnSeen = t.turn;
+    mount(
+      '<div class="art camera">' +
+        (real ? '<video class="scene" muted playsinline autoplay></video>' : cc(variant, 'raw', 0, 'Escena de demostración')) +
+        '<span class="live" id="rec-label">' + (real ? 'Cámara · Sin audio' : 'Escena de prueba') +
+        '</span><div class="reticle time" id="wt-digit">' + (real ? '…' : '3') +
+        '</div><div id="rec-footer" class="wide center v">' +
+        btn('cancel', 'Cancelar', 'soft wide') + '</div></div>', 'Cuenta atrás de tres segundos');
+    if (real) {
+      try {
+        await Camara.abrir($('.camera video'));
+      } catch {
+        if (id === tomaId) cancelCapture('No se pudo abrir la cámara. Revisa el permiso o usa la escena de prueba.');
+        return;
+      }
+    }
+    if (id !== tomaId) return;
+    cameraStart = performance.now();
+    let last = -1, begun = 0;
+    async function guardar(clip) {
+      if (id !== tomaId) return;
+      Camara.parar();
+      cancelAnimationFrame(frame);
+      view = 'saving';
+      mount('<div class="loading"><span class="spinner"></span>Guardando la toma…</div>', 'Guardando');
+      const datos = { turno: turnSeen, modo: real ? 'camara' : 'escena' };
+      if (clip) datos.clip = clip;
+      if (!await api('toma', datos)) return;
+      const actual = trip();
+      if (actual.count > 1) showCollection(mixKeys(actual), actual.count - 2, 'wait', true);
+      else go('wait');
+    }
+    function step(stamp) {
+      if (id !== tomaId || view !== 'record') return;
+      const sec = Math.max(0, (stamp - cameraStart) * 0.001);
+      if (sec < 3) {
+        $('#wt-digit').textContent = String(3 - Math.floor(sec));
+      } else {
+        if (!begun) {
+          if (!available(t) || t.times[t.turn] + 180 - now() < 6) {
+            return cancelCapture('Queda muy poco tiempo para grabar. Espera el siguiente aviso.');
+          }
+          begun = stamp;
+          $('#wt-digit').textContent = '';
+          $('#rec-label').classList.add('red');
+          $('#rec-footer').innerHTML = '<div class="bar"><div id="rec-progress"></div></div>' +
+            btn('cancel', 'Cancelar toma', 'soft wide');
+          if (real) Camara.grabar().then(guardar).catch(() => {
+            if (id === tomaId) cancelCapture('No se completó la toma. Prueba de nuevo o usa una escena.');
+          });
+        }
+        const pos = Math.min(5, (stamp - begun) / 1000);
+        if (pos >= 5 && !real) return guardar();
+        if (stamp - last >= 48 || last === -1) {
+          last = stamp;
+          $('#rec-label').textContent = 'REC · 0:0' + Math.floor(pos) + ' / 0:05';
+          $('#rec-progress').style.width = pos * 20 + '%';
+          if (!real && !prefersLess()) paint($('canvas'), variant, pos, 'raw');
+        }
+      }
+      frame = requestAnimationFrame(step);
+    }
+    frame = requestAnimationFrame(step);
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && view === 'record') cancelCapture('La toma se canceló al salir de la pantalla.');
+  });
+  window.addEventListener('pagehide', () => cancelCapture());
+  function waitScreen() {
+    const t = trip();
+    if (!active()) return go('profile');
+    if (available(t)) return go('offer');
+    const left = t.turn < t.times.length;
+    const headline = warning ? 'Se cerró el portal' : 'Nos vemos luego';
+    mount(
+      top('Viaje activo') +
+        hero(
+          'locked',
+          '<span class="middle bubble" style="background:#e0d8ff;box-shadow:none">' +
+            i('lock-keyhole', 26) +
+            '</span><span class="label">Portal cerrado</span>',
+        ) +
+        '<div class="sheet expand center"><h1 class="title">' +
+        headline +
+        '</h1><p class="note" id="wait-text" role="status">' +
+        (warning || (left ? 'Espera al próximo aviso o adelanta el reloj para seguir probando.' : 'Ya no quedan avisos. Adelanta el cierre para ver la última mezcla.')) +
+        '</p>' +
+        '<div class="small muted time">' +
+        t.count +
+        (t.count === 1 ? ' toma' : ' tomas') +
+        ' · ' +
+        clock(now()) +
+        ' · Fin ' +
+        clock(t.end) +
+        '</div>' +
+        btn('blocked', i('lock-keyhole', 17) + ' Intentar grabar', 'soft wide') +
+        btn(
+          'jump',
+          i('fast-forward', 16) + (left ? ' Demo · Adelantar al aviso' : ' Demo · Adelantar al cierre'),
+          'sim wide',
+        ) +
+        btn('end', 'Terminar viaje', 'link wide') +
+        '</div>',
+      headline,
+    );
+    warning = '';
+  }
+  function closeDialog() {
+    mount(
+      top('Cerrar viaje', earlyFrom) +
+        hero(
+          'locked',
+          '<span class="middle bubble" style="background:#e2cdff;box-shadow:none">' +
+            i('lock-keyhole', 26) +
+            '</span>',
+        ) +
+        '<div class="sheet expand center"><h1 class="title">¿Terminar el viaje?</h1><p class="note">' +
+        (trip().count ? 'Verás tu última mezcla. ' : '') +
+        'Se cancelarán los avisos. El próximo viaje se abrirá 24 horas después del inicio de este.</p>' +
+        btn('finish', 'Sí, terminar viaje', 'cta wide') +
+        btn('go-' + earlyFrom, 'Seguir viajando', 'link wide') +
+        '</div>',
+      'Confirmar cierre del viaje',
+    );
+  }
+  function revealLast() {
+    const t = trip();
+    if (!t.count) return go('complete');
+    showCollection(mixKeys(t), t.count - 1, 'complete', true);
+  }
+  async function finish() {
+    if (!active()) return go('profile');
+    if (await api('cerrar')) revealLast();
+  }
+  function complete() {
+    const t = trip();
+    mount(
+      top('Viaje terminado') +
+        hero('gate', '<span class="label lime">Hasta la próxima</span>') +
+        '<div class="sheet expand center"><h1 class="title">' +
+        (t.count ? 'Tu viaje está listo' : 'Viaje terminado') +
+        '</h1><p class="note">' +
+        (t.count
+          ? t.count +
+            (t.count === 1 ? ' mezcla guardada' : ' mezclas guardadas') +
+            ' · Solo compartes lo que eliges.'
+          : 'No se guardaron tomas.') +
+        '</p>' +
+        (t.count ? btn('archive-0', i('play', 17) + ' Ver viaje completo', 'cta wide') : '') +
+        note(
+          'lock-keyhole',
+          'Próximo viaje a las ' + clock(t.start + 86400) + '. Se abre 24 horas después del inicio.',
+        ) +
+        btn('go-profile', 'Ir a mi perfil', 'soft wide') +
+        btn('day', i('fast-forward', 16) + ' Demo · Pasar al día siguiente', 'sim wide') +
+        '</div>',
+      'Tu viaje terminó',
+    );
+  }
+  function empty(kind) {
+    const fav = kind === 'favorites';
+    return (
+      '<div class="blank"><span class="bubble">' +
+      i(fav ? 'heart' : 'activity', 27) +
+      '</span><h2 class="subtitle">' +
+      (fav ? 'Tus favoritas' : 'Tu actividad') +
+      '</h2><p class="note">' +
+      (fav
+        ? 'Los videos que te gusten aparecerán aquí.'
+        : 'Aquí verás tus «Me gusta» y las mezclas que compartas.') +
+      '</p>' +
+      btn('tab-all', 'Explorar videos', 'mini') +
+      '</div>'
+    );
+  }
+  function activity() {
+    const liked = state.likes.slice().reverse(),
+      shared = state.shared.slice().reverse();
+    if (!liked.length && !shared.length) return empty('activity');
+    const entries = (arr, label) =>
+      arr.length
+        ? '<section><h2 class="subtitle">' +
+          label +
+          '</h2>' +
+          arr
+            .map((k) => {
+              const p = post(k);
+              return btn(
+                'watch-' + k,
+                '<span class="thumb">' +
+                  thumb(k) +
+                  '</span><span class="grow"><span class="act-title">' +
+                  p.title +
+                  '</span><span class="small muted">@' +
+                  p.owner +
+                  '</span></span>' +
+                  i('play', 16),
+                'rowlog',
+              );
+            })
+            .join('') +
+          '</section>'
+        : '';
+    return '<div class="sheet">' + entries(shared, 'Compartidas') + entries(liked, 'Me gusta') + '</div>';
+  }
+  const liked = (k) => state.likes.includes(k),
+    published = (k) => state.shared.includes(k);
+  const caption = () =>
+    published(current) ? 'Compartida en tu demo' : own(current) ? 'Solo para ti' : 'WATITA';
+  const autoNext = () => view === 'player' && story && pageN < collection.length - 1;
+  function pantalla(p) {
+    if (p.media) {
+      const src = 'assets/' + p.media;
+      return '<video class="scene" playsinline muted preload="metadata" poster="' + src + '.webp" src="api.php?muestra=' + p.key + '&amp;v=3"></video>';
+    }
+    if (!state.clips[p.key]) return cc(p.v, 'mix', position, p.title + ', animación de prueba');
+    return '<video class="scene" muted playsinline preload="auto" src="api.php?cuenta=' + encodeURIComponent(cuenta) + '&amp;clip=' + p.key + '"></video>' +
+      cc(p.v, 'mix', position, 'Tu mezcla de cinco segundos') + '<span class="portal-fx"></span>';
+  }
+  function movie() {
+    const p = post(current),
+      isOwn = own(current);
+    const author = avatar(current, 'pic-small') + '<span class="short">@' + p.owner + '</span>';
+    return (
+      '<div class="shelf"><figure class="art movie ' +
+      (view === 'player' ? 'tall' : '') +
+      '">' +
+      pantalla(p) +
+      '<div class="flex between">' +
+      (isOwn ? '<div class="flex grow">' + author + '</div>'
+        : btn('visit-' + p.owner, author + i('chevron-right', 16), 'creator-link', 'Ver perfil de @' + p.owner)) +
+      '<span class="live time" id="wt-sec">0:05</span></div>' +
+      btn('play', i('play', 23), 'videoplay', 'Reproducir') +
+      '<figcaption class="v"><div class="v no-gap"><span class="small">' +
+      (isOwn ? caption() : btn('visit-' + p.owner, 'Viaje de @' + p.owner, 'byline', 'Ver perfil de @' + p.owner)) +
+      '</span><h2 class="subtitle">' +
+      p.title +
+      '</h2></div><div class="bar"><div id="wt-time"></div></div></figcaption></figure></div>' +
+      '<div class="action-row">' +
+      btn(
+        'love',
+        i('heart', 18) + (liked(current) ? 'Te gusta' : 'Me gusta'),
+        'soft liker' + (liked(current) ? ' liked filled' : ''),
+        'Me gusta · ' + p.title,
+      ) +
+      '<div class="grow"></div><div class="pager">' +
+      (collection.length > 1
+        ? btn('prev', i('chevron-left', 20), 'round', 'Video anterior') +
+          '<span class="time">' +
+          (pageN + 1) +
+          ' / ' +
+          collection.length +
+          '</span>' +
+          btn('next', i('chevron-right', 20), 'round', 'Video siguiente')
+        : '') +
+      '</div></div>'
+    );
+  }
+  function sharePanel() {
+    if (!own(current)) return '';
+    if (published(current))
+      return (
+        '<div class="flex center small lime">' +
+        i('check', 15) +
+        ' Compartida en Todo · Avatar actualizado</div>'
+      );
+    if (question && liked(current))
+      return (
+        '<div class="v share"><h3 class="subtitle">¿Compartir en Todo?</h3><p class="small muted">Solo tú verás esta publicación de prueba. El segundo 3 será tu nuevo avatar.</p><div class="flex">' +
+        btn('publish', i('send', 16) + ' Compartir', 'cta grow') +
+        btn('private', 'Solo para mí', 'link grow') +
+        '</div></div>'
+      );
+    if (liked(current))
+      return (
+        '<div class="flex between"><span class="small muted">' +
+        (savedPrivately ? 'Guardada en privado' : 'Solo para ti') +
+        '</span>' +
+        btn('ask-share', i('send', 16) + ' Compartir', 'mini') +
+        '</div>'
+      );
+    return '<div class="small muted center">Al dar «Me gusta» podrás compartir esta mezcla.</div>';
+  }
+  function setPlayButton() {
+    const trigger = $('[data-do="play"]');
+    if (!trigger) return;
+    trigger.innerHTML = i(playing ? 'pause' : position >= 4.98 ? 'rotate-ccw' : 'play', 23);
+    trigger.setAttribute('aria-label', playing ? 'Pausar' : 'Reproducir');
+    trigger.classList.toggle('quietplay', playing);
+  }
+  function updateFrame(redraw) {
+    const time = $('#wt-time');
+    if (!time) return;
+    time.style.width = Math.min(100, position * 20) + '%';
+    $('#wt-sec').textContent = '0:0' + Math.ceil(5 - position);
+    const canvas = $('.movie>canvas');
+    if (redraw && canvas) paint(canvas, post(current).v, position, 'mix');
+    if (canvas && state.clips[current]) {
+      const k = Math.max(0, Math.min(1, (position - 1.68) / 1.29));
+      const radio = 84 * k * k * (3 - 2 * k);
+      canvas.style.clipPath = 'circle(' + radio + '% at 50% 46%)';
+      const luz = $('.portal-fx');
+      luz.style.transform = 'translate(-50%,-50%) rotate(' + (k * 280) + 'deg) scale(' +
+        radio * Math.hypot(canvas.clientWidth, canvas.clientHeight) * Math.SQRT2 / 10000 + ')';
+      luz.style.opacity = Math.min(1, k * 8, (1 - k) * 5);
+    }
+  }
+  function play() {
+    const video = $('.movie video');
+    if (playing) {
+      stop();
+      setPlayButton();
+      return;
+    }
+    if (position >= 4.98) position = 0;
+    const token = ++mediaId;
+    let start = performance.now() - position * 1000;
+    playing = true;
+    lastFrame = -1;
+    setPlayButton();
+    if (video) {
+      video.muted = true;
+      if (Math.abs(video.currentTime - position) > 0.14) {
+        try { video.currentTime = position; } catch { position = 0; }
+      }
+      video.play().catch(() => {
+        if (token !== mediaId) return;
+        stop();
+        setPlayButton();
+        announce('Pulsa reproducir para ver el video.');
+      });
+    }
+    function step(stamp) {
+      if (token !== mediaId || !playing) return;
+      if (stamp - lastFrame >= 47 || lastFrame < 0) {
+        lastFrame = stamp;
+        const sec = video ? (video.ended ? 5 : video.currentTime) : (stamp - start) / 1000;
+        position = Math.min(5, Math.max(0, sec));
+        updateFrame(true);
+        if (position >= 5) {
+          playing = false;
+          video?.pause();
+          if (autoNext() && !question) {
+            pageN++;
+            return mediaView(true);
+          }
+          setPlayButton();
+          return;
+        }
+      }
+      frame = requestAnimationFrame(step);
+    }
+    frame = requestAnimationFrame(step);
+  }
+  function mediaView(autoplay = true, keep = false) {
+    if (!collection.length) return go(view === 'favorites' ? 'favorites' : 'profile');
+    if (!keep) {
+      current = collection[pageN];
+      position = prefersLess() ? 3 : 0;
+      question = false;
+      savedPrivately = false;
+    }
+    const p = post(current),
+      privateClip = own(current);
+    let html = '';
+    if (view === 'player') {
+      const label = story
+        ? 'Mi viaje'
+        : origin === 'complete'
+          ? 'Tu última mezcla'
+          : origin === 'wait'
+            ? 'Tu toma anterior'
+            : privateClip
+              ? 'Mi mezcla'
+              : origin === 'creator' ? '@' + p.owner : 'Video';
+      const nextText =
+        origin === 'complete' ? 'Ver cierre del viaje' : origin === 'wait' ? 'Nos vemos luego' :
+          origin === 'creator' ? 'Volver al perfil' : 'Volver';
+      html =
+        top(label, origin) +
+        movie() +
+        '<div class="foot v">' +
+        sharePanel() +
+        btn('go-' + origin, nextText, 'cta wide') +
+        '</div>';
+    } else {
+      html = mast() + nav() + banner() +
+        (view === 'all' ? creatorStrip('Explora perfiles', Object.keys(creators), 'explore') : '') + movie();
+      if (privateClip && !published(current)) html += '<div class="foot v">' + sharePanel() + '</div>';
+    }
+    mount(html, p.title);
+    const like = $('[data-do="love"]');
+    like.setAttribute('aria-pressed', String(liked(current)));
+    if (collection.length > 1) {
+      let startX, startY;
+      const card = $('.movie');
+      card.addEventListener(
+        'touchstart',
+        (e) => {
+          startX = e.touches[0].clientX;
+          startY = e.touches[0].clientY;
+        },
+        { passive: true },
+      );
+      card.addEventListener(
+        'touchend',
+        (e) => {
+          const dx = e.changedTouches[0].clientX - startX,
+            dy = e.changedTouches[0].clientY - startY;
+          if (Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 1.2) changeClip(dx < 0 ? 1 : -1);
+        },
+        { passive: true },
+      );
+    }
+    const video = $('.movie video');
+    if (video) {
+      video.addEventListener('error', () => {
+        if (!video.isConnected) return;
+        stop();
+        setPlayButton();
+        notice('No se pudo reproducir el video en este navegador.');
+      });
+      video.addEventListener('loadedmetadata', () => {
+        if (video.isConnected && !playing && position > 0) video.currentTime = position;
+      }, { once: true });
+    }
+    updateFrame(false);
+    if (autoplay && !prefersLess()) play();
+    else setPlayButton();
+  }
+  function showCollection(keys, n, back, reveal = false, continuous = false) {
+    if (!keys.length) return go('profile');
+    origin = back;
+    story = continuous;
+    collection = keys.slice();
+    pageN = n;
+    view = 'player';
+    mediaView(true);
+  }
+  function changeClip(delta) {
+    if (busy || failed || collection.length < 2) return;
+    if (depth === 0) forgetVisits();
+    pageN = (pageN + delta + collection.length) % collection.length;
+    mediaView(true);
+  }
+  async function toggleLove() {
+    const found = liked(current), resume = playing;
+    stop();
+    if (!await api('favorita', {id: current})) return;
+    if (depth === 0) forgetVisits();
+    if (view === 'favorites' && found) {
+      collection = state.likes.slice().reverse();
+      if (!collection.length) return go('favorites');
+      pageN = Math.min(pageN, collection.length - 1);
+      return mediaView(true);
+    }
+    question = !found && own(current) && !published(current);
+    savedPrivately = false;
+    mediaView(resume && !question, true);
+    announce(found ? 'Se quitó de Favoritas' : 'En Favoritas');
+  }
+  // Compartir solo afecta al perfil y al feed de esta demo.
+  async function publish() {
+    if (!question || !own(current) || !liked(current) || published(current)) return;
+    if (!await api('compartir', {id: current})) return;
+    question = false;
+    mediaView(false, true);
+    announce('Compartida en esta demo. Se actualizó tu avatar con el segundo tres.');
+  }
+  function go(target, restoring = false) {
+    if (!restoring) forgetVisits();
+    const t = trip();
+    if ((target === 'plan' || target === 'offer' || target === 'wait') && active() && now() >= t.end)
+      return syncTime();
+    if (target === 'plan' && !newDay()) target = 'profile';
+    if ((target === 'wait' || target === 'offer') && active()) target = available(t) ? 'offer' : 'wait';
+    if ((target === 'wait' || target === 'offer' || target === 'end') && !active()) target = 'profile';
+    view = target;
+    if (!state.name || view === 'login') {
+      view = 'login';
+      return login();
+    }
+    if (social.includes(view)) {
+      if (view === 'all' || view === 'favorites') {
+        collection = view === 'all' ? feed() : state.likes.slice().reverse();
+        pageN = 0;
+        if (collection.length) return mediaView(true);
+      }
+      mount(
+        mast() +
+          nav() +
+          banner() +
+          (view === 'profile' ? profile() : view === 'activity' ? activity() : empty('favorites')),
+        view === 'profile' ? 'Mi perfil, ' + state.name : view === 'activity' ? 'Actividad' : 'Favoritas',
+      );
+    } else if (view === 'plan') setup();
+    else if (view === 'offer') offer();
+    else if (view === 'wait') waitScreen();
+    else if (view === 'end') closeDialog();
+    else if (view === 'complete') complete();
+    else go('profile');
+  }
+  async function syncTime() {
+    const anterior = view;
+    if (!await api('leer')) return;
+    if (trip()?.closed) return revealLast();
+    if (anterior === 'offer') warning = 'El aviso venció. Espera al próximo turno.';
+    go(social.includes(anterior) ? anterior : 'wait');
+  }
+  function tick() {
+    if (busy || failed || view === 'saving' || view === 'record' || view === 'login') return;
+    if (!page.isConnected) {
+      clearInterval(clockId);
+      stop();
+      return;
+    }
+    page.querySelectorAll('[data-clock]').forEach((n) => {
+      n.textContent = clock(now());
+    });
+    const t = trip();
+    if (!active() || view === 'record') {
+      if (view === 'profile' && newDay() && $('#lock-alert')) go('profile');
+      return;
+    }
+    if (now() >= t.end || (t.turn < t.times.length && now() >= t.times[t.turn] + 180)) return syncTime();
+    if (available(t)) {
+      const timer = $('[data-deadline]');
+      if (timer) timer.textContent = short(Math.ceil(t.times[t.turn] + 180 - now()));
+      if (view === 'wait' || ((social.includes(view) || depth > 0) && modeBefore !== t.times[t.turn])) {
+        modeBefore = t.times[t.turn];
+        return go('offer');
+      }
+      modeBefore = t.times[t.turn];
+    }
+  }
+  page.addEventListener('click', async (e) => {
+    const button = e.target.closest('button[data-do]');
+    if (!button || button.disabled || !page.contains(button)) return;
+    const action = button.dataset.do,
+      t = trip();
+    if (action === 'reload') return location.reload();
+    if (busy || failed) return;
+    if (view === 'login') {
+      if (action === 'google') {
+        $('.backdrop video').pause();
+        $('.cuentas').showModal();
+      } else if (action === 'cancel-accounts') $('.cuentas').close();
+      else if (action.startsWith('account-')) return elegir(action.slice(8));
+      return;
+    }
+    if (action === 'logout') return salir();
+    if (action.startsWith('visit-')) return openCreator(action.slice(6));
+    if (action.startsWith('show-')) return openCreatorClip(action.slice(5));
+    if (action === 'back-creator' || action === 'go-creator') return backVisit();
+    if (action === 'follow') return toggleFollowing();
+    if (action.startsWith('tab-')) return go(action.slice(4));
+    if (action.startsWith('go-')) {
+      if (view === 'offer' && active()) modeBefore = t.times[t.turn];
+      return go(action.slice(3));
+    }
+    if (action.startsWith('hours-')) {
+      duration = Number(action.slice(6));
+      page.querySelectorAll('.duration').forEach((b) => b.setAttribute('aria-pressed', String(b === button)));
+      return;
+    }
+    if (action === 'begin') return begin();
+    if (action === 'resume') return go('wait');
+    if (action === 'ok' || action === 'camera') return capture(action === 'camera');
+    if (action === 'cancel') return cancelCapture();
+    if (action === 'skip' && view === 'offer' && available(t)) {
+      if (!await api('omitir')) return;
+      warning = 'Dejaste pasar el aviso. Esta oportunidad ya terminó.';
+      return go('wait');
+    }
+    if (action === 'day') {
+      if (await api('otro-dia')) go('profile');
+      return;
+    }
+    if (action === 'jump' && view === 'wait' && active()) {
+      if (!await api('adelantar')) return;
+      if (!active()) return revealLast();
+      return go('offer');
+    }
+    if (action === 'blocked') {
+      const hint = $('#wait-text');
+      hint.textContent = 'Todavía no es tu momento. La cámara solo se abre con un aviso.';
+      hint.className = 'feedback';
+      announce(hint.textContent);
+      return;
+    }
+    if (action === 'check-lock') {
+      const hint = $('#lock-alert');
+      hint.hidden = false;
+      hint.textContent = 'Ya hiciste tu viaje. Tiempo para el siguiente · ' + remaining(t);
+      return;
+    }
+    if (action === 'end') {
+      earlyFrom = view;
+      return go('end');
+    }
+    if (action === 'finish') return finish();
+    if (action.startsWith('archive-')) {
+      const j = state.trips[state.trips.length - 1 - Number(action.slice(8))];
+      return j?.count ? showCollection(mixKeys(j), 0, 'profile', false, true) : go('complete');
+    }
+    if (action === 'past') return showCollection(mixKeys(t), 0, 'profile', false, true);
+    if (action === 'posted') return showCollection(state.shared.slice().reverse(), 0, 'profile');
+    if (action.startsWith('watch-')) {
+      forgetVisits();
+      window.scrollTo(0, 0);
+      return showCollection([action.slice(6)], 0, 'activity');
+    }
+    if (action === 'play') return play();
+    if (action === 'prev' || action === 'next') return changeClip(action === 'prev' ? -1 : 1);
+    if (action === 'love') return toggleLove();
+    if (action === 'ask-share') {
+      question = true;
+      return mediaView(false, true);
+    }
+    if (action === 'private') {
+      question = false;
+      savedPrivately = true;
+      return mediaView(false, true);
+    }
+    if (action === 'publish') return publish();
+  });
+  window.addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
+  api('leer').then(ok => {
+    if (!ok) return;
+    go(state.name ? 'profile' : 'login');
+    clockId = setInterval(tick, 500);
+  });
+  if (typeof ResizeObserver !== 'undefined') {
+    let lastWidth = 0;
+    const observer = new ResizeObserver(() => {
+      if (lastWidth === page.clientWidth) return;
+      lastWidth = page.clientWidth;
+      page
+        .querySelectorAll('canvas:not([data-mode="mix"]):not([data-mode="raw"])')
+        .forEach((n) => paint(n, Number(n.dataset.v), Number(n.dataset.sec), n.dataset.mode));
+    });
+    observer.observe(page);
+  }
+})();

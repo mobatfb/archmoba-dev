@@ -2,9 +2,11 @@
 
 **Graba cinco segundos. Descubre en qué se convirtió tu momento anterior.**
 
-[Demo interactiva](./demo/) · [Plan y lista de tareas](./PLAN.md) · [Proyecto Android](../apkbdev/projects/watita/)
+[Demo PHP para hosting](./demo-php/) · [Demo HTML sin conexión](./demo/) · [Plan y lista de tareas](./PLAN.md) · [Proyecto Android](../apkbdev/projects/watita/)
 
-Para probar el viaje, descarga [watita.html](./demo/watita.html) y ábrelo en el navegador. La [guía de la demo](./demo/README.md) indica dónde editar las escenas, el diseño y las reglas de grabación.
+Para probar la versión PHP con cuentas simuladas, perfiles de creadores y videos de cinco segundos, sigue la [guía de instalación](./demo-php/LEEME.txt). El código está en `WATITA/demo-php/`. Para preparar el ZIP de cPanel, comprime su contenido con `index.php` en la raíz.
+
+Para probar el viaje sin conexión, descarga [watita.html](./demo/watita.html) y ábrelo en el navegador. La [guía de la demo](./demo/README.md) indica dónde editar las escenas, el diseño y las reglas de grabación.
 
 ## Identidad visual
 

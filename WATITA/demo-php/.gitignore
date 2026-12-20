@@ -1,0 +1,6 @@
+/watita_datos/
+*.local.php
+.env
+.env.*
+*.zip
+*.log
