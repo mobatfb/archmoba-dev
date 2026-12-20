@@ -20,7 +20,8 @@ iniciarNavegador();
   <script defer src="assets/iconos.js"></script>
   <script defer src="src/escenas.js?v=3"></script>
   <script defer src="src/camara.js?v=2"></script>
-  <script defer src="src/app.js?v=3"></script>
+  <script defer src="src/avisos.js?v=4"></script>
+  <script defer src="src/app.js?v=4"></script>
 </head>
 <body>
   <main id="watita-viaje" aria-label="WATITA">

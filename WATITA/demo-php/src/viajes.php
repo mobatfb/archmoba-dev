@@ -69,8 +69,9 @@ function modificar(array &$p, string $accion, array $entrada): void {
     if ($accion === 'viaje') {
         $horas = $entrada['horas'] ?? '';
         comprobar(in_array($horas, ['1','3','6'], true), 'Elige 1, 3 o 6 horas.');
-        comprobar($idx === null || $hora >= $p['trips'][$idx]['start'] + 86400,
-            'Solo se permite un viaje por día de prueba.', 409);
+        // actualizar() cierra los viajes vencidos antes de procesar la acción.
+        comprobar($idx === null || $p['trips'][$idx]['closed'],
+            'Ya hay un viaje activo. Termínalo antes de iniciar otro.', 409);
         $len = (int)$horas * 3600;
         $cantidad = $horas === '1' ? 3 : 4;
         $avisos = [$hora];
@@ -84,11 +85,6 @@ function modificar(array &$p, string $accion, array $entrada): void {
     }
     comprobar($idx !== null, 'No hay ningún viaje.', 409);
     $t = &$p['trips'][$idx];
-    if ($accion === 'otro-dia') {
-        comprobar($t['closed'], 'Primero termina el viaje actual.', 409);
-        $p['skip'] += max(0, $t['start'] + 86400 - $hora);
-        return;
-    }
     comprobar(!$t['closed'], 'Este viaje ya terminó.', 409);
     if ($accion === 'cerrar') {
         $t['closed'] = true;

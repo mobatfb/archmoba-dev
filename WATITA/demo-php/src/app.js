@@ -44,14 +44,9 @@
   const two = (n) => String(Math.floor(n)).padStart(2, '0');
   const clock = (t) => two((t / 3600) % 24) + ':' + two((t / 60) % 60);
   const short = (t) => two(t / 60) + ':' + two(t % 60);
-  const remaining = (t) => {
-    const m = Math.max(1, Math.ceil((t.start + 86400 - now()) / 60)),
-      hours = Math.floor(m / 60);
-    return [hours ? hours + ' h' : '', m % 60 ? (m % 60) + ' min' : ''].filter(Boolean).join(' ');
-  };
   let cuentas = {}, cuenta = '', correo = '';
   let state = { name: '', rev: 0, trips: [], likes: [], shared: [], clips: {} };
-  let base = 0, sync = performance.now(), busy = false, failed = false;
+  let base = 0, sync = performance.now(), wallSync = Date.now(), busy = false, failed = false;
   const now = () => base + (performance.now() - sync) / 1000;
   function notice(msg) {
     status.textContent = msg;
@@ -59,6 +54,7 @@
   }
   function problema(msg) {
     failed = true;
+    AvisosViaje.actualizar('', '', 0);
     stop();
     Camara.parar();
     page.innerHTML = '<div class="loading"><h1 class="title">No se pudo continuar</h1>' +
@@ -99,6 +95,8 @@
       cuentas = payload.cuentas || {};
       base = payload.ahora;
       sync = performance.now();
+      wallSync = Date.now();
+      refreshNotice();
       return true;
     } catch {
       problema('No se confirmó el guardado. Revisa tu conexión y vuelve a abrir la prueba.');
@@ -112,8 +110,6 @@
     }
   }
   const trip = () => state.trips[state.trips.length - 1];
-  // El plazo de 24 horas corre desde el inicio, incluso si cierras antes.
-  const newDay = () => !trip() || now() >= trip().start + 86400;
   const active = () => trip() && !trip().closed;
   const available = (t) =>
     t &&
@@ -122,6 +118,32 @@
     now() >= t.times[t.turn] &&
     now() < t.times[t.turn] + 180 &&
     now() < t.end;
+  // El primer aviso se presenta al pulsar Iniciar. Los siguientes pueden
+  // mostrarse también en el sistema, una sola vez por viaje y turno.
+  const noticeId = (t) => [cuenta, state.start, state.trips.length, t.turn, t.times[t.turn]].join(':');
+  function refreshNotice() {
+    const t = trip();
+    if (!available(t) || t.turn === 0) return AvisosViaje.actualizar(cuenta, '', 0);
+    const until = Math.min(t.end, t.times[t.turn] + 180);
+    AvisosViaje.actualizar(cuenta, noticeId(t), until - now());
+  }
+  function notificationControls() {
+    if (!AvisosViaje.soporte) return '';
+    const enabled = AvisosViaje.activos(cuenta);
+    return '<div id="wt-notifications">' +
+      btn('toggle-notices', i(enabled ? 'check' : 'bell-ring', 17) +
+        (enabled ? 'Desactivar notificaciones' : 'Activar notificaciones del navegador'),
+        'soft wide') + '<p class="small muted center" role="status"></p></div>';
+  }
+  async function configureNotifications(button) {
+    const box = $('#wt-notifications');
+    if (!box || view !== 'plan') return;
+    button.disabled = true;
+    const message = await AvisosViaje.cambiar(cuenta);
+    if (!box.isConnected) return;
+    box.outerHTML = notificationControls();
+    $('#wt-notifications p').textContent = message;
+  }
   // Durante el viaje se reserva la última toma hasta que llegue la siguiente.
   const mixKeys = (t) =>
     t ? Array.from({ length: Math.max(0, t.count - (t.closed ? 0 : 1)) }, (_, i) => 'm' + (t.first + i)) : [];
@@ -245,7 +267,7 @@
         (prefersLess() ? '' : ' src="assets/cielo.mp4"') + '></video>' +
         '<div class="brand-top">' + logoImg('hero-logo') +
         '<span class="private-tag">' + i('lock-keyhole', 14) + ' Demo privada</span></div>' +
-        '</div><div class="join"><div class="intro"><span class="label lime">Un viaje al día</span>' +
+        '</div><div class="join"><div class="intro"><span class="label lime">Viajes de 1, 3 o 6 horas</span>' +
         '<h1 class="title">Tu universo te espera</h1>' +
         '<p class="note">Graba 5 segundos y descubre en tu próxima toma cómo se transformó la anterior.</p></div>' +
         btn('google', '<img src="assets/google.png" alt="" width="22" height="22">Continuar con Google', 'google-button wide') +
@@ -473,31 +495,13 @@
     const t = trip(),
       ready = available(t);
     const title = active()
-      ? ready
-        ? '¡Es tu momento!'
-        : 'Viaje activo'
-      : newDay()
-        ? 'Iniciar viaje'
-        : 'Ver mi viaje';
+      ? (ready ? '¡Es tu momento!' : 'Viaje activo')
+      : (t ? 'Iniciar otro viaje' : 'Iniciar viaje');
     const flag = active()
-      ? ready
-        ? 'OK para grabar · Un solo intento'
-        : 'El portal está cerrado por ahora'
-      : newDay()
-        ? 'Una oportunidad cada 24 horas.'
-        : t.count
-          ? t.count + (t.count === 1 ? ' momento' : ' momentos') + ' · Viaje terminado'
-          : 'Viaje terminado';
-    const glyph = active()
-      ? ready
-        ? 'camera'
-        : 'lock-keyhole'
-      : newDay()
-        ? 'plus'
-        : t.count
-          ? 'play'
-          : 'lock-keyhole';
-    const action = active() ? 'resume' : newDay() ? 'go-plan' : 'archive-0';
+      ? (ready ? 'Graba 5 segundos' : 'Fin del viaje a las ' + clock(t.end))
+      : 'Elige por cuánto tiempo recibir avisos';
+    const glyph = active() ? (ready ? 'camera' : 'bell-ring') : 'plus';
+    const action = active() ? 'resume' : 'go-plan';
     const stats = [state.trips.length, state.shared.length, state.likes.length]
       .map(
         (n, k) =>
@@ -514,7 +518,7 @@
       stats +
       '</div></div>';
     const portal = hero(
-      glyph === 'lock-keyhole' ? 'locked' : 'gate',
+      'gate',
       btn(
         action,
         '<span class="middle bubble">' +
@@ -529,19 +533,8 @@
       ),
       'portal',
     );
-    const recent =
-      !active() && !newDay()
-        ? '<div class="foot">' +
-          btn(
-            'check-lock',
-            i('lock-keyhole', 16) + ' Próximo viaje a las ' + clock(t.start + 86400),
-            'soft wide',
-          ) +
-          btn('day', i('fast-forward', 16) + ' Demo · Pasar al día siguiente', 'sim wide') +
-          '<div id="lock-alert" class="feedback" role="status" hidden></div></div>'
-        : '';
     let history = '';
-    const historyOffset = t && newDay() ? 0 : 1;
+    const historyOffset = active() ? 1 : 0;
     if (state.trips.length > historyOffset || state.shared.length || (active() && t.count > 1)) {
       history =
         '<div class="foot v">' +
@@ -551,17 +544,16 @@
           .slice()
           .reverse()
           .slice(historyOffset)
-          .map((old, j) =>
-            btn(
+          .map((old, j) => {
+            const number = state.trips.length - historyOffset - j;
+            const label = 'Viaje ' + number + ' · ';
+            if (!old.count) return '<div class="small muted center">' + label + 'Sin tomas</div>';
+            return btn(
               'archive-' + (j + historyOffset),
-              'Viaje ' +
-                (state.trips.length - historyOffset - j) +
-                ' · ' +
-                old.count +
-                (old.count === 1 ? ' toma' : ' tomas'),
+              label + old.count + (old.count === 1 ? ' toma' : ' tomas'),
               'soft wide',
-            ),
-          )
+            );
+          })
           .join('') +
         '</div>';
     }
@@ -569,13 +561,16 @@
     const strip = ids.length
       ? creatorStrip('Siguiendo', ids, 'following-people')
       : creatorStrip('Descubre perfiles', Object.keys(creators));
-    return info + portal + recent + strip + history;
+    return info + portal + strip + history;
   }
+  const scheduleText = () => duration === 1
+    ? 'Recibirás 3 avisos en 1 hora. El primero llega al empezar.'
+    : 'Recibirás 4 avisos en ' + duration + ' horas. El primero llega al empezar.';
   function setup() {
     mount(
       top('Nuevo viaje') +
-        hero('gate', '<span class="label lime">Una vez cada 24 horas</span>') +
-        '<div class="sheet expand"><h1 class="title center">¿Cuánto durará tu viaje?</h1><div class="durations" role="group" aria-label="Duración del viaje">' +
+        hero('gate', '<span class="label lime">Avisos de WATITA</span>') +
+        '<div class="sheet expand"><h1 class="title center">¿Por cuánto tiempo quieres recibir avisos?</h1><div class="durations" role="group" aria-label="Duración del viaje">' +
         [1, 3, 6]
           .map(
             (n) =>
@@ -590,8 +585,10 @@
           )
           .join('') +
         '</div>' +
-        note('bell-ring', 'Graba ahora y deja la página abierta para ver los avisos. También puedes adelantar el reloj de prueba.') +
-        note('timer', 'Cada aviso dura 3 minutos y permite una sola toma de 5 segundos.') +
+        note('bell-ring', '<span id="wt-schedule" aria-live="polite">' + scheduleText() + '</span>') +
+        note('timer', 'Tienes 3 minutos por aviso para grabar una toma de 5 segundos.') +
+        notificationControls() +
+        '<p class="small muted center">Deja esta página abierta para recibir los avisos.</p>' +
         btn('begin', 'Iniciar viaje', 'cta wide') +
         '</div>',
       'Elige la duración del viaje',
@@ -599,7 +596,9 @@
   }
   // Se guarda el calendario de avisos una sola vez por viaje.
   async function begin() {
-    if (!newDay() || active()) return go('profile');
+    if (active()) return go('profile');
+    warning = '';
+    modeBefore = -1;
     if (await api('viaje', { horas: duration })) go('offer');
   }
   function offer(mensaje = '') {
@@ -771,7 +770,7 @@
         ) +
         '<div class="sheet expand center"><h1 class="title">¿Terminar el viaje?</h1><p class="note">' +
         (trip().count ? 'Verás tu última mezcla. ' : '') +
-        'Se cancelarán los avisos. El próximo viaje se abrirá 24 horas después del inicio de este.</p>' +
+        'Se cancelarán los avisos de este viaje. Puedes iniciar otro enseguida.</p>' +
         btn('finish', 'Sí, terminar viaje', 'cta wide') +
         btn('go-' + earlyFrom, 'Seguir viajando', 'link wide') +
         '</div>',
@@ -801,13 +800,9 @@
             ' · Solo compartes lo que eliges.'
           : 'No se guardaron tomas.') +
         '</p>' +
-        (t.count ? btn('archive-0', i('play', 17) + ' Ver viaje completo', 'cta wide') : '') +
-        note(
-          'lock-keyhole',
-          'Próximo viaje a las ' + clock(t.start + 86400) + '. Se abre 24 horas después del inicio.',
-        ) +
-        btn('go-profile', 'Ir a mi perfil', 'soft wide') +
-        btn('day', i('fast-forward', 16) + ' Demo · Pasar al día siguiente', 'sim wide') +
+        btn('go-plan', i('plus', 18) + ' Iniciar otro viaje', 'cta wide') +
+        (t.count ? btn('archive-0', i('play', 17) + ' Ver viaje completo', 'soft wide') : '') +
+        btn('go-profile', 'Ir a mi perfil', 'link wide') +
         '</div>',
       'Tu viaje terminó',
     );
@@ -1127,7 +1122,7 @@
     const t = trip();
     if ((target === 'plan' || target === 'offer' || target === 'wait') && active() && now() >= t.end)
       return syncTime();
-    if (target === 'plan' && !newDay()) target = 'profile';
+    if (target === 'plan' && active()) target = 'profile';
     if ((target === 'wait' || target === 'offer') && active()) target = available(t) ? 'offer' : 'wait';
     if ((target === 'wait' || target === 'offer' || target === 'end') && !active()) target = 'profile';
     view = target;
@@ -1162,6 +1157,15 @@
     if (anterior === 'offer') warning = 'El aviso venció. Espera al próximo turno.';
     go(social.includes(anterior) ? anterior : 'wait');
   }
+  // Confirmar con el hosting que el turno sigue vigente antes de notificar.
+  async function scheduledOffer() {
+    if (!await api('leer')) return;
+    if (!active()) return revealLast();
+    const t = trip();
+    if (!available(t)) return go('wait');
+    modeBefore = t.times[t.turn];
+    go('offer');
+  }
   function tick() {
     if (busy || failed || view === 'saving' || view === 'record' || view === 'login') return;
     if (!page.isConnected) {
@@ -1173,19 +1177,15 @@
       n.textContent = clock(now());
     });
     const t = trip();
-    if (!active() || view === 'record') {
-      if (view === 'profile' && newDay() && $('#lock-alert')) go('profile');
-      return;
-    }
+    if (!active() || view === 'record') return;
     if (now() >= t.end || (t.turn < t.times.length && now() >= t.times[t.turn] + 180)) return syncTime();
     if (available(t)) {
       const timer = $('[data-deadline]');
       if (timer) timer.textContent = short(Math.ceil(t.times[t.turn] + 180 - now()));
-      if (view === 'wait' || ((social.includes(view) || depth > 0) && modeBefore !== t.times[t.turn])) {
-        modeBefore = t.times[t.turn];
-        return go('offer');
+      if (view === 'wait' || (view !== 'offer' && view !== 'end' && modeBefore !== t.times[t.turn])) {
+        return scheduledOffer();
       }
-      modeBefore = t.times[t.turn];
+      if (view === 'offer') modeBefore = t.times[t.turn];
     }
   }
   page.addEventListener('click', async (e) => {
@@ -1215,9 +1215,11 @@
     }
     if (action.startsWith('hours-')) {
       duration = Number(action.slice(6));
+      $('#wt-schedule').textContent = scheduleText();
       page.querySelectorAll('.duration').forEach((b) => b.setAttribute('aria-pressed', String(b === button)));
       return;
     }
+    if (action === 'toggle-notices') return configureNotifications(button);
     if (action === 'begin') return begin();
     if (action === 'resume') return go('wait');
     if (action === 'ok' || action === 'camera') return capture(action === 'camera');
@@ -1226,10 +1228,6 @@
       if (!await api('omitir')) return;
       warning = 'Dejaste pasar el aviso. Esta oportunidad ya terminó.';
       return go('wait');
-    }
-    if (action === 'day') {
-      if (await api('otro-dia')) go('profile');
-      return;
     }
     if (action === 'jump' && view === 'wait' && active()) {
       if (!await api('adelantar')) return;
@@ -1243,12 +1241,6 @@
       announce(hint.textContent);
       return;
     }
-    if (action === 'check-lock') {
-      const hint = $('#lock-alert');
-      hint.hidden = false;
-      hint.textContent = 'Ya hiciste tu viaje. Tiempo para el siguiente · ' + remaining(t);
-      return;
-    }
     if (action === 'end') {
       earlyFrom = view;
       return go('end');
@@ -1256,7 +1248,7 @@
     if (action === 'finish') return finish();
     if (action.startsWith('archive-')) {
       const j = state.trips[state.trips.length - 1 - Number(action.slice(8))];
-      return j?.count ? showCollection(mixKeys(j), 0, 'profile', false, true) : go('complete');
+      return j?.count ? showCollection(mixKeys(j), 0, 'profile', false, true) : go('profile');
     }
     if (action === 'past') return showCollection(mixKeys(t), 0, 'profile', false, true);
     if (action === 'posted') return showCollection(state.shared.slice().reverse(), 0, 'profile');
@@ -1280,6 +1272,23 @@
     if (action === 'publish') return publish();
   });
   window.addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden || !active() || busy || failed || view === 'record') return;
+    // Algunos teléfonos detienen el reloj de la pestaña al suspenderla.
+    if (Math.abs(Date.now() - wallSync - (performance.now() - sync)) > 1500) {
+      api('leer').then(ok => {
+        if (ok && !active()) revealLast();
+        else if (ok && view === 'offer' && !available(trip())) go('wait');
+        else if (ok) tick();
+      });
+    } else tick();
+  });
+  if (AvisosViaje.soporte) navigator.serviceWorker.addEventListener('message', e => {
+    const t = trip();
+    if (e.data?.type !== 'aviso-watita' || busy || failed || view === 'record' ||
+        !available(t) || noticeId(t) !== e.data.id) return;
+    scheduledOffer();
+  });
   api('leer').then(ok => {
     if (!ok) return;
     go(state.name ? 'profile' : 'login');

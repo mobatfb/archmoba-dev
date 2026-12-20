@@ -21,13 +21,15 @@ La versión 0.1.0 aún no solicita permisos. Falta probarla en un teléfono. Par
 
 ## Cómo se vive una sesión
 
+La duración elegida de **1, 3 o 6 horas** define el período en que llegan los avisos. Solo hay un viaje activo por cuenta. Al vencer el tiempo o terminarlo antes, la persona puede iniciar otro inmediatamente. Se conservan el historial y las mezclas.
+
 | Momento | Lo que hace la persona | Lo que hace WATITA |
 | --- | --- | --- |
 | Inicio | Elige cuánto durará la aventura. | Muestra «Mantente pendiente» y pide la primera toma con «GRABA». |
 | Toma A | Pulsa **OK**, enfoca y graba 5 s tras el conteo **3, 2, 1**. | Empieza la mezcla A como presentación. Dice «Nos vemos luego» y reserva el resultado. |
 | Toma B | Acepta el aviso y graba otra situación. | Empieza a mezclar B y revela A. Ofrece **Me gusta** y, si hay un voto positivo, pregunta si quiere compartir A. |
 | Toma C | Acepta otro aviso y graba. | Inicia C y revela B. Si la persona omite el aviso, conserva el turno. |
-| Cierre | Pulsa **Cerrar aventura**. | Detiene los avisos y revela C sin exigir otra toma. Propone ver la historia completa en privado. |
+| Cierre | Pulsa **Cerrar aventura** o deja que se cumpla el tiempo. | Detiene los avisos, revela la última mezcla y ofrece iniciar otro viaje o ver la historia completa. |
 
 **Ejemplo creativo.** En una calle se abre un portal verde. Unas cajas flotan sobre un río que aparece en el asfalto. Al final las cajas se ensamblan en un vehículo y el portal se cierra detrás de él. El lugar y la paleta conectan las tres escenas, aunque el giro del medio se elija al azar.
 
@@ -46,9 +48,9 @@ La versión 0.1.0 aún no solicita permisos. Falta probarla en un teléfono. Par
 
 - [ ] **2.1** Permitir empezar ahora o programar la sesión. Solicitar permiso para avisos y mantener el acceso a la aventura desde la app si se rechaza.
 - [ ] **2.2** Distribuir recordatorios con intervalos variables dentro de la duración elegida. Evitar duplicados si se ignora un aviso, se reinicia el móvil o se toca **OK** dos veces.
-- [ ] **2.3** Mostrar el aviso de sesión activa con la acción **Cerrar aventura** mientras el teléfono permita notificaciones. Al vencer el tiempo, detener las invitaciones a grabar y dejar pendiente el cierre. Al cerrar, cancelar todos los avisos de esa sesión.
+- [ ] **2.3** Mostrar el aviso de sesión activa con la acción **Cerrar aventura** mientras el teléfono permita notificaciones. Al vencer el tiempo o cerrar antes, cancelar los avisos de esa sesión y habilitar **Iniciar otro viaje** en ese momento.
 
-**Prueba de salida.** Con el teléfono bloqueado llega un aviso. La cámara solo se abre con una acción de la persona. Tras cerrar, ningún aviso viejo reactiva la sesión.
+**Prueba de salida.** Con el teléfono bloqueado llega un aviso. La cámara solo se abre con una acción de la persona. Tras cerrar, ningún aviso viejo reactiva la sesión. Probar dos viajes seguidos, tanto después de un cierre manual como al vencer el tiempo.
 
 ## 3. Transformar momentos y contar una historia
 
@@ -92,7 +94,7 @@ La versión 0.1.0 aún no solicita permisos. Falta probarla en un teléfono. Par
 | --- | --- |
 | Resultado irrepetible | Una mezcla por toma, sin repetir el sorteo ni reemplazarla después de verla. Conservar la opción de retirar y borrar contenido por privacidad. Falta decidir el alcance de la regla original de no borrar. |
 | Visibilidad de la sesión | Registrar todas las sesiones en privado. Hacer visible la ficha al compartir el primer clip. Queda por decidir si se quiere mostrar una ficha pública vacía desde el inicio. |
-| Duración y avisos | Limitar las capturas al tiempo elegido y mantener el estado de cierre pendiente hasta que la persona cierre la aventura. Probar la frecuencia antes de fijarla. |
+| Frecuencia de avisos | Probar el ritmo de la demo, que ofrece tres avisos en una hora y cuatro en los viajes de tres o seis horas. El primero llega al iniciar. |
 | Navegación y sonido | Ordenar **Todo** primero y abrir **Mi perfil** por defecto. Para el prototipo, grabar sin audio. Confirmar ambos detalles antes de la siguiente etapa. |
 
 ## Referencias de implementación

@@ -1,4 +1,4 @@
-WATITA · Demo PHP v3 · Perfiles simulados
+WATITA · Demo PHP v3.1 · Viajes y avisos
 
 Acceso de prueba
 
@@ -46,6 +46,11 @@ Instalar en cPanel
 
 Actualizar una instalación existente
 
+El parche de viajes se instala sobre la demo PHP v3. Extrae el parche en
+la carpeta de WATITA y reemplaza los archivos que incluye. Conserva el
+selector de cuentas, la configuración, los recursos y los datos guardados.
+Recarga la página para usar el nuevo calendario.
+
 Guarda una copia de la aplicación y de watita_datos. Extrae el ZIP dentro de
 la carpeta donde ya está el index.php de WATITA. Si antes lo tenías en
 public_html/watita, extrae el ZIP directamente allí. Si personalizaste
@@ -58,15 +63,30 @@ Si vienes de la primera versión, toca «Continuar con Google» y elige
 
 Probar un viaje
 
-1. En «Mi perfil», pulsa «Iniciar viaje». Elige una hora para recibir tres
-   avisos, o tres o seis horas para recibir cuatro.
+1. En «Mi perfil», pulsa «Iniciar viaje». La duración indica durante cuánto
+   tiempo quieres recibir avisos. En una hora recibirás tres avisos. En tres
+   o seis horas recibirás cuatro. El primer aviso llega al iniciar el viaje.
 2. Toca «Usar escena de prueba» o «Usar mi cámara» para grabar cinco segundos
    sin sonido. El conteo previo se puede cancelar.
 3. Pulsa «Demo · Adelantar al aviso». La segunda toma revela la primera mezcla.
    Usa «Me gusta» para guardarla en «Favoritas».
-4. «Terminar viaje» revela la última mezcla. «Demo · Pasar al día siguiente»
-   permite repetir la prueba sin esperar 24 horas. Solo cambia el reloj del
-   perfil activo. Las publicaciones de la demo se ven en ese mismo perfil.
+4. Al terminar el tiempo o pulsar «Terminar viaje», se cancelan los avisos
+   pendientes y se revela la última mezcla. Pulsa «Iniciar otro viaje»
+   enseguida, incluso si cerraste el anterior sin grabar. Cada cuenta puede
+   tener un viaje activo a la vez. Los anteriores quedan en «Mi perfil».
+
+Notificaciones
+
+Deja abierta la página de WATITA para recibir los avisos. Cada uno dura tres
+minutos y ofrece una sola toma. Los avisos aparecen dentro de la demo.
+En HTTPS y con un navegador compatible puedes pulsar «Activar notificaciones
+del navegador» y conceder permiso para los siguientes avisos. Ese permiso
+es opcional. Puedes desactivarlo desde «Nuevo viaje».
+
+Esta demo no envía notificaciones con la página cerrada. Si el teléfono
+suspende el navegador, los avisos pueden retrasarse. Al volver se comprueba
+si el turno sigue vigente. «Demo · Adelantar al aviso» sirve para probarlo
+sin esperar. Solo cambia el reloj de la cuenta activa.
 
 Datos de la demo
 
