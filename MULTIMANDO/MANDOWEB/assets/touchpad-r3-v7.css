@@ -12,3 +12,6 @@
  transform:translate(-50%,-50%);opacity:0;transition:opacity .08s;}
 .right-stick-pad.dragging .right-stick-cursor{opacity:1;}
 @media (max-height:450px){.right-stick-hint{bottom:2px;right:3px;padding:3px 5px;font-size:9px;}}
+
+/* Patch 01: hide only the R3 instruction. */
+.right-stick-hint{display:none!important;}

@@ -596,7 +596,7 @@ if (is_readable($cssFile)) {
 .futureo-live .futureo-stream-badge{background:#a81b37;color:white}
 .futureo-stream-media{position:relative;display:grid;place-items:center;overflow:hidden;
  background:#030a13;aspect-ratio:16/9;min-height:0}
-.futureo-stream-media canvas{display:block;object-fit:contain;width:100%;height:100%;max-height:100%}
+.futureo-stream-media canvas{display:block;object-fit:fill;width:100%;height:100%;max-height:100%}
 .futureo-stream-media canvas[hidden]{display:none}
 .futureo-stream-empty{position:absolute;inset:0;display:grid;place-items:center;
  font-size:clamp(13px,2.2vw,21px);color:#799ec4;letter-spacing:.04em;text-align:center;padding:14px;pointer-events:none}
@@ -636,9 +636,9 @@ if (is_readable($cssFile)) {
  .control-deck{min-height:310px}
 }
 </style>
-<link rel="stylesheet" href="assets/layout-v7.css?v=7.0.3">
+<link rel="stylesheet" href="assets/layout-v7.css?v=7.0.3-p1">
 <link rel="stylesheet" href="assets/logo-original-v7.css?v=7.0.4">
-<link rel="stylesheet" href="assets/touchpad-r3-v7.css?v=7.0.7">
+<link rel="stylesheet" href="assets/touchpad-r3-v7.css?v=7.0.7-p1">
 <script src="assets/mando-v7.js?v=7.0.8" defer></script>
 <script src="assets/gamepad-v7.js?v=7.0.1" defer></script>
 <script src="assets/futureo-stream-v3.js?v=3.0.0" defer></script>

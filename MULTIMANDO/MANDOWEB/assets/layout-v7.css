@@ -49,7 +49,7 @@ html[data-mm-rotate="ccw"] .app-shell{transform:translate(-50%,-50%) rotate(-90d
 .futureo-stream-panel{grid-row:4;display:flex;align-self:stretch;max-height:none;border-radius:8px;min-height:0}
 .futureo-stream-head{display:none}
 .futureo-stream-panel .futureo-stream-media{flex:1 1 0;min-height:0;aspect-ratio:auto}
-.futureo-stream-panel .futureo-stream-media canvas{height:100%;width:100%;object-fit:contain;min-width:0;min-height:0}
+.futureo-stream-panel .futureo-stream-media canvas{height:100%;width:100%;object-fit:fill;min-width:0;min-height:0}
 .futureo-stream-foot{display:none}
 .futureo-stream-expanded .futureo-stream-foot{display:flex}
 .control-deck{grid-row:5;display:grid;grid-template-rows:minmax(0,1fr);min-height:0;overflow:visible;border:0;border-radius:8px;box-shadow:none;background:#0c1c30}
