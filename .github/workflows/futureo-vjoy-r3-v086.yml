@@ -1,0 +1,106 @@
+name: FUTUREO 0.8.6 - EXE R3 Windows x64
+on:
+  push:
+    paths:
+      - 'MULTIMANDO/FUTUREO_VJOY/host_bridge_v086/**'
+      - '.github/workflows/futureo-vjoy-r3-v086.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build-r3:
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: HIDMaestro SDK oficial con checksum verificado
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $root=Join-Path $env:RUNNER_TEMP 'hidmaestro-r3'
+          New-Item -Path $root -ItemType Directory -Force | Out-Null
+          gh release download v2.3.0 -R hifihedgehog/HIDMaestro -p 'HIDMaestro-v2.3.0.zip' -D $root
+          if($LASTEXITCODE -ne 0){throw 'Descarga del SDK fallo'}
+          $zip=Join-Path $root 'HIDMaestro-v2.3.0.zip'
+          $expected='FDDB61B76D076AA2CF508A46C1E30E23AA75B4AE622D52B15E7259959FD12295'
+          if((Get-FileHash $zip -Algorithm SHA256).Hash.ToUpperInvariant() -ne $expected){throw 'Hash del SDK invalido'}
+          $out=Join-Path $root 'extracted'
+          Expand-Archive -LiteralPath $zip -DestinationPath $out -Force
+          $dll=Get-ChildItem $out -Recurse -File -Filter 'HIDMaestro.Core.dll' | Sort-Object Length -Descending | Select-Object -First 1
+          if(-not $dll -or $dll.Length -lt 1000000){throw 'Falta HIDMaestro.Core.dll'}
+          $src='MULTIMANDO/FUTUREO_VJOY/host_bridge_v086'
+          Copy-Item $dll.FullName (Join-Path $src 'HIDMaestro.Core.dll')
+          $notice=Get-ChildItem $out -Recurse -File -Filter 'THIRD-PARTY-NOTICES.txt' | Select-Object -First 1
+          $license=Get-ChildItem $out -Recurse -File | Where-Object {$_.Name -in @('LICENSE','LICENSE.txt')} | Select-Object -First 1
+          if(-not $notice -or -not $license){throw 'Faltan avisos legales SDK'}
+          Copy-Item $notice.FullName (Join-Path $src 'THIRD-PARTY-NOTICES.txt')
+          Copy-Item $license.FullName (Join-Path $src 'LICENCIA_HIDMAESTRO.txt')
+      - name: Compilar ejecutable autocontenido
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $src='MULTIMANDO/FUTUREO_VJOY/host_bridge_v086'
+          $code=Get-Content (Join-Path $src 'FutureoForm.cs') -Raw
+          foreach($marker in @('.AddStick("Left", bits: 16)','.AddStick("Right", bits: 16)','HMAxis.Z','HMAxis.Rz')){
+            if(-not $code.Contains($marker)){throw ('Falta '+$marker)}
+          }
+          $build=Join-Path $env:RUNNER_TEMP 'futureo-r3-bin'
+          dotnet publish (Join-Path $src 'FUTUREO_VJOY_PORTABLE.csproj') -c Release -r win-x64 --self-contained true -o $build -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true
+          if($LASTEXITCODE -ne 0){throw 'Error de compilacion'}
+          $exe=Join-Path $build 'FUTUREO_VJOY_PORTABLE.exe'
+          if(-not (Test-Path $exe) -or (Get-Item $exe).Length -lt 10000000){throw 'EXE ausente/invalido'}
+          $f=[System.IO.File]::OpenRead($exe)
+          try{if($f.ReadByte() -ne 77 -or $f.ReadByte() -ne 90){throw 'EXE no es PE de Windows'}}finally{$f.Dispose()}
+      - name: Autopruebas aisladas de interfaz y puente
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $exe=Join-Path $env:RUNNER_TEMP 'futureo-r3-bin/FUTUREO_VJOY_PORTABLE.exe'
+          foreach($flag in @('--self-test','--bridge-self-test','--host-self-test','--ui-smoke')){
+            $report=Join-Path $env:RUNNER_TEMP ($flag.TrimStart('-')+'-r3.txt')
+            $p=Start-Process -FilePath $exe -ArgumentList @($flag,$report) -Wait -PassThru
+            if($p.ExitCode -ne 0 -or -not (Test-Path $report)){throw ('Autoprueba '+$flag+' fallida')}
+            $body=Get-Content $report -Raw
+            if($body -match 'ERROR:|failed'){throw ('Error en '+$flag+': '+$body)}
+          }
+      - name: Publicar archivo y SHA256
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $dst='MULTIMANDO/FUTUREO_VJOY/instalador_windows'
+          $name='FUTUREO_VJOY_PORTABLE_HOST_v0_8_6_R3_WIN64.exe'
+          Copy-Item (Join-Path $env:RUNNER_TEMP 'futureo-r3-bin/FUTUREO_VJOY_PORTABLE.exe') (Join-Path $dst $name)
+          $sha=(Get-FileHash (Join-Path $dst $name) -Algorithm SHA256).Hash
+          Set-Content -LiteralPath (Join-Path $dst ($name+'.sha256')) -Value ($sha+'  '+$name) -Encoding ascii
+          Copy-Item 'MULTIMANDO/FUTUREO_VJOY/host_bridge_v086/THIRD-PARTY-NOTICES.txt' (Join-Path $dst 'FUTUREO_VJOY_R3_THIRD-PARTY-NOTICES.txt')
+          Copy-Item 'MULTIMANDO/FUTUREO_VJOY/host_bridge_v086/LICENCIA_HIDMAESTRO.txt' (Join-Path $dst 'FUTUREO_VJOY_R3_LICENCIA_HIDMAESTRO.txt')
+          Write-Host ('EXE SHA256: '+$sha)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FUTUREO_VJOY_0_8_6_R3_WIN64
+          path: |
+            MULTIMANDO/FUTUREO_VJOY/instalador_windows/FUTUREO_VJOY_PORTABLE_HOST_v0_8_6_R3_WIN64.exe
+            MULTIMANDO/FUTUREO_VJOY/instalador_windows/FUTUREO_VJOY_PORTABLE_HOST_v0_8_6_R3_WIN64.exe.sha256
+            MULTIMANDO/FUTUREO_VJOY/instalador_windows/FUTUREO_VJOY_R3_THIRD-PARTY-NOTICES.txt
+            MULTIMANDO/FUTUREO_VJOY/instalador_windows/FUTUREO_VJOY_R3_LICENCIA_HIDMAESTRO.txt
+          retention-days: 30
+      - name: Guardar EXE directamente en GitHub
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          $dir='MULTIMANDO/FUTUREO_VJOY/instalador_windows'
+          git add -- "$dir/FUTUREO_VJOY_PORTABLE_HOST_v0_8_6_R3_WIN64.exe" "$dir/FUTUREO_VJOY_PORTABLE_HOST_v0_8_6_R3_WIN64.exe.sha256" "$dir/FUTUREO_VJOY_R3_THIRD-PARTY-NOTICES.txt" "$dir/FUTUREO_VJOY_R3_LICENCIA_HIDMAESTRO.txt"
+          git diff --cached --quiet
+          if($LASTEXITCODE -eq 0){exit 0}
+          if($LASTEXITCODE -ne 1){throw 'Fallo git add'}
+          git commit -m 'build(futureo): EXE v0.8.6 R3 Windows x64'
+          if($LASTEXITCODE -ne 0){throw 'Fallo git commit'}
+          git push origin HEAD:main
+          if($LASTEXITCODE -ne 0){throw 'Fallo git push'}
