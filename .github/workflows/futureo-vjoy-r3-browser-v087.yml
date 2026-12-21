@@ -160,7 +160,19 @@ jobs:
             'FUTUREO_R3_BROWSER_THIRD-PARTY-NOTICES.txt',
             'FUTUREO_R3_BROWSER_LICENCIA_HIDMAESTRO.txt'
           )
-          foreach($file in $names){git add --sparse -- (Join-Path $dst $file)}
+          foreach($file in $names){
+            $target=Join-Path $dst $file
+            if($file -like '*.zip'){
+              # MULTIMANDO/.gitignore excludes all .zip files, but this
+              # specific verified release is intentionally published.
+              git add --force --sparse -- $target
+            }else{
+              git add --sparse -- $target
+            }
+            if($LASTEXITCODE -ne 0){throw ('No se pudo publicar '+$file)}
+          }
+          $zipIncluded=git diff --cached --name-only -- 'MULTIMANDO/FUTUREO_VJOY/instalador_windows/FUTUREO_Gamepad_Bridge_v1_1_1_R3_Chrome_Edge.zip'
+          if(-not $zipIncluded){throw 'ZIP de extensión no incluido en commit'}
           git diff --cached --quiet
           if($LASTEXITCODE -eq 0){Write-Host 'Archivos ya publicados';exit 0}
           if($LASTEXITCODE -ne 1){throw 'No se pudieron preparar archivos'}
