@@ -116,7 +116,7 @@ function axes(x,y,force=false){
  if(!force&&mode!=="analog")return false;
  const t=performance.now();
  x=Math.min(127,Math.max(-127,Math.round(x)));y=Math.min(127,Math.max(-127,Math.round(y)));
- if(!force&&t-axisAt<20&&(x!==0||y!==0)&&!(previousAxes[0]===0&&previousAxes[1]===0))return false;
+ if(!force&&t-axisAt<12&&(x!==0||y!==0)&&!(previousAxes[0]===0&&previousAxes[1]===0))return false;
  if(!force&&x===previousAxes[0]&&y===previousAxes[1])return true;
  axisAt=t;previousAxes=[x,y];
  return (allowed()||(x===0&&y===0))&&send(new Uint8Array([0xa1,x&255,y&255]));
@@ -126,7 +126,7 @@ function rightAxes(x,y,force=false){
  const t=performance.now();
  x=Math.min(127,Math.max(-127,Math.round(x)));
  y=Math.min(127,Math.max(-127,Math.round(y)));
- if(!force&&t-rightAt<20&&(x!==0||y!==0)&&
+ if(!force&&t-rightAt<12&&(x!==0||y!==0)&&
     !(previousRightAxes[0]===0&&previousRightAxes[1]===0))return false;
  if(!force&&x===previousRightAxes[0]&&y===previousRightAxes[1])return true;
  if(!allowed()&&!(force&&x===0&&y===0))return false;
@@ -366,10 +366,10 @@ function moveStick(e){
  let x=rot==="cw"?dy:rot==="ccw"?-dy:dx;
  let y=rot==="cw"?dx:rot==="ccw"?-dx:-dy;
  const length=Math.hypot(x,y);
- // Respuesta rapida: 6 % de zona muerta; recorrido completo al 65 % del radio.
- // El movimiento sigue siendo proporcional, sin interpolacion que agregue retardo.
+ // Respuesta 7.0.8: con solo el 45 % del radio ya alcanza 100 %.
+ // Zona muerta del 3 % y curva progresiva para evitar tirones al empezar.
  if(length>0){
-  const magnitude=length<=.06?0:Math.min(1,Math.pow((length-.06)/.59,.82));
+  const magnitude=length<=.03?0:Math.min(1,Math.pow((length-.03)/.42,.75));
   x=x/length*magnitude;y=y/length*magnitude;
  }
  if(u.thumb)u.thumb.style.transform="translate("+(x*radius*.26)+"px,"+(-y*radius*.26)+"px)";

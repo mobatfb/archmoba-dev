@@ -639,10 +639,10 @@ if (is_readable($cssFile)) {
 <link rel="stylesheet" href="assets/layout-v7.css?v=7.0.3">
 <link rel="stylesheet" href="assets/logo-original-v7.css?v=7.0.4">
 <link rel="stylesheet" href="assets/touchpad-r3-v7.css?v=7.0.7">
-<script src="assets/mando-v7.js?v=7.0.7" defer></script>
+<script src="assets/mando-v7.js?v=7.0.8" defer></script>
 <script src="assets/gamepad-v7.js?v=7.0.1" defer></script>
 <script src="assets/futureo-stream-v3.js?v=3.0.0" defer></script>
-<script src="assets/touchpad-r3-v7.js?v=7.0.7" defer></script>
+<script src="assets/touchpad-r3-v7.js?v=7.0.8" defer></script>
 </head>
 <body>
 <main class="app-shell">
