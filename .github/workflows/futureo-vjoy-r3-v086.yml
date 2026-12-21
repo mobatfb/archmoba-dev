@@ -13,6 +13,11 @@ jobs:
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
+        with:
+          filter: blob:none
+          sparse-checkout: |
+            MULTIMANDO/FUTUREO_VJOY/host_bridge_v086
+          sparse-checkout-cone-mode: true
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
@@ -73,6 +78,7 @@ jobs:
         run: |
           $ErrorActionPreference='Stop'
           $dst='MULTIMANDO/FUTUREO_VJOY/instalador_windows'
+          New-Item -Path $dst -ItemType Directory -Force | Out-Null
           $name='FUTUREO_VJOY_PORTABLE_HOST_v0_8_6_R3_WIN64.exe'
           Copy-Item (Join-Path $env:RUNNER_TEMP 'futureo-r3-bin/FUTUREO_VJOY_PORTABLE.exe') (Join-Path $dst $name)
           $sha=(Get-FileHash (Join-Path $dst $name) -Algorithm SHA256).Hash
@@ -96,7 +102,7 @@ jobs:
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           $dir='MULTIMANDO/FUTUREO_VJOY/instalador_windows'
-          git add -- "$dir/FUTUREO_VJOY_PORTABLE_HOST_v0_8_6_R3_WIN64.exe" "$dir/FUTUREO_VJOY_PORTABLE_HOST_v0_8_6_R3_WIN64.exe.sha256" "$dir/FUTUREO_VJOY_R3_THIRD-PARTY-NOTICES.txt" "$dir/FUTUREO_VJOY_R3_LICENCIA_HIDMAESTRO.txt"
+          git add --sparse -- "$dir/FUTUREO_VJOY_PORTABLE_HOST_v0_8_6_R3_WIN64.exe" "$dir/FUTUREO_VJOY_PORTABLE_HOST_v0_8_6_R3_WIN64.exe.sha256" "$dir/FUTUREO_VJOY_R3_THIRD-PARTY-NOTICES.txt" "$dir/FUTUREO_VJOY_R3_LICENCIA_HIDMAESTRO.txt"
           git diff --cached --quiet
           if($LASTEXITCODE -eq 0){exit 0}
           if($LASTEXITCODE -ne 1){throw 'Fallo git add'}
