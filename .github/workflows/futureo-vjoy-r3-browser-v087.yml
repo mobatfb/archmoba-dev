@@ -1,0 +1,170 @@
+name: FUTUREO VJOY 0.8.7 + Extension 1.1.1 - R3 navegador
+on:
+  push:
+    paths:
+      - 'MULTIMANDO/FUTUREO_VJOY/host_bridge_v087/**'
+      - 'MULTIMANDO/FUTUREO_VJOY/browser_extension_v111/**'
+      - 'MULTIMANDO/FUTUREO_VJOY/browser_extension_tests_v111/**'
+      - '.github/workflows/futureo-vjoy-r3-browser-v087.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build-browser-r3:
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout parcial (solo fuentes FUTUREO)
+        uses: actions/checkout@v4
+        with:
+          filter: blob:none
+          sparse-checkout: |
+            MULTIMANDO/FUTUREO_VJOY/host_bridge_v087
+            MULTIMANDO/FUTUREO_VJOY/browser_extension_v111
+            MULTIMANDO/FUTUREO_VJOY/browser_extension_tests_v111
+          sparse-checkout-cone-mode: true
+
+      - name: Preparar .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Validar extension Chrome/Edge, 4 ejes y clic R3
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $ext='MULTIMANDO/FUTUREO_VJOY/browser_extension_v111'
+          foreach($file in @('background.js','page-shim.js','content.js','popup.js')){
+            node --check (Join-Path $ext $file)
+            if($LASTEXITCODE -ne 0){throw ('JS invalido: '+$file)}
+          }
+          node 'MULTIMANDO/FUTUREO_VJOY/browser_extension_tests_v111/automatic.test.cjs'
+          if($LASTEXITCODE -ne 0){throw 'Prueba de extension R3 fallo'}
+          $manifest=Get-Content (Join-Path $ext 'manifest.json') -Raw | ConvertFrom-Json
+          if($manifest.version -ne '1.1.1' -or $manifest.host_permissions.Count -ne 1){
+            throw 'Manifest inconsistente'
+          }
+
+      - name: Obtener HIDMaestro oficial 2.3.0 con SHA256 verificado
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $folder=Join-Path $env:RUNNER_TEMP 'hidmaestro-futureo-087'
+          New-Item -Path $folder -ItemType Directory -Force | Out-Null
+          gh release download v2.3.0 -R hifihedgehog/HIDMaestro -p 'HIDMaestro-v2.3.0.zip' -D $folder
+          if($LASTEXITCODE -ne 0){throw 'No se pudo descargar HIDMaestro'}
+          $zip=Join-Path $folder 'HIDMaestro-v2.3.0.zip'
+          $expected='FDDB61B76D076AA2CF508A46C1E30E23AA75B4AE622D52B15E7259959FD12295'
+          if((Get-FileHash $zip -Algorithm SHA256).Hash.ToUpperInvariant() -ne $expected){
+            throw 'SHA256 HIDMaestro no coincide'
+          }
+          $unzip=Join-Path $folder 'sdk'
+          Expand-Archive -LiteralPath $zip -DestinationPath $unzip -Force
+          $dll=Get-ChildItem $unzip -Recurse -File -Filter HIDMaestro.Core.dll | Sort-Object Length -Descending | Select-Object -First 1
+          if(-not $dll -or $dll.Length -lt 1000000){throw 'HIDMaestro.Core.dll ausente'}
+          $src='MULTIMANDO/FUTUREO_VJOY/host_bridge_v087'
+          Copy-Item $dll.FullName (Join-Path $src 'HIDMaestro.Core.dll')
+          $notice=Get-ChildItem $unzip -Recurse -File -Filter THIRD-PARTY-NOTICES.txt | Select-Object -First 1
+          $license=Get-ChildItem $unzip -Recurse -File | Where-Object {$_.Name -in @('LICENSE','LICENSE.txt')} | Select-Object -First 1
+          if(-not $notice -or -not $license){throw 'Falta licencia oficial'}
+          Copy-Item $notice.FullName (Join-Path $src 'THIRD-PARTY-NOTICES.txt')
+          Copy-Item $license.FullName (Join-Path $src 'LICENCIA_HIDMAESTRO.txt')
+
+      - name: Compilar motor 0.8.7 Windows x64 con dos sticks
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $src='MULTIMANDO/FUTUREO_VJOY/host_bridge_v087'
+          $f=Get-Content (Join-Path $src 'FutureoForm.cs') -Raw
+          foreach($marker in @('.AddStick("Right", bits: 16)','HMAxis.Z','HMAxis.Rz','p.RX - .5f','p.RY - .5f','right_stick = true')){
+            if(-not $f.Contains($marker)){throw ('Falta soporte R3 en motor: '+$marker)}
+          }
+          $out=Join-Path $env:RUNNER_TEMP 'futureo-browser-r3-v087'
+          dotnet publish (Join-Path $src 'FUTUREO_VJOY_PORTABLE.csproj') -c Release -r win-x64 --self-contained true -o $out -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true
+          if($LASTEXITCODE -ne 0){throw 'Fallo dotnet publish'}
+          $exe=Join-Path $out 'FUTUREO_VJOY_PORTABLE.exe'
+          if(-not (Test-Path $exe) -or (Get-Item $exe).Length -lt 10000000){throw 'EXE no generado'}
+          $fs=[System.IO.File]::OpenRead($exe)
+          try{if($fs.ReadByte() -ne 77 -or $fs.ReadByte() -ne 90){throw 'Archivo no es EXE PE Windows'}}finally{$fs.Dispose()}
+          Write-Host ('EXE generado: '+(Get-Item $exe).Length+' bytes')
+
+      - name: Autopruebas EXE sin instalar drivers
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $exe=Join-Path $env:RUNNER_TEMP 'futureo-browser-r3-v087/FUTUREO_VJOY_PORTABLE.exe'
+          foreach($flag in @('--self-test','--bridge-self-test','--host-self-test','--ui-smoke')){
+            $report=Join-Path $env:RUNNER_TEMP ($flag.TrimStart('-')+'-v087.txt')
+            $p=Start-Process -FilePath $exe -ArgumentList @($flag,$report) -Wait -PassThru
+            if($p.ExitCode -ne 0 -or -not (Test-Path $report)){throw ('Autoprueba '+$flag+' fallo')}
+            $msg=Get-Content -LiteralPath $report -Raw
+            if($msg -match 'ERROR:|failed'){throw ('Diagnostico fallido: '+$msg)}
+            Write-Host ('OK '+$flag+': '+$msg.Substring(0,[Math]::Min(180,$msg.Length)))
+          }
+
+      - name: Empaquetar extension 1.1.1 y EXE 0.8.7
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $base='MULTIMANDO/FUTUREO_VJOY'
+          $src=Join-Path $base 'browser_extension_v111'
+          $dist=Join-Path $base 'instalador_windows'
+          New-Item -Path $dist -ItemType Directory -Force | Out-Null
+          $zip='FUTUREO_Gamepad_Bridge_v1_1_1_R3_Chrome_Edge.zip'
+          Compress-Archive -Path (Join-Path $src '*') -DestinationPath (Join-Path $dist $zip) -CompressionLevel Optimal -Force
+          Add-Type -AssemblyName System.IO.Compression
+          $archive=[System.IO.Compression.ZipFile]::OpenRead((Resolve-Path (Join-Path $dist $zip)).Path)
+          try{
+            $entries=@($archive.Entries | ForEach-Object {$_.FullName})
+            foreach($required in @('manifest.json','page-shim.js','background.js','content.js','popup.html','popup.js','popup.css')){
+              if($entries -notcontains $required){throw ('ZIP de extension incompleto: '+$required)}
+            }
+          }finally{$archive.Dispose()}
+          $exeName='FUTUREO_VJOY_PORTABLE_HOST_v0_8_7_R3_BROWSER_WIN64.exe'
+          Copy-Item (Join-Path $env:RUNNER_TEMP 'futureo-browser-r3-v087/FUTUREO_VJOY_PORTABLE.exe') (Join-Path $dist $exeName)
+          foreach($name in @($zip,$exeName)){
+            $digest=(Get-FileHash (Join-Path $dist $name) -Algorithm SHA256).Hash
+            Set-Content -LiteralPath (Join-Path $dist ($name+'.sha256')) -Value ($digest+'  '+$name) -Encoding ascii
+            Write-Host ($name+' SHA256='+$digest)
+          }
+          Copy-Item (Join-Path $base 'host_bridge_v087/THIRD-PARTY-NOTICES.txt') (Join-Path $dist 'FUTUREO_R3_BROWSER_THIRD-PARTY-NOTICES.txt')
+          Copy-Item (Join-Path $base 'host_bridge_v087/LICENCIA_HIDMAESTRO.txt') (Join-Path $dist 'FUTUREO_R3_BROWSER_LICENCIA_HIDMAESTRO.txt')
+
+      - name: Publicar paquete verificable en artefactos de Actions
+        uses: actions/upload-artifact@v4
+        with:
+          name: FUTUREO_0_8_7_EXE_Chrome_Edge_R3_1_1_1
+          path: |
+            MULTIMANDO/FUTUREO_VJOY/instalador_windows/FUTUREO_VJOY_PORTABLE_HOST_v0_8_7_R3_BROWSER_WIN64.exe
+            MULTIMANDO/FUTUREO_VJOY/instalador_windows/FUTUREO_VJOY_PORTABLE_HOST_v0_8_7_R3_BROWSER_WIN64.exe.sha256
+            MULTIMANDO/FUTUREO_VJOY/instalador_windows/FUTUREO_Gamepad_Bridge_v1_1_1_R3_Chrome_Edge.zip
+            MULTIMANDO/FUTUREO_VJOY/instalador_windows/FUTUREO_Gamepad_Bridge_v1_1_1_R3_Chrome_Edge.zip.sha256
+            MULTIMANDO/FUTUREO_VJOY/instalador_windows/FUTUREO_R3_BROWSER_THIRD-PARTY-NOTICES.txt
+            MULTIMANDO/FUTUREO_VJOY/instalador_windows/FUTUREO_R3_BROWSER_LICENCIA_HIDMAESTRO.txt
+          retention-days: 30
+
+      - name: Guardar EXE y extension directamente en GitHub
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          $dst='MULTIMANDO/FUTUREO_VJOY/instalador_windows'
+          $names=@(
+            'FUTUREO_VJOY_PORTABLE_HOST_v0_8_7_R3_BROWSER_WIN64.exe',
+            'FUTUREO_VJOY_PORTABLE_HOST_v0_8_7_R3_BROWSER_WIN64.exe.sha256',
+            'FUTUREO_Gamepad_Bridge_v1_1_1_R3_Chrome_Edge.zip',
+            'FUTUREO_Gamepad_Bridge_v1_1_1_R3_Chrome_Edge.zip.sha256',
+            'FUTUREO_R3_BROWSER_THIRD-PARTY-NOTICES.txt',
+            'FUTUREO_R3_BROWSER_LICENCIA_HIDMAESTRO.txt'
+          )
+          foreach($file in $names){git add --sparse -- (Join-Path $dst $file)}
+          git diff --cached --quiet
+          if($LASTEXITCODE -eq 0){Write-Host 'Archivos ya publicados';exit 0}
+          if($LASTEXITCODE -ne 1){throw 'No se pudieron preparar archivos'}
+          git commit -m 'build(futureo): EXE 0.8.7 + extension 1.1.1 R3 navegador'
+          if($LASTEXITCODE -ne 0){throw 'No se pudo crear commit'}
+          git push origin HEAD:main
+          if($LASTEXITCODE -ne 0){throw 'No se pudo publicar paquete en main'}
