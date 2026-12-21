@@ -1,0 +1,14 @@
+/* MULTIMANDO 7.0.7 · control táctil R3 sobre la transmisión */
+.futureo-stream-media .right-stick-pad{position:absolute;inset:0;z-index:3;
+ display:block;pointer-events:none;user-select:none;-webkit-user-select:none;}
+.futureo-stream-media .right-stick-pad.ready{pointer-events:auto;touch-action:none;cursor:crosshair;}
+.right-stick-hint{position:absolute;bottom:7px;right:8px;padding:5px 8px;
+ border:1px solid #56c6e080;border-radius:7px;background:#071e32c9;
+ color:#a7efff;font:700 clamp(9px,1.45vw,11px) Arial,sans-serif;letter-spacing:.02em;
+ pointer-events:none;max-width:calc(100% - 14px);text-align:right;}
+.right-stick-cursor{position:absolute;width:44px;height:44px;left:50%;top:50%;
+ border:2px solid #6be6ff;border-radius:50%;background:#57eaff16;
+ box-shadow:0 0 0 9px #53bbd51c,0 0 20px #6be6ff70;pointer-events:none;
+ transform:translate(-50%,-50%);opacity:0;transition:opacity .08s;}
+.right-stick-pad.dragging .right-stick-cursor{opacity:1;}
+@media (max-height:450px){.right-stick-hint{bottom:2px;right:3px;padding:3px 5px;font-size:9px;}}

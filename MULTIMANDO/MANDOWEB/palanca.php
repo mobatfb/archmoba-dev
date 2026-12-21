@@ -638,9 +638,11 @@ if (is_readable($cssFile)) {
 </style>
 <link rel="stylesheet" href="assets/layout-v7.css?v=7.0.3">
 <link rel="stylesheet" href="assets/logo-original-v7.css?v=7.0.4">
-<script src="assets/mando-v7.js?v=7.0.5" defer></script>
+<link rel="stylesheet" href="assets/touchpad-r3-v7.css?v=7.0.7">
+<script src="assets/mando-v7.js?v=7.0.7" defer></script>
 <script src="assets/gamepad-v7.js?v=7.0.1" defer></script>
 <script src="assets/futureo-stream-v3.js?v=3.0.0" defer></script>
+<script src="assets/touchpad-r3-v7.js?v=7.0.7" defer></script>
 </head>
 <body>
 <main class="app-shell">
@@ -688,6 +690,10 @@ if (is_readable($cssFile)) {
     <div class="futureo-stream-media">
       <canvas id="futureoStreamImage" role="img" aria-label="Imagen en directo de la ventana del juego" hidden></canvas>
       <div class="futureo-stream-empty"><span>▣</span><span>Esperando imagen del anfitrión</span></div>
+      <div id="rightStickPad" class="right-stick-pad" role="application" aria-label="Panel táctil del joystick derecho, R3 al tocar">
+        <span id="rightStickHint" class="right-stick-hint">R3 · DESLIZA PARA APUNTAR</span>
+        <span id="rightStickCursor" class="right-stick-cursor" aria-hidden="true"></span>
+      </div>
     </div>
     <div class="futureo-stream-foot">
       <span id="futureoStreamStatus" role="status">Puedes mirar sin conectarte, sin turno y sin entrar a la cola.</span>

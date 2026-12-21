@@ -21,7 +21,7 @@ const u={
 };
 if(!u.connect||!u.nick)return;
 const codes={ar:"u",ab:"d",iz:"i",de:"e",button_x:"x",button_y:"y",button_lb:"l",
- button_a:"a",button_b:"b",button_rb:"r",select:"s",start:"t"};
+ button_a:"a",button_b:"b",button_rb:"r",select:"s",start:"t",r3:"v"};
 const keyDefaults={KeyW:"ar",KeyS:"ab",KeyA:"iz",KeyD:"de",
  ArrowUp:"ar",ArrowDown:"ab",ArrowLeft:"iz",ArrowRight:"de",
  KeyU:"button_x",KeyI:"button_y",KeyO:"button_lb",KeyJ:"button_a",
@@ -38,7 +38,7 @@ let assigned=0,waiting=0,queueTotal=0,seconds=600,countdown=0,activation=0,state
 let continuous=false,remoteMask=null,occupiedMask=0,slotCount=8,preferredSlot=0;
 let mode="analog",held=new Set(),keyHeld=new Set(),digital=new Set(),stickPointer=null;
 const sources=new Map();
-let previousAxes=[0,0],axisAt=0,queueSince=0,queueAsk=0,keyCapture=null;
+let previousAxes=[0,0],axisAt=0,previousRightAxes=[0,0],rightAt=0,rightSupported=false,queueSince=0,queueAsk=0,keyCapture=null;
 const say=(node,v)=>{if(node)node.textContent=v;};
 function explain(v){if(u.error){u.error.hidden=false;u.error.textContent=v;}say(u.feedback,v);}
 function clearError(){if(u.error){u.error.hidden=true;u.error.textContent="";}}
@@ -116,10 +116,22 @@ function axes(x,y,force=false){
  if(!force&&mode!=="analog")return false;
  const t=performance.now();
  x=Math.min(127,Math.max(-127,Math.round(x)));y=Math.min(127,Math.max(-127,Math.round(y)));
- if(!force&&t-axisAt<31&&(x!==0||y!==0)&&!(previousAxes[0]===0&&previousAxes[1]===0))return false;
+ if(!force&&t-axisAt<20&&(x!==0||y!==0)&&!(previousAxes[0]===0&&previousAxes[1]===0))return false;
  if(!force&&x===previousAxes[0]&&y===previousAxes[1])return true;
  axisAt=t;previousAxes=[x,y];
  return (allowed()||(x===0&&y===0))&&send(new Uint8Array([0xa1,x&255,y&255]));
+}
+function rightAxes(x,y,force=false){
+ if(!rightSupported)return false;
+ const t=performance.now();
+ x=Math.min(127,Math.max(-127,Math.round(x)));
+ y=Math.min(127,Math.max(-127,Math.round(y)));
+ if(!force&&t-rightAt<20&&(x!==0||y!==0)&&
+    !(previousRightAxes[0]===0&&previousRightAxes[1]===0))return false;
+ if(!force&&x===previousRightAxes[0]&&y===previousRightAxes[1])return true;
+ if(!allowed()&&!(force&&x===0&&y===0))return false;
+ rightAt=t;previousRightAxes=[x,y];
+ return send(new Uint8Array([0xa2,x&255,y&255]));
 }
 function keyboardAxes(){
  if(mode!=="analog"||stickPointer!==null)return;
@@ -139,7 +151,7 @@ function release(wire=true){
  if(wire===true)for(const action of held)send(codes[action]+"0");
  held.clear();sources.clear();keyHeld.clear();digital.clear();stickPointer=null;
  document.querySelectorAll(".pressed,.engaged").forEach(b=>b.classList.remove("pressed","engaged"));
- if(wire===true)axes(0,0,true);else previousAxes=[0,0];
+ if(wire===true){axes(0,0,true);rightAxes(0,0,true);}else{previousAxes=[0,0];previousRightAxes=[0,0];}
  if(u.thumb)u.thumb.style.transform="";
  window.dispatchEvent(new Event("mm-neutral"));
 }
@@ -211,6 +223,7 @@ function newState(data){
  stateAt=Date.now();drawState();
 }
 function reset(){
+ rightSupported=false;previousRightAxes=[0,0];window.dispatchEvent(new Event("mm-r3-status"));
  joined=false;continuous=false;remoteMask=null;assigned=waiting=queueTotal=0;seconds=600;activation=countdown=0;
  stateAt=Date.now();queueSince=queueAsk=0;
  hideDialog(u.turn);hideDialog(u.queueDialog);drawState();
@@ -256,6 +269,8 @@ async function connect(resume=false){
   if(Array.isArray(data)&&(data.length===6||data.length===9)){newState(data);return;}
   if(!data||typeof data!=="object")return;
   if(data.type==="welcome"){
+   rightSupported=data.right_stick_available===true;
+   window.dispatchEvent(new Event("mm-r3-status"));
    joined=true;continuous=data.continuous_timer===true;lastHeartbeat=Date.now();resumeToken=String(data.resume_token||"");
    saveToken();roomId=String(data.room_id||"");
    say(u.room,"SALA "+roomId.slice(0,10));
@@ -351,8 +366,12 @@ function moveStick(e){
  let x=rot==="cw"?dy:rot==="ccw"?-dy:dx;
  let y=rot==="cw"?dx:rot==="ccw"?-dx:-dy;
  const length=Math.hypot(x,y);
- if(length>1){x/=length;y/=length;}
- if(length<0.14){x=0;y=0;}
+ // Respuesta rapida: 6 % de zona muerta; recorrido completo al 65 % del radio.
+ // El movimiento sigue siendo proporcional, sin interpolacion que agregue retardo.
+ if(length>0){
+  const magnitude=length<=.06?0:Math.min(1,Math.pow((length-.06)/.59,.82));
+  x=x/length*magnitude;y=y/length*magnitude;
+ }
  if(u.thumb)u.thumb.style.transform="translate("+(x*radius*.26)+"px,"+(-y*radius*.26)+"px)";
  if(mode==="analog")axes(x*127,y*127);
  else directional(x,y);
@@ -419,7 +438,7 @@ document.querySelectorAll("[data-slot]").forEach(b=>b.addEventListener("click",(
  if(joined||trying||ws)return;
  const n=Number(b.dataset.slot);preferredSlot=preferredSlot===n?0:n;drawState();
 }));
-window.MMGamepad={allowed,release,mode:()=>mode,touchActive:()=>stickPointer!==null||(mode==="analog"&&[...keyHeld].some(k=>["ar","ab","iz","de"].includes(keymap[k]))),
+window.MMGamepad={allowed,release,rightAvailable:()=>rightSupported,rightAxes,mode:()=>mode,touchActive:()=>stickPointer!==null||(mode==="analog"&&[...keyHeld].some(k=>["ar","ab","iz","de"].includes(keymap[k]))),
  press:a=>press(a,"pad"),lift:a=>lift(a,"pad"),axes:(x,y,force=false)=>stickPointer===null&&![...keyHeld].some(k=>["ar","ab","iz","de"].includes(keymap[k]))&&axes(x,y,force)};
 let layoutOverride=null;
 function applyLayout(){
