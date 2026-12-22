@@ -1,0 +1,7 @@
+Options -Indexes
+<Files "auth.php">
+Require all denied
+</Files>
+<FilesMatch "^config.*\.php$">
+Require all denied
+</FilesMatch>
