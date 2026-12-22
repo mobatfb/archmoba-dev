@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require __DIR__.'/auth.php';
+require __DIR__.'/users.php';
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store, private');
 function output(int $code,array $data):never{http_response_code($code);echo json_encode($data,JSON_UNESCAPED_UNICODE);exit;}
@@ -39,5 +40,5 @@ if($action==='send'){
  }
 }
 rewind($fh);ftruncate($fh,0);fwrite($fh,json_encode($s));fflush($fh);flock($fh,LOCK_UN);fclose($fh);
-if($action==='verify'&&$result['ok']){session_regenerate_id(true);$_SESSION['sincro_user']=['email'=>$email,'username'=>explode('@',$email,2)[0]];}
+if($action==='verify'&&$result['ok']){try{$username=sincro_username($email);}catch(Throwable $e){output(503,['ok'=>false,'error'=>'No se pudo asignar el nombre de usuario']);}session_regenerate_id(true);$_SESSION['sincro_user']=['email'=>$email,'username'=>$username];}
 output($result['ok']?200:(isset($result['locked_until'])&&$result['locked_until']?429:401),$result);
