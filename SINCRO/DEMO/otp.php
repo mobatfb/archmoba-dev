@@ -39,5 +39,5 @@ if($action==='send'){
  }
 }
 rewind($fh);ftruncate($fh,0);fwrite($fh,json_encode($s));fflush($fh);flock($fh,LOCK_UN);fclose($fh);
-if($action==='verify'&&$result['ok']){session_regenerate_id(true);$_SESSION['sincro_user']=['email'=>$email];}
+if($action==='verify'&&$result['ok']){session_regenerate_id(true);$_SESSION['sincro_user']=['email'=>$email,'username'=>explode('@',$email,2)[0]];}
 output($result['ok']?200:(isset($result['locked_until'])&&$result['locked_until']?429:401),$result);
