@@ -28,12 +28,18 @@ export function gamepad(send,profiles,panel = $('#mando')) {
     clearInterval(beat);
     if (transmit(mask) && mask && fingers.size) beat = setInterval(() => transmit(last),150);
   }
+  // La cruceta se desplaza al redistribuir los botones en vertical.
+  const up = panel.querySelector('[data-control="arriba"]');
+  function crossCenter() {
+    return [up.offsetLeft + up.offsetWidth/2, up.offsetTop + 88];
+  }
   function vector(el,x,y) {
     const stick = el.dataset.stick;
     const dpad = stick === undefined;
     const area = dpad ? cross : el;
-    const dx = remote ? x - area.offsetWidth/2 : x - (dpad ? 135 : stick === '0' ? 291 : 509);
-    const dy = remote ? y - area.offsetHeight/2 : y - (dpad ? 249 : 331);
+    const [cx,cy] = remote ? [area.offsetWidth/2,area.offsetHeight/2] :
+      dpad ? crossCenter() : [el.offsetLeft + el.offsetWidth/2,el.offsetTop + el.offsetHeight/2];
+    const dx = x - cx, dy = y - cy;
     const ratio = !remote ? 1 : dpad ? .85 : .63;
     const distance = Math.hypot(dx,dy);
     const output = [];
@@ -70,7 +76,8 @@ export function gamepad(send,profiles,panel = $('#mando')) {
     }
     if (!el) {
       const [x,y] = position(e);
-      const dx = Math.abs(x-135), dy = Math.abs(y-249);
+      const [cx,cy] = crossCenter();
+      const dx = Math.abs(x-cx), dy = Math.abs(y-cy);
       if (Math.min(dx,dy) > 29 || Math.max(dx,dy) > 90) return;
       el = panel.querySelector('[data-control=arriba]');
     }

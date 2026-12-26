@@ -1,6 +1,6 @@
 <?php if (!defined('AMOC_WEB')) { http_response_code(404); exit; } ?>
 <section id="mouse" class="panel board" aria-label="Mouse" hidden>
-  <?php headPanel('Panel táctil'); ?>
+  <?php headPanel('Panel táctil', orientation: true); ?>
   <div id="pad" aria-label="Panel táctil. Toca para hacer clic o mantén pulsado para el clic derecho." role="application">
     <i hidden></i>
   </div>

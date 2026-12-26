@@ -1,6 +1,6 @@
 <?php if (!defined('AMOC_WEB')) { http_response_code(404); exit; } ?>
 <section id="mando" class="panel board" aria-label="Mando" hidden>
-  <?php headPanel('Mando'); ?>
+  <?php headPanel('Mando', orientation: true); ?>
   <button id="profile-button" class="clay small" data-go="perfiles"><span>Perfiles</span><b>⌄</b></button>
   <?php
     foreach ([

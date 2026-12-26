@@ -1,7 +1,16 @@
 <?php
 declare(strict_types=1);
 
-function headPanel(string $title, string $back = 'inicio', bool $status = true): void
+function orientationButton(): void
+{
+    ?>
+    <button class="clay orientation" type="button" title="Cambiar orientación" aria-label="Cambiar orientación">
+      <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="4" width="10" height="16" rx="2" transform="rotate(-40 12 12)"/><path d="M14 2a9 9 0 0 1 8 8l-3-2m-9 14a9 9 0 0 1-8-8l3 2"/></svg>
+    </button>
+    <?php
+}
+
+function headPanel(string $title, string $back = 'inicio', bool $status = true, bool $orientation = false): void
 {
     ?>
     <header class="bar">
@@ -10,6 +19,7 @@ function headPanel(string $title, string $back = 'inicio', bool $status = true):
       <?php if ($status): ?>
         <button class="status" data-connect title="Conexión de AM Link">Conectar AM Link</button>
       <?php endif ?>
+      <?php if ($orientation) orientationButton(); ?>
     </header>
     <?php
 }

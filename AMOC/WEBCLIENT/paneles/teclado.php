@@ -1,6 +1,6 @@
 <?php if (!defined('AMOC_WEB')) { http_response_code(404); exit; } ?>
 <section id="teclado" class="panel board" aria-label="Teclado" hidden>
-  <?php headPanel('Teclado'); ?>
+  <?php headPanel('Teclado', orientation: true); ?>
   <div id="keys" role="group" aria-label="Teclado en pantalla"></div>
   <template id="keycap"><button class="key"><span class="cap"><span></span></span></button></template>
   <svg class="defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">

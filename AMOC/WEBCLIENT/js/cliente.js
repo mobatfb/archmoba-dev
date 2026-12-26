@@ -4,7 +4,7 @@ import { settings } from './cuenta.js?v=010a';
 import { keyboard } from './teclado.js?v=004r1';
 import { mouse } from './mouse.js?v=006a';
 import { profiles } from './perfiles.js';
-import { gamepad } from './mando.js?v=004r1';
+import { gamepad } from './mando.js?v=011a';
 import { remotePanel } from './remoto.js?v=008b';
 
 import { explorer } from './archivos.js?v=008a';
@@ -19,16 +19,22 @@ const camera = cameraPanel(() => {
   return true;
 },() => { if (link?.active?.panel === 'camara') link.close(); });
 const orientationKey = 'amoc.orientacion.' + new URL('.',location.href).pathname;
-let wide;
-try {
-  const saved = localStorage.getItem(orientationKey);
-  if (saved !== null) wide = saved === 'horizontal';
-} catch {}
-const horizontal = () => wide ?? (app.clientWidth > app.clientHeight);
-const flips = document.querySelectorAll('.orientation');
-for (const button of flips) button.addEventListener('click',() => {
-  wide = !horizontal();
-  try { localStorage.setItem(orientationKey,wide ? 'horizontal' : 'vertical'); } catch {}
+// Inicio y Archivos comparten la preferencia original. Cada control guarda la suya.
+const controls = new Set(['mouse','teclado','mando','camara']);
+const orientationFor = id => controls.has(id) ? orientationKey + '.' + id : orientationKey;
+const orientations = new Map();
+for (const key of [orientationKey,...Array.from(controls,orientationFor)]) {
+  try {
+    const saved = localStorage.getItem(key);
+    if (saved) orientations.set(key,saved === 'horizontal');
+  } catch {}
+}
+const horizontal = () => orientations.get(orientationFor(panel)) ?? (app.clientWidth > app.clientHeight);
+for (const button of document.querySelectorAll('.orientation')) button.addEventListener('click',() => {
+  const key = orientationFor(panel), wide = !horizontal();
+  orientations.set(key,wide);
+  try { localStorage.setItem(key,wide ? 'horizontal' : 'vertical'); } catch {}
+  if (controls.has(panel) && panel !== 'camara') release();
   resize();
 });
 let panel = 'cargando', link;
@@ -116,7 +122,7 @@ document.addEventListener('webkitfullscreenchange',updateFullscreen);
 
 function resize() {
   const el = $('#' + panel);
-  const custom = panel === 'inicio' || panel === 'archivos';
+  const custom = panel === 'inicio' || panel === 'archivos' || controls.has(panel);
   if (!custom && !el.classList.contains('board')) return;
   const w = app.clientWidth, h = app.clientHeight;
   if (!w || !h) return;
@@ -124,9 +130,19 @@ function resize() {
   const rotate = !vertical && w < h;
   if (custom) {
     const hint = vertical ? 'Cambiar a horizontal' : 'Cambiar a vertical';
-    for (const button of flips) {
+    for (const button of el.querySelectorAll('.orientation')) {
       button.title = hint;
       button.setAttribute('aria-label',hint);
+    }
+    if (panel === 'camara') {
+      const width = rotate ? h : w, height = rotate ? w : h;
+      const scale = Math.min(1,width/(vertical ? 320 : 610),height/(vertical ? 450 : 330));
+      el.classList.toggle('wide',!vertical);
+      el.classList.toggle('compact',height/scale < 500);
+      el.style.width = Math.min(vertical ? 500 : 1160,width/scale) + 'px';
+      el.style.height = Math.min(vertical ? 820 : 720,height/scale) + 'px';
+      el.style.transform = 'translate(-50%,-50%) ' + (rotate ? 'rotate(90deg) ' : '') + 'scale(' + scale + ')';
+      return;
     }
     if (panel === 'archivos') {
       const width = rotate ? h : w, height = rotate ? w : h;
@@ -140,7 +156,10 @@ function resize() {
   }
   el.classList.toggle('rotated',rotate);
   el.classList.toggle('portrait',vertical);
-  if (panel === 'teclado') keys.resize(false);
+  if (vertical && controls.has(panel)) {
+    el.style.setProperty('--fit-height',Math.floor(h / Math.min(w/el.offsetWidth,1.5)) + 'px');
+  }
+  if (panel === 'teclado') keys.resize(vertical);
   if (panel === 'remoto') {
     const ratio = Math.max(w,h)/Math.max(1,Math.min(w,h));
     el.style.setProperty('--ancho-remoto',Math.max(916,Math.min(1030,Math.round(450*ratio))) + 'px');

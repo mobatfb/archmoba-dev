@@ -146,7 +146,7 @@ svg { fill:none; stroke:currentColor; stroke-width:2.2; stroke-linecap:round; st
 .key.blue svg,.key.violet svg { filter:drop-shadow(0 1px 0 #443f9caa) }
 /* Mando */
 #mando { background-image:var(--img-mando) }
-#mando .status { max-width:380px }
+#mando:not(.portrait) .status { max-width:310px }
 .game-key { --pos:0 var(--row); border-radius:22px }
 #mando .small { position:absolute; top:9px; height:37px; padding:0 12px 3px; font-size:13px; display:flex; align-items:center; justify-content:space-between }
 #profile-button { left:172px; width:202px }
@@ -221,7 +221,7 @@ footer.row button { flex:none; padding-inline:20px }
   footer.row { flex-wrap:wrap }
   #ajustes .result { position:sticky; bottom:0; background:#e6ebff; padding:6px; border-radius:12px }
 }
-/* En vertical solo el mando gira. Los demás paneles se redistribuyen. */
+/* Distribución vertical de los paneles. */
 .board.portrait { width:400px; height:558px; background:var(--panel) }
 .portrait:before { content:""; position:absolute; inset:64px 9px 12px; pointer-events:none; background:var(--dot) 0 0/16px 16px;
   box-shadow:var(--inner); border:1px solid white; border-radius:28px }
@@ -252,24 +252,73 @@ footer.row button { flex:none; padding-inline:20px }
 .portrait .tile { width:165px; height:109px }
 .portrait .tile:before { background-size:100% 100% }
 .portrait .tile span { top:81px }
+/* Las superficies crecen hacia abajo sin estirar las imágenes de los botones. */
+#mouse.portrait,#teclado.portrait,#mando.portrait { background:var(--panel) }
+.board.portrait:not(#inicio) .status { flex:1; min-width:0; max-width:none; max-height:46px; padding-block:5px }
+.board.portrait .orientation { width:44px }
+#mouse.portrait { height:clamp(584px,var(--fit-height,680px),900px) }
 #mouse.portrait .bar { padding:0 13px }
 #mouse.portrait:before { display:none }
-.portrait #pad { top:143px; left:15px; width:370px; height:274px; border-radius:36px; background:var(--dot) 0 0/16px 16px; box-shadow:var(--inner) }
+.portrait #pad { top:143px; bottom:219px; left:17px; width:366px; height:auto; border-radius:36px;
+  background:var(--dot) 0 0/16px 16px; box-shadow:var(--inner); border:1px solid #bac7ef66 }
+.portrait .mouse-speed { bottom:151px }
 .portrait .scroll-title { display:none }
-.portrait .pad-key { top:68px!important; left:156px!important }
-.portrait .pad-key.bajar { left:45px!important }
-.portrait .pad-key.silencio { left:267px!important }
-.portrait .pad-key.arriba,.portrait .pad-key.abajo { top:420px!important; scale:.85 }
-.portrait .pad-key.abajo { top:479px!important }
-.portrait .pad-key.izquierdo,.portrait .pad-key.derecho { top:427px!important; left:29px!important; height:109px; width:108px }
-.portrait .pad-key.derecho { left:263px!important }
-.portrait .pad-key.izquierdo:before,.portrait .pad-key.derecho:before { transform-origin:top; height:183px; transform:translateY(var(--dy,0px)) scaleY(.60) }
-.portrait .pad-key span { top:72px }
-#teclado.portrait { width:470px; height:546px }
-.portrait #keys { left:15px; width:440px; top:80px; gap:4px }
-.portrait .key.function { font-size:15px }
-.portrait .remote-body { position:relative; height:430px }
-.portrait .remote-body .row { width:314px }
-.portrait #keys.numeric { row-gap:16px }
+#mouse.portrait .pad-key { top:68px!important; left:156px!important }
+#mouse.portrait .bajar { left:45px!important }
+#mouse.portrait .silencio { left:267px!important }
+#mouse.portrait .pad-key.arriba,#mouse.portrait .pad-key.abajo { top:auto!important; bottom:79px; transform:scale(.88) }
+#mouse.portrait .pad-key.abajo { bottom:18px }
+#mouse.portrait .pad-key.izquierdo,#mouse.portrait .pad-key.derecho {
+  top:auto!important; bottom:24px; left:29px!important; height:109px; width:108px }
+#mouse.portrait .pad-key.derecho { left:263px!important }
+#mouse.portrait .pad-key.izquierdo:before,#mouse.portrait .pad-key.derecho:before {
+  transform-origin:top; height:183px; transform:translateY(var(--dy,0px)) scaleY(.60) }
+#mouse.portrait .pad-key span { top:72px }
+
+#teclado.portrait { width:470px; height:clamp(568px,var(--fit-height,650px),702px) }
+#teclado.portrait:before { inset:64px 6px 12px }
+.portrait #keys { left:15px; width:440px; top:83px; bottom:32px; gap:5px; grid-template-rows:repeat(7,1fr) }
+.portrait #keys.numeric { grid-template-rows:repeat(6,1fr); gap:10px }
+.portrait .key-row { align-items:center; min-height:0 }
+.portrait .slot,.portrait .key { height:100%; max-height:77px }
+.portrait .key.function { font-size:16px }
+.portrait .key:not(.function) { font-size:22px }
+.portrait .key:before { inset:-9px -8px -11px; border-width:0 22px }
+
+/* Gamepad. El espacio adicional se reparte entre las cinco filas. */
+#mando.portrait { width:464px; height:clamp(704px,var(--fit-height,768px),870px);
+  --espacio:calc((100% - 704px) / 6);
+  --cruz:calc(244px + 2.5 * var(--espacio));
+  --acciones:calc(var(--cruz) + 54px) }
+#mando.portrait #profile-button { left:25px; width:142px; height:45px; top:calc(91px + .5 * var(--espacio)) }
+#mando.portrait .pad-key { top:calc(84px + .5 * var(--espacio))!important; transform:scale(.88) }
+#mando.portrait .pad-key.bajar { left:177px!important }
+#mando.portrait .pad-key.subir { left:266px!important }
+#mando.portrait .pad-key.silencio { left:355px!important }
+#mando.portrait .game-key:is([data-control="L1"],[data-control="L2"],[data-control="R1"],[data-control="R2"]) {
+  top:calc(161px + 1.5 * var(--espacio))!important }
+#mando.portrait [data-control="L1"] { left:29px!important }
+#mando.portrait [data-control="L2"] { left:134px!important }
+#mando.portrait [data-control="R1"] { left:252px!important }
+#mando.portrait [data-control="R2"] { left:357px!important }
+#mando.portrait [data-control="arriba"] { left:95px!important; top:var(--cruz)!important }
+#mando.portrait [data-control="abajo"] { left:95px!important; top:calc(var(--cruz) + 92px)!important }
+#mando.portrait [data-control="izquierda"] { left:35px!important; top:calc(var(--cruz) + 60px)!important }
+#mando.portrait [data-control="derecha"] { left:127px!important; top:calc(var(--cruz) + 60px)!important }
+#mando.portrait [data-control="Y"] { left:308px!important; top:calc(var(--acciones) - 61px)!important }
+#mando.portrait [data-control="X"] { left:247px!important; top:var(--acciones)!important }
+#mando.portrait [data-control="B"] { left:369px!important; top:var(--acciones)!important }
+#mando.portrait [data-control="A"] { left:308px!important; top:calc(var(--acciones) + 61px)!important }
+#mando.portrait .stick { top:calc(451px + 3.5 * var(--espacio)); background-color:#b3c0ee; box-shadow:var(--inner) }
+.dark #mando.portrait .stick { background:#1a203d }
+#mando.portrait .stick.left { left:45px }
+#mando.portrait .stick.right { left:263px }
+#mando.portrait .game-key:is([data-control="L3"],[data-control="R3"],[data-control="select"],[data-control="start"]) {
+  top:calc(625px + 4.5 * var(--espacio))!important }
+#mando.portrait [data-control="L3"] { left:36px!important }
+#mando.portrait [data-control="R3"] { left:362px!important }
+#mando.portrait [data-control="select"],#mando.portrait .select-label { left:143px!important }
+#mando.portrait [data-control="start"],#mando.portrait .start-label { left:247px!important }
+#mando.portrait .select-label,#mando.portrait .start-label { top:calc(670px + 4.5 * var(--espacio)) }
 @media(max-width:380px) { .row { gap:7px } .row button { font-size:13px; padding-inline:6px } }
 @media(prefers-reduced-motion:reduce) { *,*:before { transition:none!important } }
