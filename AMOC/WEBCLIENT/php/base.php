@@ -62,12 +62,14 @@ function tunnel(string $url): bool
 }
 
 // El destino procede exclusivamente de la configuración permitida o de AM Link.
-function requestHttps(string $url, array $headers, ?string $body = null, int $limit = 65536, int $timeout = 8): array
+function requestHttps(string $url, array $headers, ?string $body = null, int $limit = 65536, int $timeout = 8,
+                      ?callable $onChunk = null): array
 {
     if (!function_exists('curl_init')) {
         fail('Activa la extensión cURL de PHP en cPanel.', 503);
     }
     $buffer = '';
+    $received = 0;
     $curl = curl_init($url);
     curl_setopt_array($curl, [
         CURLOPT_PROTOCOLS => CURLPROTO_HTTPS,
@@ -76,8 +78,12 @@ function requestHttps(string $url, array $headers, ?string $body = null, int $li
         CURLOPT_CONNECTTIMEOUT => 3, CURLOPT_TIMEOUT => $timeout,
         CURLOPT_USERAGENT => 'ArchMoba-OmniControl/Web',
         CURLOPT_HTTPHEADER => array_merge(['Cache-Control: no-store', 'Expect:'], $headers),
-        CURLOPT_WRITEFUNCTION => static function ($handle, string $chunk) use (&$buffer, $limit): int {
-            if (strlen($buffer) + strlen($chunk) > $limit) return 0;
+        CURLOPT_WRITEFUNCTION => static function ($handle, string $chunk) use (&$buffer, &$received, $limit, $onChunk): int {
+            $received += strlen($chunk);
+            if ($received > $limit) return 0;
+            if ($onChunk && curl_getinfo($handle, CURLINFO_HTTP_CODE) === 200) {
+                return $onChunk($chunk);
+            }
             $buffer .= $chunk;
             return strlen($chunk);
         },
@@ -87,6 +93,6 @@ function requestHttps(string $url, array $headers, ?string $body = null, int $li
         curl_setopt($curl, CURLOPT_POSTFIELDS, $body);
     }
     $ok = curl_exec($curl);
-    $status = (int)curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
+    $status = (int)curl_getinfo($curl, CURLINFO_HTTP_CODE);
     return [$ok === false ? 0 : $status, $buffer];
 }

@@ -1,4 +1,5 @@
 // Contrato binario v1 de AMOC_Anfitrion. Todas las cifras multibyte van en orden de red.
+import { video } from './pantalla.js?v=004r1';
 export const csrf = document.querySelector('meta[name="am-csrf"]').content;
 const utf = text => new TextEncoder().encode(text);
 const bytes = (...arrays) => {
@@ -23,7 +24,7 @@ const modes = {mouse:1, teclado:2, mando:3, remoto:4};
 const faults = {
   400:'Versión incompatible', 401:'Sesión vencida · Recarga la página',
   403:'Cuenta o sesión no válida', 409:'Orden vencida', 410:'Sesión finalizada',
-  429:'Demasiadas solicitudes', 502:'Anfitrión sin conexión'
+  424:'Instala Pillow y cryptography en la PC', 429:'Demasiadas solicitudes', 502:'Anfitrión sin conexión'
 };
 
 const retryDelays = [750, 1800, 4000];
@@ -32,16 +33,17 @@ function networkError(status, message) {
   return Object.assign(new Error(message || faults[status] || 'Revisa la conexión con el anfitrión'), {status});
 }
 
-async function post(ticket, route, body, mac, extra = {}, signal, keepalive = false) {
+async function post(ticket, route, body, mac, extra = {}, signal, keepalive = false, read = null) {
   // El límite también cubre la espera de un proceso PHP libre y la lectura del cuerpo.
   const mouse = route === 'mouse' || route === 'mouse/abrir' || (route === 'modo' && body[0] === modes.mouse);
-  const deadline = mouse ? new AbortController() : null;
+  const remote = route.startsWith('remoto') || (route === 'modo' && body[0] === modes.remoto);
+  const deadline = mouse || remote ? new AbortController() : null;
   const cancel = () => deadline.abort();
   let timer;
   if (deadline) {
     if (signal?.aborted) cancel();
     else signal?.addEventListener('abort',cancel,{once:true});
-    timer = setTimeout(cancel,7000);
+    timer = setTimeout(cancel,read ? 10500 : 7000);
   }
   try {
     const response = await fetch('canal.php?ruta=' + encodeURIComponent(route), {
@@ -50,6 +52,7 @@ async function post(ticket, route, body, mac, extra = {}, signal, keepalive = fa
                'X-AM-Ticket':ticket,'X-AM-Firma':hex(mac),...extra}
     });
     if (response.status !== (route === 'modo' ? 204 : 200)) throw networkError(response.status);
+    if (read) return await read(response);
     return new Uint8Array(await response.arrayBuffer());
   } catch (error) {
     if (deadline && !signal?.aborted && (deadline.signal.aborted || error instanceof TypeError)) {
@@ -95,17 +98,24 @@ export class Link {
     const channel = this.active;
     channel.start().catch(e => channel.failureIfCurrent(e));
   }
-  send(frame) { return this.active?.queue(frame) || false; }
+  send(frame,ack) { return this.active?.queue(frame,ack) || false; }
 }
 
 class Channel {
   constructor(link, panel, attempt) {
     Object.assign(this, {link,panel,attempt,mouse:panel === 'mouse',lastAck:0,stableSince:0,
       code:modes[panel],controller:new AbortController(),
+      remote:panel === 'remoto',numberVideo:0,hasVideo:false,
       ready:false, backlog:[], pending:[], revision:0, sequence:0, request:0,
       confirmed:0, busy:0, next:0, poll:0, latency:0});
   }
   get signal() { return this.controller.signal; }
+  discard() {
+    this.stopVideo?.();
+    this.stopVideo = null;
+    for (const item of [...this.pending,...this.backlog]) item.ack?.(false);
+    this.backlog.length = this.pending.length = 0;
+  }
   stop() {
     clearTimeout(this.retryTimer);
     if (this.signal.aborted) return;
@@ -113,7 +123,7 @@ class Channel {
     this.controller.abort();
     clearInterval(this.renew);
     clearInterval(this.clock);
-    this.backlog.length = this.pending.length = 0;
+    this.discard();
     this.link.release();
   }
   failureIfCurrent(error) {
@@ -146,30 +156,37 @@ class Channel {
     l.notify(this.attempt ? 'Reconectando mouse…' : 'Conectando…');
     await l.mode(this.code,order,this.signal);
     if (this.signal.aborted) return;
-    if (this.panel !== 'remoto') {
-      const base = this.panel === 'mouse' ? l.key :
-        await keyOf(await proof(l.key,this.panel + '-v1',Uint8Array.of(this.code)));
-      const hello = bytes(l.id,new Uint8Array(8),random(16));
-      new DataView(hello.buffer).setBigUint64(12,BigInt(order));
-      const auth = await proof(base,'inicio',hello);
-      const reply = await post(l.ticket,this.panel + '/abrir',hello,auth,{},this.signal);
-      if (reply.length !== 56) throw new Error('Apertura incompleta');
-      const context = bytes(hello,reply.slice(0,24));
-      await verify(base,'host',context,reply.subarray(24));
-      this.key = await keyOf(await proof(base,'sesion',context));
-      if (this.signal.aborted) return;
-      this.clock = setInterval(() => this.pump(),16);
-      this.pump();
-    } else {
-      l.notify('Modo remoto activo','ready');
+    const base = this.panel === 'mouse' ? l.key :
+      await keyOf(await proof(l.key,this.panel + '-v1',Uint8Array.of(this.code)));
+    const hello = bytes(l.id,new Uint8Array(8),random(16));
+    new DataView(hello.buffer).setBigUint64(12,BigInt(order));
+    const auth = await proof(base,'inicio',hello);
+    const reply = await post(l.ticket,this.panel + '/abrir',hello,auth,{},this.signal);
+    if (reply.length !== 56) throw new Error('Apertura incompleta');
+    const context = bytes(hello,reply.slice(0,24));
+    await verify(base,'host',context,reply.subarray(24));
+    this.key = await keyOf(await proof(base,'sesion',context));
+    if (this.remote) {
+      if (typeof createImageBitmap === 'undefined') throw new Error('Actualiza el navegador para ver la pantalla');
+      this.confirmCode = hex(reply.subarray(0,3)).toUpperCase();
+      const derive = async (role,op) => crypto.subtle.importKey('raw',
+        await proof(this.key,role,Uint8Array.of(this.code)), 'AES-GCM', false, [op]);
+      this.videoKey = await derive('video-v1','decrypt');
+      this.inputKey = await derive('entrada-v1','encrypt');
     }
+    if (this.signal.aborted) return;
+    this.clock = setInterval(() => this.pump(),16);
+    this.pump();
     this.renew = setInterval(() => {
       l.mode(this.code,++l.order,this.signal).catch(e => this.failureIfCurrent(e));
     },30000);
   }
-  queue(frame) {
-    if (!this.ready || this.signal.aborted) return false;
+  queue(frame,ack) {
+    if (!this.ready || this.signal.aborted || (this.remote && !this.hasVideo)) return false;
     const last = this.backlog.at(-1);
+    if (frame[0] === 0x1b && last?.frame[0] === 0x1b && last.frame[5] === 0) {
+      this.backlog.pop();
+    }
     if (frame[0] === 0x10 && last?.frame[0] === 0x10) {
       const prior = new DataView(last.frame.buffer);
       const current = new DataView(frame.buffer);
@@ -182,28 +199,29 @@ class Channel {
       this.failureIfCurrent(networkError(408,'Enlace saturado'));
       return false;
     }
-    this.backlog.push({time:performance.now(),frame});
+    this.backlog.push({time:performance.now(),frame,ack});
     this.pump();
     return true;
   }
   pump() {
     const now = performance.now();
     if (this.signal.aborted || this.busy >= (this.mouse ? 2 : 3) || now < this.next) return;
-    if (this.pending.length && now - this.pending[0].sent > (this.mouse ? 6000 : 2500)) {
+    if (this.pending.length && now - this.pending[0].sent > (this.mouse || this.remote ? 6000 : 2500)) {
       this.failureIfCurrent(networkError(408,'Sin confirmación del anfitrión'));
       return;
     }
     // Con un lote en vuelo no hace falta otro sondeo sin entradas nuevas.
     if ((!this.backlog.length || this.pending.length === 64) &&
-        (now < this.poll || (this.mouse && this.busy))) return;
+        (now < this.poll || ((this.mouse || this.remote) && this.busy))) return;
     while (this.backlog.length && this.pending.length < 64) {
-      const {time,frame} = this.backlog.shift();
+      const {time,frame,ack} = this.backlog[0];
       // No descartar un clic tras 250 ms ni ejecutarlo tarde después de un corte.
       if (now - time > (this.panel === 'mando' ? 450 : 1500)) {
         this.failureIfCurrent(networkError(408,'Enlace lento'));
         return;
       }
-      this.pending.push({id:++this.sequence,frame,sent:now});
+      this.backlog.shift();
+      this.pending.push({id:++this.sequence,frame,ack,sent:now});
     }
     // Cada solicitud incluye lo pendiente. El anfitrión deduplica por secuencia.
     const first = this.pending[0]?.id || 0;
@@ -212,7 +230,7 @@ class Channel {
     const batch = [number,this.revision,first].map(n => n.toString(16)).join('.');
     // Espaciar los lotes según la latencia media. queue() agrupa el movimiento
     // entre envíos sin mezclarlo con los clics o el desplazamiento de la rueda.
-    const interval = this.mouse ? Math.max(40,Math.min(400,Math.round(this.latency / 2))) : 16;
+    const interval = this.remote ? Math.max(40,Math.min(220,Math.round(this.latency / 3))) : this.mouse ? Math.max(40,Math.min(400,Math.round(this.latency / 2))) : 16;
     this.next = now + interval;
     this.poll = now + (this.ready ? (this.mouse ? 1200 : 450) : 300);
     this.busy++;
@@ -221,6 +239,11 @@ class Channel {
     }).finally(() => { this.busy--; });
   }
   async exchange(number,batch,body,start) {
+    if (this.remote) {
+      const iv = new Uint8Array(12);
+      new DataView(iv.buffer).setBigUint64(4,BigInt(number));
+      body = new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:utf(batch)},this.inputKey,body));
+    }
     const mac = await proof(this.key,'lote',bytes(utf(batch + '\0'),body));
     const reply = await post(this.link.ticket,this.panel,body,mac,{'X-AM-Lote':batch},this.signal);
     if (reply.length !== 45) throw new Error('Acuse incompleto');
@@ -237,10 +260,11 @@ class Channel {
       this.state = state;
       this.revision = revision;
       this.sequence = applied;
-      this.backlog.length = this.pending.length = 0;
+      this.discard();
       this.ready = state === 241;
+      if (this.remote && this.ready) this.stopVideo = video(this,post,proof);
     }
-    while (this.pending.length && this.pending[0].id <= applied) this.pending.shift();
+    while (this.pending.length && this.pending[0].id <= applied) this.pending.shift().ack?.(true);
     const now = performance.now();
     this.lastAck = now;
     if (!this.stableSince) this.stableSince = now;
@@ -248,6 +272,8 @@ class Channel {
     const elapsed = now - start;
     this.latency = this.latency ? this.latency * .75 + elapsed * .25 : elapsed;
     if (this.ready) this.link.notify('Conectado · ' + Math.round(this.latency) + ' ms','ready');
-    else this.link.notify(state === 242 ? 'Pausa en el anfitrión' : 'Esperando al anfitrión');
+    else if (this.remote && state === 240) {
+      this.link.notify('Confirma en la PC · ' + this.confirmCode);
+    } else this.link.notify(state === 242 ? 'Pausa en el anfitrión' : 'Esperando al anfitrión');
   }
 }

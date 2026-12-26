@@ -1,27 +1,32 @@
 import { $, command, padButtons } from './pulsaciones.js';
 
-export function mouse(send) {
-  const panel = $('#mouse'), pad = $('#pad'), dot = $('#pad i');
+const speeds = new Set();
+
+export function mouse(send,panel = $('#mouse'),pad = $('#pad')) {
+  const dot = pad.querySelector('i'), remote = panel.id === 'remoto';
   padButtons(panel,send);
   let point, hold;
-  const slower = $('#speed-down'), faster = $('#speed-up'), value = $('#speed-value strong');
+  const [slower,value,faster] = remote ? panel.querySelector('.remote-speed').children :
+    [$('#speed-down'),$('#speed-value strong'),$('#speed-up')];
   const storageKey = 'amoc.mouse.speed.' + new URL('.',location.href).pathname;
   let speed = 60, remainderX = 0, remainderY = 0;
-  function setSpeed(percent, save = true) {
+  function paint(percent) {
     speed = Math.max(10,Math.min(100,percent));
     remainderX = remainderY = 0;
     value.textContent = speed + ' %';
     slower.disabled = speed === 10;
     faster.disabled = speed === 100;
-    if (save) {
-      try { localStorage.setItem(storageKey,String(speed)); } catch {}
-    }
+  }
+  speeds.add(paint);
+  function setSpeed(percent) {
+    for (const update of speeds) update(percent);
+    try { localStorage.setItem(storageKey,String(speed)); } catch {}
   }
   try {
     const stored = Number(localStorage.getItem(storageKey));
     if (stored >= 10 && stored <= 100 && stored % 10 === 0) speed = stored;
   } catch {}
-  setSpeed(speed,false);
+  paint(speed);
   slower.addEventListener('click',() => setSpeed(speed - 10));
   faster.addEventListener('click',() => setSpeed(speed + 10));
 
@@ -89,6 +94,7 @@ export function mouse(send) {
     if (tap) action('izquierdo');
   });
   panel.addEventListener('wheel',e => {
+    if (remote && panel.dataset.mode !== 'mouse') return;
     e.preventDefault();
     if (e.deltaY) action(e.deltaY < 0 ? 'arriba' : 'abajo');
   },{passive:false});

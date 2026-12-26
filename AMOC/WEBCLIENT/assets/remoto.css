@@ -1,0 +1,71 @@
+/* La anchura del monitor aprovecha el espacio entre las dos empuñaduras. */
+#remoto { width:var(--ancho-remoto,920px) }
+#remoto .bar { padding-right:210px }
+#remote-mode { position:absolute; top:7px; right:21px; width:174px; height:41px; padding:0 12px 4px;
+  display:flex; gap:9px; align-items:center; justify-content:center }
+#remote-mode svg { width:18px; height:18px }
+.remote-desk { position:absolute; inset:67px 22px 24px; display:grid; grid-template-columns:158px minmax(0,1fr) 158px; gap:12px }
+.remote-side { display:grid; grid-template-rows:minmax(0,1fr) 45px; gap:11px; min-height:0 }
+.remote-game { display:grid; grid-template-rows:43px 1fr 98px; justify-items:center; align-items:center }
+.remote-row { display:flex; gap:9px; width:100%; height:100%; align-items:stretch }
+.remote-row > button { flex:1; min-width:0 }
+.remote-side .clay { padding:0 0 4px; font-size:16px; font-weight:750; display:grid; place-items:center;
+  text-shadow:0 1px 1px #fff9; box-shadow:inset 1px 1px 2px white,inset 0 -4px 1px #b5c3ef,
+  inset 0 -6px 9px #c1cff155,3px 6px 9px #8698cd77,-3px -4px 8px #fff }
+.remote-side .clay.primary,.remote-side .clay.remote-blue { color:white; text-shadow:0 1px 2px #473d9eaa;
+  background:linear-gradient(165deg,#c8b8ff,#9874fa 50%,#7446ed);
+  box-shadow:inset 1px 2px 3px #ffffffe0,inset 0 -4px 1px #5733c9,3px 5px 9px #7b63da77,-3px -4px 8px #fff }
+.remote-side .clay.remote-blue { background:linear-gradient(165deg,#a7e4ff,#5ca8fb 53%,#337be6);
+  box-shadow:inset 1px 2px 3px #ffffffe0,inset 0 -4px 1px #2155c2,3px 5px 9px #417ee488,-3px -4px 8px #fff }
+.remote-side .clay.down,.remote-side .clay:enabled:active { transform:translateY(3px); filter:brightness(.945) }
+.remote-side .symbol { margin:0; pointer-events:none }
+.remote-side .remote-audio { gap:6px }
+.remote-side [data-action="silencio"] { background:linear-gradient(#fff1f6,#ff9eb4);
+  box-shadow:inset 1px 1px 2px white,inset 0 -4px 1px #df688a,3px 5px 8px #bf528777,-3px -4px 8px #fff }
+.remote-side .remote-start button { font-size:12px; letter-spacing:.3px }
+#remote-screen { display:grid; place-items:center; min-height:0; min-width:0; position:relative; overflow:hidden;
+  background:radial-gradient(ellipse at 47% 15%,#323d6c,#171f40); color:#edf1ff; border-radius:19px;
+  box-shadow:inset 0 0 0 2px #131c38,inset 0 4px 16px #04081e99,0 2px 3px #fff,0 -2px 4px #7588be,0 0 0 4px #c7d2f4 }
+#remote-screen.live { background:#090c15 }
+#remote-screen canvas { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); display:block; width:auto; height:auto; user-select:none; touch-action:none }
+#remoto[data-mode="mouse"] canvas { cursor:crosshair }
+#remote-wait { display:grid; justify-items:center; gap:12px; padding:12px; font-size:16px; line-height:1.45; text-align:center; font-weight:600 }
+#remote-wait svg { width:48px; color:#b0c6ff }
+.remote-cross,.remote-diamond { width:154px; height:154px; position:relative; touch-action:none }
+.remote-piece { position:absolute; width:56px; height:62px; border-radius:50%; touch-action:none }
+.remote-piece i { display:block; width:66px; height:73px; transform-origin:top left; transform:scale(.85);
+  pointer-events:none; filter:drop-shadow(2px 4px 4px #6171ac88); transition:transform .08s,filter .08s }
+.remote-piece.down i { transform:translateY(4px) scale(.85); filter:brightness(.95) drop-shadow(0 1px 1px #6171ac88) }
+.remote-sticks { align-items:center; gap:10px }
+.remote-sticks .clay { height:44px; font-size:14px }
+.remote-stick { position:relative; width:98px; height:98px; border-radius:50%; touch-action:none; cursor:grab;
+  background:radial-gradient(circle,#b6c3f9 10%,#9daee2 55%,#8191c9 62%,#f9fcff 70%);
+  box-shadow:2px 4px 8px #768bc689,-3px -3px 8px #fff,inset 0 1px 3px #fff }
+.remote-stick i { position:absolute; inset:8px; background:var(--img-violeta) center bottom/100% auto no-repeat;
+  pointer-events:none; transition:transform .12s ease-out }
+.remote-stick[data-stick="1"] i { background-image:var(--img-cielo) }
+.remote-stick.down { cursor:grabbing }
+.remote-stick.down i { transition:none }
+#remote-pad,#remote-text { border:1px solid #edf2ff; color:var(--ink); border-radius:22px; box-shadow:var(--inner);
+  width:100%; height:100%; min-width:0; min-height:0; background:#e0e8ff }
+#remote-pad { display:grid; position:relative; place-items:center; align-content:center; gap:9px; font-size:14px;
+  background:var(--dot) 0 0/12px 12px,#e1e9ff; overflow:hidden; touch-action:none; color:#6072b6 }
+#remote-pad svg { width:42px }
+#remote-pad i { position:absolute; width:28px; height:28px; border-radius:50%; background:#9879ff55;
+  border:2px solid #8560f4; transform:translate(-50%,-50%); pointer-events:none }
+#remote-pad i.long { background:#ed86a9; border-color:#b84b77 }
+.remote-mouse { display:grid; grid-template-rows:1fr 1fr 72px; gap:12px }
+.remote-speed { align-items:center; font-size:14px; color:var(--ink); gap:4px }
+.remote-speed strong { text-align:center; width:55px }
+.remote-speed .clay { font-size:21px; height:100% }
+.remote-keys { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); grid-template-rows:repeat(5,1fr); gap:9px 6px }
+.remote-keys .clay { font-size:15px }
+.remote-keys .clay.primary,.remote-keys [data-key="⌫"] { font-size:23px }
+.remote-keys [data-ctrl] { font-size:12px; letter-spacing:-.3px }
+.remote-keys svg { width:23px; height:23px }
+.remote-keys [data-key="↵"] { grid-column:span 2 }
+.remote-keys [data-key="Espacio"] { grid-column:span 3 }
+#remote-text { padding:15px 12px; font:500 17px/1.4 system-ui,sans-serif; resize:none; overflow:auto; user-select:text;
+  -webkit-user-select:text; -webkit-touch-callout:default; touch-action:pan-y; background:#f1f4ff }
+#remote-text:focus { outline:2px solid #9680ed }
+#remote-text::placeholder { color:#6777af }

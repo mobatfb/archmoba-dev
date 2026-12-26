@@ -1,7 +1,7 @@
 import { $, command, releaseKeys, press } from './pulsaciones.js';
 
 const letters = 'abcdefghijklmnopqrstuvwxyzñáéíóúü';
-const alphabet = [...(letters + letters.toUpperCase() + '0123456789@#€%&*+-=/¿?¡!()[]{}:,.'),
+export const alphabet = [...(letters + letters.toUpperCase() + '0123456789@#€%&*+-=/¿?¡!()[]{}:,.'),
   'Esc','⌫','Espacio','↵','←','↑','↓','→','⊞'];
 const layouts = {
   ABC:['qwertyuiop','asdfghjklñ','⇧zxcvbnm⌫'],

@@ -1,18 +1,20 @@
 import { $, releaseKeys } from './pulsaciones.js';
-import { Link } from './canal.js?v=003d';
-import { settings } from './cuenta.js?v=003d';
-import { keyboard } from './teclado.js?v=003';
-import { mouse } from './mouse.js?v=003e';
+import { Link } from './canal.js?v=004r1';
+import { settings } from './cuenta.js?v=004r1';
+import { keyboard } from './teclado.js?v=004r1';
+import { mouse } from './mouse.js?v=004r1';
 import { profiles } from './perfiles.js';
-import { gamepad } from './mando.js?v=003c';
+import { gamepad } from './mando.js?v=004r1';
+import { remotePanel } from './remoto.js?v=004r1';
 
 const app = $('#app');
 let panel = 'inicio', link;
-const send = frame => link?.send(frame) || false;
+const send = (frame,ack) => link?.send(frame,ack) || false;
 const pad = mouse(send);
 const keys = keyboard(send);
 const editor = profiles(() => go('mando'));
 const control = gamepad(send,editor);
+const remote = remotePanel(send,editor);
 const interactive = () => ['mouse','teclado','mando','remoto'].includes(panel);
 function status(element,text,style = '') {
   element.textContent = text;
@@ -20,6 +22,8 @@ function status(element,text,style = '') {
   element.title = text;
 }
 function header(text,style) {
+  if (panel === 'remoto' && style !== 'ready') remote.clear(text);
+  if (panel === 'remoto' && text.startsWith('Confirma en la PC')) text = 'Esperando permiso';
   if (interactive()) status($('#' + panel + ' .status'),text,style);
 }
 function release() {
@@ -27,6 +31,7 @@ function release() {
   pad.reset();
   keys.reset();
   control.reset();
+  remote.reset();
 }
 // La pantalla completa pertenece al documento y se conserva al cambiar de panel.
 const expand = $('#expand');
@@ -71,6 +76,11 @@ function resize() {
   el.classList.toggle('rotated',rotate);
   el.classList.toggle('portrait',vertical);
   if (panel === 'teclado') keys.resize(false);
+  if (panel === 'remoto') {
+    const ratio = Math.max(w,h)/Math.max(1,Math.min(w,h));
+    el.style.setProperty('--ancho-remoto',Math.max(916,Math.min(1030,Math.round(450*ratio))) + 'px');
+    remote.resize();
+  }
   const scale = Math.min((rotate ? h : w)/el.offsetWidth,(rotate ? w : h)/el.offsetHeight,
                           inFullscreen() || rotate ? Infinity : 1.5);
   el.style.setProperty('--scale',scale);
@@ -99,6 +109,7 @@ function go(next) {
 const account = settings({
   async connect(info,password) {
     link = await Link.pair(info,password,header,release);
+    link.remote = remote;
     start();
   },
   async disconnect() {
@@ -129,7 +140,7 @@ app.addEventListener('click',e => {
     else go('ajustes');
   }
 });
-app.addEventListener('contextmenu',e => { if (e.target.closest('.board')) e.preventDefault(); });
+app.addEventListener('contextmenu',e => { if (e.target.closest('.board') && !e.target.closest('textarea')) e.preventDefault(); });
 window.addEventListener('keydown',e => {
   if (e.key === 'F5' && !e.ctrlKey && !e.metaKey) { e.preventDefault(); if (!e.repeat) account.refresh(); }
   else if (e.key === 'F11') { e.preventDefault(); if (!e.repeat) toggleFullscreen(); }

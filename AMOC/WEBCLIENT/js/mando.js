@@ -1,16 +1,18 @@
 import { $, padButtons } from './pulsaciones.js';
 
-export function gamepad(send,profiles) {
-  const panel = $('#mando');
-  padButtons(panel,send);
+export function gamepad(send,profiles,panel = $('#mando')) {
+  const remote = panel.id === 'remoto';
+  const cross = panel.querySelector('.remote-cross');
+  if (!remote) padButtons(panel,send);
   const fingers = new Map(), arrows = ['arriba','izquierda','abajo','derecha'];
   const buttons = [...panel.querySelectorAll('[data-control]')];
   let last = 0, beat;
-  function position(e) {
-    const box = panel.getBoundingClientRect();
+  function position(e,area = panel) {
+    const box = area.getBoundingClientRect();
     const u = (e.clientX - box.left) / box.width;
     const v = (e.clientY - box.top) / box.height;
-    return panel.classList.contains('rotated') ? [800*v,450*(1-u)] : [800*u,450*v];
+    const w = area.offsetWidth, h = area.offsetHeight;
+    return panel.classList.contains('rotated') ? [w*v,h*(1-u)] : [w*u,h*v];
   }
   function transmit(mask) {
     return send(Uint8Array.of(0x18,mask >>> 16,mask >>> 8,mask));
@@ -29,17 +31,19 @@ export function gamepad(send,profiles) {
   function vector(el,x,y) {
     const stick = el.dataset.stick;
     const dpad = stick === undefined;
-    const dx = x - (dpad ? 135 : stick === '0' ? 291 : 509);
-    const dy = y - (dpad ? 249 : 331);
+    const area = dpad ? cross : el;
+    const dx = remote ? x - area.offsetWidth/2 : x - (dpad ? 135 : stick === '0' ? 291 : 509);
+    const dy = remote ? y - area.offsetHeight/2 : y - (dpad ? 249 : 331);
+    const ratio = !remote ? 1 : dpad ? .85 : .63;
     const distance = Math.hypot(dx,dy);
     const output = [];
     let prefix = '';
     if (dpad) {
-      if (distance < 9 || distance > 99) return output;
+      if (distance < 9*ratio || distance > 99*ratio) return output;
     } else {
-      const scale = 23 / Math.max(23,distance);
+      const scale = 23*ratio / Math.max(23*ratio,distance);
       el.firstElementChild.style.transform = 'translate(' + dx*scale + 'px,' + dy*scale + 'px)';
-      if (distance <= profiles.zone() * .78) return output;
+      if (distance <= profiles.zone() * .78 * ratio) return output;
       prefix = stick === '0' ? 'stick_l_' : 'stick_r_';
     }
     if (Math.abs(dx) >= .414214*Math.abs(dy)) output.push(prefix + (dx > 0 ? 'derecha' : 'izquierda'));
@@ -50,8 +54,9 @@ export function gamepad(send,profiles) {
     const touch = fingers.get(e.pointerId);
     if (!touch) return;
     const {el} = touch, key = el.dataset.control;
-    const [x,y] = position(e);
+    const [x,y] = position(e,remote ? (arrows.includes(key) ? cross : el) : panel);
     if (!key || arrows.includes(key)) touch.keys = vector(el,x,y);
+    else if (remote) touch.keys = x >= 0 && y >= 0 && x < el.offsetWidth && y < el.offsetHeight ? [key] : [];
     else touch.keys = x >= el.offsetLeft && x < el.offsetLeft + el.offsetWidth &&
       y >= el.offsetTop && y < el.offsetTop + el.offsetHeight ? [key] : [];
     update();
@@ -59,6 +64,10 @@ export function gamepad(send,profiles) {
   panel.addEventListener('pointerdown',e => {
     if (e.button !== 0) return;
     let el = e.target.closest('[data-stick],[data-control]');
+    if (!el && remote) {
+      if (!cross.contains(e.target)) return;
+      el = cross.querySelector('[data-control=arriba]');
+    }
     if (!el) {
       const [x,y] = position(e);
       const dx = Math.abs(x-135), dy = Math.abs(y-249);

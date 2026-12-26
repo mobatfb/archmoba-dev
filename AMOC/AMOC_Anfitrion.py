@@ -13,7 +13,8 @@ La contraseña se guarda con DPAPI tras publicar o verificar un enlace de la cue
 El mismo túnel ofrece GET /, POST /modo y POST /mouse/abrir y /mouse por HTTP persistente.
 El mando usa /mando/abrir y /mando con una sesión propia y teclas de juego.
 El teclado usa /teclado/abrir y /teclado para texto, atajos y volumen.
-Los paneles se autentican con AM Link sin confirmación local.
+Los paneles se autentican con AM Link. Remoto requiere Pillow, cryptography
+y la autorización visible de cada sesión en este equipo.
 El control se cierra al salir del panel o detener el túnel.
 El icono pausa el control. El menú contextual permite terminar la sesión.
 La pestaña Enlace muestra la URL al generarse. La luz verde requiere tanto
@@ -268,6 +269,83 @@ def firma_modo(llave, orden, codigo):
     return hmac.digest(llave, datos, "sha256").hex()
 
 
+# Extensiones opcionales. Los otros tres paneles siguen usando solo la biblioteca estándar.
+ABRIR_REMOTO, RUTA_REMOTO, PANTALLA = "/remoto/abrir", "/remoto", "/remoto/pantalla"
+TEXTO, PUNTO = 0x1A, 0x1B
+TRAMA_PUNTO = struct.Struct("!BHHB")
+PETICION_VIDEO = struct.Struct("!QIB")  # número, revisión, ráfaga
+MAX_REMOTO = 8192  # incluye la etiqueta de cifrado
+
+
+def acciones_remoto(datos):
+    if datos == SONDEO:
+        return []
+    tramas, i, texto = [], 0, False
+    while i < len(datos):
+        if len(tramas) >= MAX_ACCIONES:
+            raise ValueError
+        tipo = datos[i]
+        if tipo == TEXTO:
+            largo = int.from_bytes(datos[i+1:i+3], "big")
+            trama = datos[i:i+3+largo]
+            if texto or not 1 <= largo <= 6144 or len(trama) != 3 + largo:
+                raise ValueError
+            cadena = trama[3:].decode("utf-8")
+            if len(cadena) > 2048 or any(ord(c) < 32 and c not in "\n\t" for c in cadena):
+                raise ValueError
+            texto = True
+        elif tipo == PUNTO:
+            trama = datos[i:i+TRAMA_PUNTO.size]
+            if len(trama) != TRAMA_PUNTO.size or trama[-1] not in (0, 1, 2):
+                raise ValueError
+        elif tipo == ESTADO_MANDO:
+            trama, = acciones_mando(datos[i:i+TRAMA_MANDO.size])
+        elif tipo == PULSAR:
+            trama, = acciones_teclado(datos[i:i+TRAMA_TECLA.size])
+        else:
+            largo = MOVIMIENTO.size if tipo == MOVER else 1
+            trama, = separar_acciones(datos[i:i+largo])
+        tramas.append(trama)
+        i += len(trama)
+    return tramas
+
+
+class Escritorio:
+    """Un par de claves por apertura. El IV no se reutiliza entre solicitudes."""
+    def __init__(self, llave):
+        from PIL import ImageGrab, ImageDraw
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+        from cryptography.exceptions import InvalidTag
+        self.grab, self.draw, self.error = ImageGrab.grab, ImageDraw.Draw, InvalidTag
+        self.video = AESGCM(prueba_pad(llave, b"video-v1", MODOS["remoto"]))
+        self.entrada = AESGCM(prueba_pad(llave, b"entrada-v1", MODOS["remoto"]))
+        self.numero = 0
+        self.siguiente = 0.0
+
+    def abrir_entrada(self, numero, lote, datos):
+        try:
+            return self.entrada.decrypt(numero.to_bytes(12, "big"), datos, lote.encode("ascii"))
+        except self.error as exc:
+            raise ValueError from exc
+
+    def capturar(self):
+        # El monitor primario es también el área de referencia de MOUSEEVENTF_ABSOLUTE.
+        from io import BytesIO
+        with self.grab(all_screens=False) as imagen:
+            punto = wt.POINT()
+            visible = U.GetCursorPos(ct.byref(punto))
+            ancho, alto = imagen.size
+            imagen.thumbnail((960, 600))
+            if visible and 0 <= punto.x < ancho and 0 <= punto.y < alto:
+                x, y = punto.x * imagen.width // ancho, punto.y * imagen.height // alto
+                flecha = [(x+dx, y+dy) for dx, dy in
+                          ((0,0), (0,17), (4,13), (8,20), (11,18), (8,11), (14,11))]
+                self.draw(imagen).polygon(flecha, fill="white", outline="black")
+            with BytesIO() as salida:
+                imagen.save(salida, format="JPEG", quality=64)
+                return salida.getvalue()
+
+
 class PermisoPad:
     """Sesión del panel autenticada con la cuenta AM Link."""
     def __init__(self, cliente, llave, modo):
@@ -275,7 +353,10 @@ class PermisoPad:
         self.ultimo_mando = 0.0
         self.cliente, self.llave = cliente, llave
         self.aceptado, self.fin = Event(), Event()
-        self.aceptado.set()
+        if modo == MODOS["remoto"]:
+            self.escritorio = Escritorio(llave)
+        else:
+            self.aceptado.set()
         self.revision = 0
         self.peticion = self.aplicada = 0
         self.contacto = self.ventana = monotonic()
@@ -289,10 +370,12 @@ class PermisoPad:
         self.aplicada = 0
 
     def aplicar(self, trama, ahora):
-        if self.modo == MODOS["gamepad"] and trama[0] == ESTADO_MANDO:
+        if self.modo == MODOS["remoto"] and trama[0] == TEXTO:
+            return escribir_remoto(trama[3:].decode("utf-8"))
+        if self.modo in (MODOS["gamepad"], MODOS["remoto"]) and trama[0] == ESTADO_MANDO:
             self.ultimo_mando = ahora
             return aplicar_mando(self, int.from_bytes(trama[1:], "big"))
-        if self.modo == MODOS["teclado"] and trama[0] == PULSAR:
+        if self.modo in (MODOS["teclado"], MODOS["remoto"]) and trama[0] == PULSAR:
             _, modificadores, indice = TRAMA_TECLA.unpack(trama)
             return pulsar_tecla(TECLAS_PANEL[indice], modificadores)
         return aplicar_pad(trama)
@@ -435,6 +518,46 @@ class IndicadorModo:
             if self.permiso:
                 self.permiso.liberar()
 
+    def autorizar_remoto(self, p):
+        with self.lock:
+            ahora = monotonic()
+            if (p is not self.permiso or p.modo != MODOS["remoto"] or not p.vigente(ahora)
+                    or ahora >= self.vence or p.aceptado.is_set()):
+                return False
+            p.liberar()  # invalidar los sondeos anteriores a la confirmación
+            p.aceptado.set()
+            return True
+
+    def solicitar_pantalla(self, datos, firma):
+        if len(datos) != PETICION_VIDEO.size:
+            return 400, None
+        numero, revision, rafaga = PETICION_VIDEO.unpack(datos)
+        with self.lock:
+            p = self.permiso
+            if not p or p.modo != MODOS["remoto"]:
+                return 410, None
+            if not hmac.compare_digest(firma, prueba_pad(p.llave, b"pantalla", datos)):
+                return 403, None
+            if rafaga > 1 or numero <= p.escritorio.numero:
+                return 409, None
+            if not self._visible(p, revision):
+                return 409, None
+            if monotonic() < p.escritorio.siguiente:
+                return 429, None
+            p.escritorio.numero = numero
+            p.escritorio.siguiente = monotonic() + .10
+            return 200, p
+
+    def _visible(self, p, revision):
+        ahora = monotonic()
+        return (self.permiso is p and p.aceptado.is_set() and not self.pausa.is_set()
+                and p.vigente(ahora) and ahora < self.vence and p.revision == revision
+                and self.actual == p.cliente and self.codigo == MODOS["remoto"])
+
+    def sigue_visible(self, p, revision, numero):
+        with self.lock:
+            return self._visible(p, revision) and p.escritorio.numero == numero
+
     def abrir_pad(self, datos, firma, modo):
         if len(datos) != 36: return 400, b""
         cliente, numero = datos[:12].hex(), int.from_bytes(datos[12:20], "big")
@@ -444,6 +567,8 @@ class IndicadorModo:
                 llave = llave_mando(llave)
             elif llave and modo == MODOS["teclado"]:
                 llave = llave_teclado(llave)
+            elif llave and modo == MODOS["remoto"]:
+                llave = prueba_pad(llave, b"remoto-v1", modo)
             if not llave or not hmac.compare_digest(firma, prueba_pad(llave, b"inicio", datos)):
                 return 403, b""
             if (self.actual != cliente or self.codigo != modo or monotonic() >= self.vence
@@ -453,7 +578,12 @@ class IndicadorModo:
             self._cerrar_pad()
             reto = secrets.token_bytes(24)
             contexto = datos + reto
-            self.permiso = PermisoPad(cliente, prueba_pad(llave, b"sesion", contexto), modo)
+            try:
+                self.permiso = PermisoPad(cliente, prueba_pad(llave, b"sesion", contexto), modo)
+                if modo == MODOS["remoto"]:
+                    self.permiso.codigo = reto[:3].hex().upper()
+            except (ImportError, OSError):
+                return 424, b""
             return 200, reto + prueba_pad(llave, b"host", contexto)
 
     def lote_pad(self, lote, datos, firma, detener, modo):
@@ -469,7 +599,9 @@ class IndicadorModo:
                 self._cerrar_pad()
                 return 410, b""
             try:
-                if modo == MODOS["teclado"]:
+                if modo == MODOS["remoto"]:
+                    acciones = acciones_remoto(p.escritorio.abrir_entrada(numero, lote, datos))
+                elif modo == MODOS["teclado"]:
                     acciones = acciones_teclado(datos)
                 elif modo == MODOS["gamepad"]:
                     acciones = acciones_mando(datos)
@@ -480,6 +612,8 @@ class IndicadorModo:
             p.total += 1
             if p.total > 150: return 429, b""
             estado = PAUSADO if self.pausa.is_set() else LISTO
+            if not p.aceptado.is_set():
+                estado = PENDIENTE
             if numero > p.peticion:
                 p.peticion, p.contacto = numero, ahora
                 if estado == LISTO and revision == p.revision and acciones:
@@ -537,17 +671,66 @@ class EstadoLocal(BaseHTTPRequestHandler):
         if contenido:
             self.wfile.write(contenido)
 
+    def transmitir(self, datos, firma):
+        indicador = self.server.indicador
+        estado, p = indicador.solicitar_pantalla(datos, firma)
+        if estado != 200:
+            return self.responder(estado)
+        numero, revision, rafaga = PETICION_VIDEO.unpack(datos)
+        # La conexión delimitada por cierre permite entregar cada imagen al generarla.
+        self.close_connection = True
+        def activo():
+            return not self.server.parar.is_set() and indicador.sigue_visible(p, revision, numero)
+        inicio, anterior = monotonic(), None
+        for indice in range(24 if rafaga else 1):
+            if not activo() or monotonic() - inicio > 3:
+                if not indice:
+                    self.responder(409)
+                return
+            siguiente = monotonic() + .125
+            try:
+                jpeg = p.escritorio.capturar()
+                iv = datos[:8] + indice.to_bytes(4, "big")
+                # Una etiqueta autenticada sin imagen confirma que el escritorio no cambió.
+                bloque = p.escritorio.video.encrypt(iv, b"" if jpeg == anterior else jpeg, datos)
+                anterior = jpeg
+                if len(bloque) > 524288:
+                    raise ValueError
+            except (OSError, ValueError, RuntimeError, MemoryError):
+                if not indice:
+                    self.responder(503)
+                indicador.finalizar(p)
+                return
+            if not activo():
+                if not indice:
+                    self.responder(409)
+                return
+            if not indice:
+                self.send_response(200)
+                self.send_header("Cache-Control", "private, no-store, no-transform")
+                self.send_header("Content-Type", "application/octet-stream")
+                self.send_header("Connection", "close")
+                self.end_headers()
+            try:
+                self.wfile.write(struct.pack("!I", len(bloque)) + bloque)
+                self.wfile.flush()
+            except OSError:
+                return
+            if not rafaga or indice == 23 or p.fin.wait(max(0, siguiente - monotonic())):
+                return
+
     def do_POST(self):
         if self.path not in ("/modo", ABRIR_PAD, RUTA_PAD, ABRIR_MANDO, RUTA_MANDO,
-                             ABRIR_TECLADO, RUTA_TECLADO):
+                             ABRIR_TECLADO, RUTA_TECLADO, ABRIR_REMOTO, RUTA_REMOTO, PANTALLA):
             return self.responder(404, cerrar=True)
         largos = self.headers.get_all("Content-Length", [])
-        if (len(largos) != 1 or not re.fullmatch(r"[0-9]{1,3}", largos[0])
+        if (len(largos) != 1 or not re.fullmatch(r"[0-9]{1,4}", largos[0])
                 or "Transfer-Encoding" in self.headers or "Content-Encoding" in self.headers
                 or self.headers.get_content_type() != "application/octet-stream"):
             return self.responder(400, cerrar=True)
         largo = int(largos[0])
-        if not 1 <= largo <= MAX_ACCIONES * MOVIMIENTO.size:
+        limite = MAX_REMOTO if self.path == RUTA_REMOTO else MAX_ACCIONES * MOVIMIENTO.size
+        if not 1 <= largo <= limite:
             return self.responder(400, cerrar=True)
         datos = self.rfile.read(largo)
         if len(datos) != largo:
@@ -561,13 +744,17 @@ class EstadoLocal(BaseHTTPRequestHandler):
         if self.path == "/modo":
             estado = indicador.recibir(datos, self.headers.get("X-AM-Orden", ""), firma)
             return self.responder(estado)
-        if self.path in (ABRIR_TECLADO, RUTA_TECLADO):
+        if self.path == PANTALLA:
+            return self.transmitir(datos, bytes.fromhex(firma))
+        if self.path in (ABRIR_REMOTO, RUTA_REMOTO):
+            modo = MODOS["remoto"]
+        elif self.path in (ABRIR_TECLADO, RUTA_TECLADO):
             modo = MODOS["teclado"]
         elif self.path in (ABRIR_MANDO, RUTA_MANDO):
             modo = MODOS["gamepad"]
         else:
             modo = MODOS["mouse"]
-        if self.path in (ABRIR_PAD, ABRIR_MANDO, ABRIR_TECLADO):
+        if self.path in (ABRIR_PAD, ABRIR_MANDO, ABRIR_TECLADO, ABRIR_REMOTO):
             resultado = indicador.abrir_pad(datos, bytes.fromhex(firma), modo)
         else:
             resultado = indicador.lote_pad(self.headers.get("X-AM-Lote", ""), datos,
@@ -1087,6 +1274,13 @@ def aplicar_pad(paquete):
         if max(abs(dx), abs(dy)) > 2048:
             raise ValueError("Movimiento fuera de rango")
         entradas = [mouse(0x0001, dx, dy)]
+    elif len(paquete) == TRAMA_PUNTO.size and paquete[0] == PUNTO:
+        _, x, y, clic = TRAMA_PUNTO.unpack(paquete)
+        entradas = [mouse(0x8001, x, y)]
+        if clic == 1:
+            entradas.extend((mouse(0x0002), mouse(0x0004)))
+        elif clic == 2:
+            entradas.extend((mouse(0x0008), mouse(0x0010)))
     elif paquete == ACCIONES["izquierdo"]:
         entradas = [mouse(0x0002), mouse(0x0004)]
     elif paquete == ACCIONES["derecho"]:
@@ -1103,8 +1297,8 @@ def aplicar_pad(paquete):
     n = len(entradas)
     lote = (EntradaWindows * n)(*entradas)
     enviados = _enviar_entrada(n, lote, ct.sizeof(EntradaWindows))
-    if enviados == 1 and n == 2:
-        _enviar_entrada(1, ct.byref(lote[1]), ct.sizeof(EntradaWindows))
+    if n > 1 and enviados == n - 1:
+        _enviar_entrada(1, ct.byref(lote[n-1]), ct.sizeof(EntradaWindows))
     return enviados == n
 
 
@@ -1122,6 +1316,22 @@ _VK_PANEL = {"Esc": 0x1B, "⌫": 0x08, "Espacio": 0x20, "↵": 0x0D,
 _hilo_activo = funcion(U, "GetWindowThreadProcessId", wt.DWORD, wt.HWND, ct.POINTER(wt.DWORD))
 _idioma_teclado = funcion(U, "GetKeyboardLayout", wt.HANDLE, wt.DWORD)
 _buscar_tecla = funcion(U, "VkKeyScanExW", ct.c_short, ct.c_wchar, wt.HANDLE)
+
+
+def escribir_remoto(texto):
+    """Unicode UTF-16, incluidos pares sustitutos, sin cambiar el portapapeles."""
+    entradas = []
+    for (unidad,) in struct.iter_unpack("<H", texto.encode("utf-16-le")):
+        vk, scan, flags = ((13 if unidad == 10 else 9), 0, 0) if unidad in (9, 10) else (0, unidad, 4)
+        for estado in (flags, flags | 2):
+            tecla = MultimediaWindows(vk, scan, estado, 0, 0)
+            entradas.append(EntradaWindows(1, DatosEntrada(media=tecla)))
+    n = len(entradas)
+    lote = (EntradaWindows * n)(*entradas)
+    enviados = _enviar_entrada(n, lote, ct.sizeof(EntradaWindows))
+    if enviados % 2:
+        _enviar_entrada(1, ct.byref(lote[enviados]), ct.sizeof(EntradaWindows))
+    return enviados == n
 
 
 def pulsar_tecla(nombre, mods):
@@ -1517,6 +1727,7 @@ class Anfitrion:
         self.pausa = Event()
         self.pulsando_modo = False
         self.solicitud_pad = None
+        self.aviso_remoto = None
         self.modo = INACTIVO
         self.nombre_estado = "Iniciando"
         self.aviso, self.url = tk.StringVar(), tk.StringVar()
@@ -1721,9 +1932,84 @@ class Anfitrion:
                 datos.extend(round(sum(canal)/len(muestras)) for canal in zip(*muestras))
         return tk.PhotoImage(master=self.raiz, data=bytes(datos), format="ppm")
 
+    def cerrar_aviso_remoto(self):
+        if self.aviso_remoto is not None:
+            self.aviso_remoto.destroy()
+            self.aviso_remoto = None
+
+    def mostrar_aviso_remoto(self, p):
+        self.cerrar_aviso_remoto()
+        if not p or p.modo != MODOS["remoto"] or p.fin.is_set():
+            return
+        indicador = self.tunel.indicador
+        ventana = self.aviso_remoto = tk.Toplevel(self.raiz, bg="#edf0ff")
+        ventana.withdraw()
+        ventana.title("OmniControl · Control remoto")
+        ventana.resizable(False, False)
+        ventana.attributes("-topmost", True)
+        codigo = p.codigo
+
+        def terminar():
+            indicador.finalizar(p)
+            if p is self.solicitud_pad:
+                self.revisar_pad(None)
+
+        def aceptar():
+            if p is self.solicitud_pad and indicador.autorizar_remoto(p):
+                self.mostrar_aviso_remoto(p)
+                self.actualizar_modo_local()
+            else:
+                terminar()
+
+        def boton(padre, texto, color, accion):
+            b = tk.Button(padre, text=texto, command=accion, font=("Segoe UI", -13, "bold"),
+                          bg=color, fg="white", relief="flat", cursor="hand2", padx=11, pady=4)
+            b.pack(side="left", padx=4)
+            return b
+
+        ventana.protocol("WM_DELETE_WINDOW", terminar)
+        ventana.bind("<Escape>", lambda e: terminar())
+        fila = tk.Frame(ventana, bg="#edf0ff")
+        if not p.aceptado.is_set():
+            tk.Label(ventana, text="¿Permitir el control remoto?", bg="#edf0ff", fg="#383579",
+                     font=("Segoe UI", -19, "bold")).pack(pady=(18, 7))
+            tk.Label(ventana, text=f"Verifica el código {codigo} en tu navegador.\n"
+                     "Se compartirá la pantalla principal y se permitirá\n"
+                     "usar el mouse, el teclado y el mando de esta PC.",
+                     font=("Segoe UI", -14), bg="#edf0ff", fg="#343967").pack(padx=22)
+            fila.pack(pady=17)
+            boton(fila, "Rechazar", "#ac365c", terminar)
+            boton(fila, "Compartir y permitir", "#6547cc", aceptar)
+            self.raiz.after(60000, lambda: terminar() if self.aviso_remoto is ventana else None)
+        else:
+            ventana.overrideredirect(True)
+            fila.pack(padx=6, pady=5)
+            self.etiqueta_remota = tk.Label(fila, font=("Segoe UI", -13, "bold"), bg="#edf0ff")
+            self.etiqueta_remota.pack(side="left", padx=6)
+            self.pausa_remota = boton(fila, "Pausar", "#6547cc",
+                                      lambda: self.alternar_pausa() if self.solicitud_pad is p else None)
+            boton(fila, "Detener", "#ac365c", terminar)
+            self.rotulo_remoto()
+        ventana.update_idletasks()
+        x = max(0, (ventana.winfo_screenwidth() - ventana.winfo_reqwidth()) // 2)
+        y = 6 if p.aceptado.is_set() else max(0, (ventana.winfo_screenheight() - ventana.winfo_reqheight()) // 2)
+        ventana.geometry(f"+{x}+{y}")
+        ventana.deiconify()
+        ventana.lift()
+
+    def rotulo_remoto(self):
+        p = self.solicitud_pad
+        if self.aviso_remoto is None or not p or not p.aceptado.is_set():
+            return
+        pausado = self.pausa.is_set()
+        self.etiqueta_remota.configure(text="● Remoto en pausa" if pausado else "● Pantalla compartida",
+                                       fg="#885421" if pausado else "#a31d4c")
+        self.pausa_remota.configure(text="Reanudar" if pausado else "Pausar")
+
     def finalizar_pad(self):
         if self.solicitud_pad and self.tunel:
             self.tunel.indicador.finalizar(self.solicitud_pad)
+        self.cerrar_aviso_remoto()
         self.solicitud_pad = None
         self.dibujar()
         self.actualizar_bandeja()
@@ -1732,16 +2018,20 @@ class Anfitrion:
         if self.cerrando or (permiso and permiso.fin.is_set()): permiso = None
         if self.solicitud_pad is permiso: return
         self.solicitud_pad = permiso
+        self.mostrar_aviso_remoto(permiso)
         self.dibujar()
         self.actualizar_bandeja()
 
     def actualizar_modo_local(self):
+        self.rotulo_remoto()
         self.dibujar()
         self.actualizar_bandeja()
 
     def actualizar_bandeja(self):
         texto = self.nombre_estado
         if self.pausa.is_set(): texto += " · Modo en pausa"
+        elif self.solicitud_pad and self.solicitud_pad.modo == MODOS["remoto"]:
+            texto += " · Pantalla compartida" if self.solicitud_pad.aceptado.is_set() else " · Solicitud de control"
         elif self.solicitud_pad:
             panel = {MODOS["gamepad"]: "Mando", MODOS["teclado"]: "Teclado"}.get(
                 self.solicitud_pad.modo, "Mouse")

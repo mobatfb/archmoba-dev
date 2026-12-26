@@ -2,7 +2,8 @@
 declare(strict_types=1);
 require __DIR__ . '/php/base.php';
 
-$data = checkPost('application/octet-stream', 320);
+$route = $_GET['ruta'] ?? '';
+$data = checkPost('application/octet-stream', $route === 'remoto' ? 8192 : 320);
 $url = $_SESSION['target'] ?? '';
 if (!tunnel($url) || !isset($_SESSION['ticket'])
     || !hash_equals($_SESSION['ticket'], $_SERVER['HTTP_X_AM_TICKET'] ?? '')) {
@@ -10,8 +11,7 @@ if (!tunnel($url) || !isset($_SESSION['ticket'])
 }
 // Liberar la sesión antes de esperar al túnel permite solapar los lotes.
 session_write_close();
-$route = $_GET['ruta'] ?? '';
-$allowed = ['modo', 'mouse', 'teclado', 'mando', 'mouse/abrir', 'teclado/abrir', 'mando/abrir'];
+$allowed = ['remoto', 'remoto/abrir', 'remoto/pantalla', 'modo', 'mouse', 'teclado', 'mando', 'mouse/abrir', 'teclado/abrir', 'mando/abrir'];
 if (!in_array($route, $allowed, true)) fail('Ruta inválida.', 404);
 $signature = $_SERVER['HTTP_X_AM_FIRMA'] ?? '';
 if (!preg_match('/^[a-f0-9]{64}$/D', $signature)) fail('Firma inválida.', 403);
@@ -22,6 +22,29 @@ if ($route === 'modo') {
         fail('Orden inválida.');
     }
     $headers[] = "X-AM-Orden: $order";
+} elseif ($route === 'remoto/pantalla') {
+    if (strlen($data) !== 13 || ord($data[12]) > 1) fail('Petición de pantalla inválida.');
+    // La sesión ya está liberada. Los eventos no esperan a que termine la ráfaga.
+    @ini_set('zlib.output_compression', '0');
+    while (ob_get_level() && @ob_end_clean()) {}
+    $started = false;
+    $stream = static function (string $chunk) use (&$started): int {
+        if (connection_aborted()) return 0;
+        if (!$started) {
+            header('Content-Type: application/octet-stream');
+            header('Cache-Control: private, no-store, no-transform');
+            header('X-Accel-Buffering: no');
+            $started = true;
+        }
+        echo $chunk;
+        flush();
+        return strlen($chunk);
+    };
+    [$code] = requestHttps("$url/$route", $headers, $data, 24 * (524288 + 4), 8, $stream);
+    if (!$started) {
+        fail('No se pudo recibir la pantalla.', in_array($code, [400,403,409,410,429,503], true) ? $code : 502);
+    }
+    exit;
 } elseif (str_ends_with($route, '/abrir')) {
     if (strlen($data) !== 36) fail('Apertura inválida.');
 } else {
@@ -37,7 +60,7 @@ if ($route === 'modo' && $code === 204) {
     exit;
 }
 if ($code !== 200 || strlen($response) !== (str_ends_with($route, '/abrir') ? 56 : 45)) {
-    fail('El anfitrión no aceptó la solicitud.', in_array($code, [400, 403, 409, 410, 429], true) ? $code : 502);
+    fail('El anfitrión no aceptó la solicitud.', in_array($code, [400, 403, 409, 410, 424, 429], true) ? $code : 502);
 }
 header('Content-Type: application/octet-stream');
 echo $response;

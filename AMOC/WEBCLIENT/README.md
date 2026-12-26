@@ -3,7 +3,7 @@
 ## Instalación en cPanel
 
 1. Usa un dominio o subdominio con certificado SSL y PHP 8.1 o posterior. Activa cURL y las sesiones de PHP.
-2. Sube [003_AMOC_WEBCLIENT_cPanel.zip](./003_AMOC_WEBCLIENT_cPanel.zip) al directorio de ese sitio o a una carpeta vacía como `public_html/amoc/`. Extrae allí y retira el ZIP del hosting. El archivo `index.php` ya va en la raíz del paquete.
+2. Sube el contenido actualizado de `AMOC/WEBCLIENT/` a la carpeta pública del sitio, por ejemplo `public_html/amoc/`. Conserva las subcarpetas y deja `index.php` en la raíz del cliente. Actualiza el PHP, los scripts y las hojas de estilo juntos.
 3. Abre la carpeta con HTTPS desde un navegador actualizado. En el PC inicia `AMOC_Anfitrion.py` y publica su enlace de AM Link.
 4. Pulsa el engranaje, escribe la misma cuenta y pulsa **Consultar enlace**. Vuelve con la flecha y abre un panel. **Conectado** indica que el anfitrión confirmó la sesión del control.
 
@@ -17,8 +17,23 @@ Inicio conserva el diseño vertical. El mouse y el teclado usan el formato horiz
 - **Mouse** admite desplazamiento relativo, toque para clic izquierdo, pulsación de 550 ms para clic derecho, rueda y volumen. También acepta flechas, espacio, Intro, tecla de menú, Re Pág, Av Pág, +, − y M.
 - **Teclado** envía solo los botones del panel. Usa ABC o Mayús para alternar entre mayúsculas y minúsculas, #+= para símbolos y 123 para el panel numérico. Ctrl y Alt se aplican a la siguiente tecla. Esc actúa en el PC y la flecha del encabezado vuelve al menú.
 - **Mando** admite varias pulsaciones simultáneas, diagonales, dos palancas y pantalla completa con F11. En vertical gira el panel. En Perfiles puedes cambiar las 24 asignaciones y la zona muerta. **Guardar y usar** conserva los cambios en ese navegador.
-- **Control remoto** comunica el modo 04 y da acceso a los paneles. El anfitrión de esta versión no transmite imagen de escritorio.
+- **Control remoto** mantiene la imagen del monitor principal entre dos columnas de controles. El botón **Modo** alterna entre Mando, Mouse y Teclado sin volver a abrir la sesión.
 - Cuando ocultas la página, el cliente libera los controles. Al volver, toca el estado para reanudar. Si cambia el túnel, vuelve a consultar AM Link.
+
+## Control remoto de Windows
+
+1. En Windows, usa la versión de `AMOC_Anfitrion.py` que acompaña a este cliente. Instala las dos dependencias del modo remoto en el mismo Python del anfitrión con `py -m pip install Pillow cryptography`. Reinicia el anfitrión. Los paneles independientes no requieren estas dependencias.
+2. Una vez conectado AM Link, entra en **Control remoto**. Comprueba que el código del navegador coincida con el de Windows y pulsa **Compartir y permitir** en la PC. Si no reconoces la solicitud, pulsa **Rechazar**. La solicitud vence al minuto.
+3. La barra de la PC permite pausar, reanudar y detener la sesión. Al pausar se oculta la imagen y se liberan las teclas. Al volver al menú, ocultar la página o terminar la sesión, una nueva conexión requiere otro permiso.
+4. En **Mando** se usa el perfil activo. En **Mouse**, desliza en el panel táctil o toca un punto de la pantalla. Una pulsación larga hace clic derecho. Los botones de sensibilidad van de 10 a 100 %. En **Teclado**, enfoca primero el destino en la PC, escribe hasta 2048 caracteres y pulsa **Enviar**. Ctrl+C, Ctrl+V y Ctrl+X usan el portapapeles de Windows. El volumen se controla abajo a la izquierda en los tres modos.
+
+Se transmite el monitor principal con el puntero, sin audio, hasta 960 × 600 y 8 imágenes por segundo. Las imágenes y los eventos de este modo se cifran con AES-GCM y claves separadas por sesión. No se guardan capturas en disco. La velocidad depende del equipo, el enlace y el hosting. PHP libera la sesión antes de transmitir. Si el intermediario retiene la salida, el navegador cambia a peticiones de una sola imagen. Los escritorios seguros y algunas ventanas con permisos elevados pueden bloquear la captura o las entradas.
+
+### Comprobación después de actualizar
+
+- Rechaza una conexión y comprueba que no se vea el escritorio. Inicia otra, verifica el código y acepta.
+- Abre el Bloc de notas, toca el área de edición en modo Mouse y envía texto con tildes desde Teclado. Prueba las flechas y el cambio de modo. Comprueba que el movimiento coincida con la imagen al girar el teléfono.
+- Mantén una dirección del mando mientras pausas desde la PC. Comprueba que se suelte, desaparezca la imagen y no se aplique ninguna acción durante la pausa. Reanuda y pulsa **Detener**. Comprueba que sea necesario volver a autorizar.
 
 ## Privacidad y mantenimiento
 
@@ -26,4 +41,4 @@ Usa un hosting de confianza, preferiblemente un subdominio propio para este clie
 
 La configuración se lee de `config/amoc.json` en la rama principal del repositorio. Si cambia el servidor de AM Link, revisa el destino antes de actualizar `API_ALLOWLIST` en `php/config.php`. El servidor solo acepta el túnel publicado por AM Link y las rutas fijas de `canal.php`.
 
-Los paneles se encuentran en `paneles/`, la comunicación PHP en `php/`, `cuenta.php` y `canal.php`, los eventos y el protocolo en `js/`. Las láminas del cliente Python están integradas en `assets/arte.css` y el diseño en `assets/cliente.css`.
+Los paneles se encuentran en `paneles/`, la comunicación PHP en `php/`, `cuenta.php` y `canal.php`, los eventos y el protocolo en `js/`. Las láminas del cliente Python están integradas en `assets/arte-003b.css` y el diseño en `assets/cliente-003b.css` y `assets/remoto.css`.
