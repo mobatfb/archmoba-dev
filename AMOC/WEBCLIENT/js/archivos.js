@@ -73,7 +73,7 @@ export function explorer() {
     quick.replaceChildren();
     for (const f of [{name:'Este equipo',root:'',drive:true},...roots]) {
       if (f === roots.find(item => !item.drive)) side.append(node('h3','Acceso rápido'));
-      if (f === roots.find(item => item.drive)) side.append(node('h3','Unidades'));
+      if (f === roots.find(item => item.drive)) side.append(node('h3','Dispositivos'));
       const link = button('',() => go(f.root ? [f.root] : []));
       link.append(icon(f),node('span',f.name));
       if (f.root === (path[0] || '')) link.className = 'current';
@@ -151,10 +151,19 @@ export function explorer() {
     const visible = items.filter(f => f.name.toLocaleLowerCase().includes(q));
     const compare = (a,b) => sort === 'name' ? order.compare(a.name,b.name) :
       sort === 'type' ? order.compare(type(a),type(b)) : (a[sort] || 0)-(b[sort] || 0);
-    visible.sort((a,b) => Number(b.dir)-Number(a.dir) || direction*compare(a,b) || order.compare(a.name,b.name));
+    if (here().length) visible.sort((a,b) => Number(b.dir)-Number(a.dir) || direction*compare(a,b) || order.compare(a.name,b.name));
+    else visible.sort((a,b) => Number(!!a.drive)-Number(!!b.drive) ||
+      (a.drive ? order.compare(a.name,b.name) : roots.indexOf(a)-roots.indexOf(b)));
     for (const b of shell.querySelectorAll('[data-sort]')) b.dataset.order = b.dataset.sort === sort ? direction : '';
     const part = document.createDocumentFragment();
-    for (const f of visible) part.append(row(f));
+    let group = '';
+    for (const f of visible) {
+      if (!here().length) {
+        const current = f.drive ? 'Dispositivos' : 'Accesos rápidos';
+        if (current !== group) { group = current; part.append(node('h3',group,'files-group')); }
+      }
+      part.append(row(f));
+    }
     list.replaceChildren(part);
     if (!visible.length) message(q ? 'Sin resultados en los elementos cargados.' : here().length ?
       'Esta carpeta está vacía.' : 'No se encontraron ubicaciones accesibles en el equipo.');

@@ -20,8 +20,8 @@ require __DIR__ . '/paneles/ui.php';
   <link rel="stylesheet" href="assets/cliente-003b.css?v=006b">
   <link rel="stylesheet" href="assets/remoto.css?v=004s6">
   <link rel="stylesheet" href="assets/oscuro.css?v=006a">
-  <link rel="stylesheet" href="assets/archivos.css?v=007a">
-  <script type="module" src="js/cliente.js?v=007c"></script>
+  <link rel="stylesheet" href="assets/archivos.css?v=008a">
+  <script type="module" src="js/cliente.js?v=008a"></script>
 </head>
 <body>
 <main id="app" aria-label="OmniControl">

@@ -100,3 +100,5 @@
 #files-list .file-name span { direction:ltr; unicode-bidi:isolate }
 #archivos:not(.wide) .file-row { grid-template-columns:minmax(0,1fr) 76px 31px }
 #archivos:not(.wide) .files-cols { grid-template-columns:minmax(0,1fr) 76px 31px }
+
+.files-group { margin:12px 6px 8px; font-size:13px; color:var(--muted) }
