@@ -2,6 +2,7 @@
   "app": "ArchMoba MultiMando",
   "version": "1.0",
   "api_url": "https://api.isupol.edu.ec/",
+  "url_webview": "https://isupol.edu.ec/bpdevtest/multimando/",
   "update_url": "https://ejemplo.com/amo/update.zip",
   "maintenance": false
 }
