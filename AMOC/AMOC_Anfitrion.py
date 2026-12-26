@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """ArchMoba OmniControl · Anfitrión para Windows 10 y 11.
 
-Python 3.10 o posterior y Tkinter. El pad solo usa la biblioteca estándar. Crear un túnel requiere cloudflared en el PATH.
+Python 3.10 o posterior y Tkinter. El pad solo usa la biblioteca estándar. Al iniciar, se ofrece instalar solo las dependencias ausentes.
 Al iniciar se comprueba primero la URL de la cuenta. Si está activa, se usa
 sin crear un túnel local ni modificar la publicación del anfitrión original.
 Arrastra desde los tres puntos o la luz. El engranaje abre Configuración.
@@ -19,8 +19,7 @@ STREAM Equilibrado (480x270, 15 FPS, JPEG 50) y el canal JPEG original (960x600,
 El control se cierra al salir del panel o detener el túnel.
 El icono pausa el control. El menú contextual permite terminar la sesión.
 Archivos usa cryptography y muestra ubicaciones y unidades locales accesibles.
-Cámara y Voz requiere autorización local por sesión. Dependencias opcionales:
-py -m pip install cryptography opencv-python cv2-enumerate-cameras sounddevice
+Cámara y Voz requiere autorización local por sesión.
 La pestaña Enlace muestra la URL al generarse. La luz verde requiere tanto
 la confirmación de AM Link como la respuesta del anfitrión por el enlace.
 """
@@ -1887,7 +1886,7 @@ class Tunel(Thread):
                 if self.usa_existente:
                     mensaje = "Desconectado. El túnel original sigue en su equipo."
                 return
-            ejecutable = shutil.which("cloudflared")
+            ejecutable = ruta_cloudflared()
             if not ejecutable:
                 raise ErrorEnlace("No hay enlace activo. Para crear uno, instala cloudflared.")
             with servicio_local(self) as servidor:
@@ -3330,6 +3329,148 @@ def interfaz_principal():
         cerrar_handle(GRUPO)
 
 
+# Se usa únicamente el intérprete que ya abrió este archivo.
+PAQUETES = {
+    "PIL": "Pillow",
+    "cryptography": "cryptography",
+    "mss": "mss>=9,<11",
+    "cv2": "opencv-python",
+    "cv2_enumerate_cameras": "cv2-enumerate-cameras",
+    "sounddevice": "sounddevice",
+}
+CF_LOCAL = DIRECTORIO / "bin" / "cloudflared.exe"
+CF_VERSION = "2026.12.2"
+CF_SHA256 = {
+    "amd64": "6957105acaf646bd45a85f651057bde93738a7124dc41d6324f8abfe530a7264",
+    "386": "017709a6d7e6bebb1e6691a0e856002a78ba1431531a31495ce85a04c69305b1",
+}
+
+
+def ruta_cloudflared():
+    if CF_LOCAL.is_file():
+        return str(CF_LOCAL)
+    return shutil.which("cloudflared")
+
+
+def instalar_cloudflared():
+    from tempfile import NamedTemporaryFile
+    arquitectura = "amd64" if struct.calcsize("P") == 8 else "386"
+    url = (f"https://github.com/cloudflare/cloudflared/releases/download/{CF_VERSION}/"
+           f"cloudflared-windows-{arquitectura}.exe")
+    CF_LOCAL.parent.mkdir(parents=True, exist_ok=True)
+    sha = hashlib.sha256()
+    temporal = None
+    try:
+        with urlopen(url, timeout=40) as respuesta, NamedTemporaryFile(
+                dir=CF_LOCAL.parent, suffix=".part", delete=False) as destino:
+            temporal = Path(destino.name)
+            while bloque := respuesta.read(262144):
+                if destino.tell() + len(bloque) > 100 * 1024 * 1024:
+                    raise ValueError("Tamaño de Cloudflared no válido.")
+                sha.update(bloque)
+                destino.write(bloque)
+        if sha.hexdigest() != CF_SHA256[arquitectura]:
+            raise ValueError("La descarga de Cloudflared no pasó la verificación SHA-256.")
+        os.replace(temporal, CF_LOCAL)
+    finally:
+        if temporal is not None:
+            with suppress(OSError):
+                temporal.unlink()
+
+
+def instalar_paquetes(faltantes):
+    from importlib.util import find_spec
+
+    def ejecutar(*args):
+        proceso = subprocess.run(
+            [sys.executable, *args], cwd=DIRECTORIO, stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=600,
+            encoding="utf-8", errors="replace")
+        if proceso.returncode:
+            raise RuntimeError(proceso.stdout.strip()[-600:] or "Error al instalar las bibliotecas.")
+
+    DIRECTORIO.mkdir(parents=True, exist_ok=True)
+    destino = [] if sys.prefix != sys.base_prefix else ["--user"]
+    if find_spec("pip") is None:
+        ejecutar("-m", "ensurepip", *destino)
+    ejecutar("-m", "pip", "--isolated", "install", "--no-input", "--disable-pip-version-check",
+             "--only-binary=:all:", "--index-url", "https://pypi.org/simple",
+             *destino, *(PAQUETES[m] for m in faltantes))
+    # La interfaz arranca en otro proceso y verá también el directorio de usuario recién creado.
+    ejecutar("-c", "import " + ", ".join(faltantes))
+
+
+def preparar_dependencias():
+    if CONGELADO:
+        return
+    from importlib.util import find_spec
+    from tkinter import messagebox, ttk
+    faltantes = [m for m in PAQUETES if find_spec(m) is None]
+    tunel = not ruta_cloudflared()
+    if not faltantes and not tunel:
+        return
+    nombres = [PAQUETES[m].split(">")[0] for m in faltantes]
+    if tunel:
+        nombres.append("Cloudflared (túnel de conexión)")
+    ventana = tk.Tk()
+    ventana.withdraw()
+    try:
+        if not messagebox.askyesno("OmniControl · Dependencias",
+                "¿Instalar los componentes que faltan?\n\n" + "\n".join(nombres) +
+                "\n\nSe descargarán desde PyPI o GitHub. Si eliges No, podrás usar "
+                "las funciones que ya estén disponibles.", parent=ventana):
+            return
+        ventana.title("OmniControl · Dependencias")
+        ventana.resizable(False, False)
+        ventana.protocol("WM_DELETE_WINDOW", lambda: None)
+        texto = tk.StringVar(master=ventana, value="Preparando instalación…")
+        ttk.Label(ventana, textvariable=texto, anchor="center").pack(padx=20, pady=14)
+        barra = ttk.Progressbar(ventana, mode="indeterminate", length=310)
+        barra.pack(padx=20, pady=(0, 18))
+        barra.start()
+        ventana.deiconify()
+        eventos = Queue()
+
+        def instalar():
+            errores = []
+            try:
+                for requerido, nombre, tarea in (
+                    (faltantes, "bibliotecas", lambda: instalar_paquetes(faltantes)),
+                    (tunel, "Cloudflared", instalar_cloudflared),
+                ):
+                    if requerido:
+                        eventos.put("Instalando " + nombre + "…")
+                        try:
+                            tarea()
+                        except Exception as error:
+                            errores.append(f"{nombre}: {error}")
+            finally:
+                eventos.put(errores)
+
+        def revisar():
+            try:
+                evento = eventos.get_nowait()
+            except Empty:
+                ventana.after(120, revisar)
+                return
+            if isinstance(evento, str):
+                texto.set(evento)
+                ventana.after(120, revisar)
+                return
+            barra.stop()
+            if evento:
+                messagebox.showwarning("OmniControl · Instalación incompleta",
+                    "\n\n".join(evento) + "\n\nSe abrirá el anfitrión con las funciones disponibles.",
+                    parent=ventana)
+            ventana.quit()
+
+        Thread(target=instalar, daemon=True).start()
+        ventana.after(100, revisar)
+        ventana.mainloop()
+    finally:
+        ventana.destroy()
+
+
 def lanzar():
     # Este lanzador dura solo lo que dure la sesión. Salir devuelve cero.
     crear_mutex = funcion(K, "CreateMutexW", PUNTERO, PUNTERO, wt.BOOL, wt.LPCWSTR)
@@ -3342,6 +3483,7 @@ def lanzar():
             if h:
                 funcion(U, "PostMessageW", wt.BOOL, PUNTERO, wt.UINT, WP, LP)(h, Bandeja.MOSTRAR, 0, 0)
             return 0
+        preparar_dependencias()
         reinicios = []
         while True:
             codigo = subprocess.call([ejecutable(), *argumentos(), "--interfaz"])
