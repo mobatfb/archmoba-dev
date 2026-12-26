@@ -171,6 +171,20 @@ TRAMA_MANDO = struct.Struct("!B3s")
 AUDIO_MANDO = (ACCIONES["subir"], ACCIONES["bajar"], ACCIONES["silencio"])
 
 
+# Teclado v1: código de acción, modificadores y posición en el alfabeto común.
+ABRIR_TECLADO, RUTA_TECLADO = "/teclado/abrir", "/teclado"
+PULSAR = 0x19
+TRAMA_TECLA = struct.Struct("!BBB")
+CTRL, ALT = 1, 2
+LETRAS = "abcdefghijklmnopqrstuvwxyzñáéíóúü"
+TECLAS_PANEL = tuple(LETRAS + LETRAS.upper() + "0123456789@#€%&*+-=/¿?¡!()[]{}:,.") + (
+    "Esc", "⌫", "Espacio", "↵", "←", "↑", "↓", "→", "⊞")
+
+
+def llave_teclado(llave):
+    return prueba_pad(llave, b"teclado-v1", MODOS["teclado"])
+
+
 def llave_mando(llave):
     return prueba_pad(llave, b"mando-v1", MODOS["gamepad"])
 
@@ -750,7 +764,7 @@ class Panel(tk.Frame):
     def __init__(self, app, clave, titulo):
         super().__init__(app.ventana, name=clave, bg="white", bd=0)
         self.app, self.titulo = app, titulo
-        if clave not in ("main", "mouse", "gamepad"):
+        if clave not in ("main", "mouse", "teclado", "gamepad"):
             self.volver = Boton(self, "volver", app.iconos["volver"], app.volver)
             self.volver.place(x=10, y=5, width=44, height=44)
 
@@ -892,12 +906,17 @@ class RespuestaPad(Exception):
 class CanalPad(Thread):
     """HTTPS persistente, una conexión por hilo. Solo Tk actualiza la interfaz."""
 
-    def __init__(self, canal, orden, mando=False):
+    def __init__(self, canal, orden, mando=False, teclado=False):
         super().__init__(daemon=True)
         self.canal = canal
         self.orden = orden
-        self.mando = mando
-        self.abrir, self.ruta = (ABRIR_MANDO, RUTA_MANDO) if mando else (ABRIR_PAD, RUTA_PAD)
+        self.mando, self.teclado = mando, teclado
+        if teclado:
+            self.abrir, self.ruta = ABRIR_TECLADO, RUTA_TECLADO
+        elif mando:
+            self.abrir, self.ruta = ABRIR_MANDO, RUTA_MANDO
+        else:
+            self.abrir, self.ruta = ABRIR_PAD, RUTA_PAD
         self.latencia = None
         self.host = urlsplit(canal[0]).hostname
         self.avisos = Queue()
@@ -937,7 +956,7 @@ class CanalPad(Thread):
                 if monotonic() - previo <= .2:
                     dx, dy = dx+x, dy+y
             if len(self.cola) >= 24:
-                if self.mando:
+                if self.mando or self.teclado:
                     self.cerrar("Enlace saturado · F5 para reintentar")
                 return False
             self.cola.append((monotonic(), accion, dx, dy))
@@ -986,6 +1005,8 @@ class CanalPad(Thread):
         _, llave, cliente = self.canal
         if self.mando:
             llave = llave_mando(llave)
+        elif self.teclado:
+            llave = llave_teclado(llave)
         saludo = bytes.fromhex(cliente) + self.orden.to_bytes(8, "big") + secrets.token_bytes(16)
         firma = prueba_pad(llave, b"inicio", saludo)
         respuesta = self._post(conexion, self.abrir, saludo, firma)
@@ -1012,7 +1033,12 @@ class CanalPad(Thread):
                     instante, accion, dx, dy = self.cola.popleft()
                     if self.mando and ahora - instante > .45:
                         raise RespuestaPad("Enlace lento · F5 para reintentar")
-                    if self.mando and isinstance(accion, bytes):
+                    if self.teclado:
+                        # No saltar letras silenciosamente cuando hay latencia.
+                        if ahora - instante > 1.5:
+                            raise RespuestaPad("Enlace lento · F5 para reintentar")
+                        trama = accion if isinstance(accion, bytes) else ACCIONES[accion]
+                    elif self.mando and isinstance(accion, bytes):
                         trama = accion
                     elif ahora - instante > .25:
                         continue
@@ -1117,7 +1143,81 @@ class CanalPad(Thread):
             self.cerrar("Sesión finalizada · F5 para solicitar")
 
 
-class PanelMouse(Panel):
+class PanelConectado(Panel):
+    """Ciclo de conexión, avisos y temporizadores del mouse y el teclado."""
+
+    def __init__(self, app, clave, titulo):
+        super().__init__(app, clave, titulo)
+        self.es_teclado = clave == "teclado"
+        self.tareas = {}
+        self.conexion = None
+        self.intento = False
+        self.estado_conexion = "Sin enlace · F5 para actualizar"
+
+    def _anular(self, tarea):
+        pendiente = self.tareas.pop(tarea, None)
+        if pendiente is not None:
+            self.after_cancel(pendiente)
+
+    def _luego(self, tarea, ms, accion):
+        self._anular(tarea)
+        def ejecutar():
+            self.tareas.pop(tarea, None)
+            accion()
+        self.tareas[tarea] = self.after(ms, ejecutar)
+
+    def estado_pad(self, texto):
+        self.estado_conexion = texto
+        self._anular("aviso")
+        self._aviso()
+
+    def conectar_pad(self, canal, orden):
+        if self.conexion or self.intento:
+            return
+        self.intento = True
+        self.estado_pad("Conectando…")
+        self.conexion = CanalPad(canal, orden, teclado=self.es_teclado)
+        self.conexion.start()
+        self.leer_pad()
+
+    def leer_pad(self):
+        if not self.conexion:
+            return
+        while True:
+            try:
+                texto = self.conexion.avisos.get_nowait()
+            except Empty:
+                break
+            self._cancelar()
+            self.estado_pad(texto)
+        self._luego("estado_pad", 65, self.leer_pad)
+
+    def desconectar_pad(self):
+        self._anular("estado_pad")
+        if self.conexion:
+            self.conexion.cerrar()
+            self.conexion = None
+        self.intento = False
+        self._cancelar()
+        self.estado_pad("Sin enlace · F5 para actualizar")
+
+    def _aviso(self, texto=""):
+        conectado = self.conexion and self.conexion.activo.is_set()
+        color = "#136957" if conectado else "#52629b"
+        self.c.itemconfigure(self.info, text=texto or self.estado_conexion, fill=color)
+        if texto:
+            self._luego("aviso", 1000, self._aviso)
+
+    def mostrar(self):
+        super().mostrar()
+        self.c.focus_set()
+
+    def ocultar(self):
+        self.desconectar_pad()
+        super().ocultar()
+
+
+class PanelMouse(PanelConectado):
     """Pad relativo sin puntero local, autenticado con la cuenta AM Link."""
 
     # x, y, ancho, alto del frente y radio de la esquina.
@@ -1145,13 +1245,9 @@ class PanelMouse(Panel):
         self.fotos = {}
         self.capas = {}
         self.desnivel = dict.fromkeys(self.TECLAS, 0)
-        self.tareas = {}
         self.pulsado = self.sobre = self.destacado = None
         self.origen = self.anterior = None
         self.movido = self.largo = False
-        self.conexion = None
-        self.intento = False
-        self.estado_conexion = "Sin enlace · F5 para actualizar"
         self.paso = 0
         self._crear_controles()
         for secuencia, metodo in (
@@ -1229,18 +1325,6 @@ class PanelMouse(Panel):
                 return nombre
         return None
 
-    def _anular(self, tarea):
-        pendiente = self.tareas.pop(tarea, None)
-        if pendiente is not None:
-            self.after_cancel(pendiente)
-
-    def _luego(self, tarea, ms, accion):
-        self._anular(tarea)
-        def ejecutar():
-            self.tareas.pop(tarea, None)
-            accion()
-        self.tareas[tarea] = self.after(ms, ejecutar)
-
     def _relieve(self):
         for k, (capa, icono, base) in self.capas.items():
             hundida = (k == self.pulsado and k == self.sobre) or k == self.destacado
@@ -1262,48 +1346,6 @@ class PanelMouse(Panel):
     def _salir(self, e):
         self._enfocar(None)
         self._anular("repetir")
-
-    def estado_pad(self, texto):
-        self.estado_conexion = texto
-        self._anular("aviso")
-        self._aviso()
-
-    def conectar_pad(self, canal, orden):
-        if self.conexion or self.intento:
-            return
-        self.intento = True
-        self.estado_pad("Conectando…")
-        self.conexion = CanalPad(canal, orden)
-        self.conexion.start()
-        self.leer_pad()
-
-    def leer_pad(self):
-        if not self.conexion:
-            return
-        while True:
-            try:
-                texto = self.conexion.avisos.get_nowait()
-            except Empty:
-                break
-            self._cancelar()
-            self.estado_pad(texto)
-        self._luego("estado_pad", 65, self.leer_pad)
-
-    def desconectar_pad(self):
-        self._anular("estado_pad")
-        if self.conexion:
-            self.conexion.cerrar()
-            self.conexion = None
-        self.intento = False
-        self._cancelar()
-        self.estado_pad("Sin enlace · F5 para actualizar")
-
-    def _aviso(self, texto=""):
-        conectado = self.conexion and self.conexion.activo.is_set()
-        color = "#136957" if conectado else "#52629b"
-        self.c.itemconfigure(self.info, text=texto or self.estado_conexion, fill=color)
-        if texto:
-            self._luego("aviso", 1000, self._aviso)
 
     def _iluminar(self, tecla=None):
         self.destacado = tecla
@@ -1454,13 +1496,226 @@ class PanelMouse(Panel):
         self._relieve()
         self._aviso()
 
-    def mostrar(self):
-        super().mostrar()
-        self.c.focus_set()
 
-    def ocultar(self):
-        self.desconectar_pad()
-        super().ocultar()
+class PanelTeclado(PanelConectado):
+    """Teclado en pantalla. Solo transmite los botones pulsados en este panel."""
+
+    FILAS = {
+        "ABC": ("qwertyuiop", "asdfghjklñ", "⇧zxcvbnm⌫"),
+        "#+=": ("@#€%&*+-=/", "áéíóúü¿?¡!", "⇧()[]{}:⌫"),
+        "123": ("789÷", "456×", "123−", "0.⌫+"),
+    }
+    SUPERIOR = ("Esc", "bajar", "silencio", "subir", "ABC", "#+=", "123")
+    INFERIOR = ("Ctrl", "⊞", "Alt", ",", "Espacio", ".", "←", "↑", "↓", "→", "↵")
+    MODIFICADORES = {"Ctrl": CTRL, "Alt": ALT}
+    REPETIBLES = ("⌫", "Espacio", "←", "↑", "↓", "→", "bajar", "subir")
+    COLORES = {
+        # cara, canto, tinta
+        "perla": ("ffffff-f7f9ff-e6edff", "ccd6fa-a4b5e6", "#344778"),
+        "lila": ("f3ecff-e2d9ff-c6bafc", "c8b2fa-9e8add", "#53438d"),
+        "violeta": ("c1a2ff-9974fa-7954e8", "8866ec-5536bd", "#ffffff"),
+        "azul": ("92d8ff-58adfc-337be8", "438aef-235cb9", "#ffffff"),
+        "activo": ("8373e3-7059da-5942c2", "6550d3-4633a1", "#ffffff"),
+    }
+
+    def __init__(self, app, fotos_mouse):
+        super().__init__(app, "teclado", "Teclado")
+        self.c = c = tk.Canvas(self, width=ANCHO, height=ALTO, bg="#dfe4ff",
+                               bd=0, highlightthickness=0, takefocus=True)
+        c.pack(fill="both", expand=True)
+        self.fotos = fotos_mouse
+        self.moldes, self.imagenes, self.botones = {}, {}, {}
+        self.modo, self.mayus, self.mods = "ABC", False, 0
+        self.pulsada = self.sobre = None
+        c.create_text(82, 26, text="Teclado", anchor="w", fill="#414c92",
+                      font=("Segoe UI", -18, "bold"))
+        self.info = c.create_text(778, 26, anchor="e", text=self.estado_conexion,
+                                  fill="#52629b", font=("Segoe UI", -13, "bold"))
+        self._dibujar()
+        for evento, metodo in (("<Motion>", self._pasar), ("<Leave>", self._salir),
+                               ("<ButtonPress-1>", self._presionar),
+                               ("<ButtonRelease-1>", self._soltar),
+                               ("<FocusOut>", self._cancelar)):
+            c.bind(evento, metodo)
+
+    def _tapa(self, ancho, estilo, hundida):
+        # Dibujar las esquinas una sola vez. Extender el centro sin deformarlas.
+        clave = (ancho, estilo, hundida)
+        if clave not in self.imagenes:
+            molde = (estilo, hundida)
+            if molde not in self.moldes:
+                cara, canto, _ = self.COLORES[estilo]
+                y = 7 if hundida else 2
+                s = SVG(44, 76)
+                s.caja("dfe4ff", 0, 0, 44, 76)
+                s.caja("edf0ff-d6ddfa", 1, 0, 42, 74, 19)
+                s.caja("e4eaff-bbc7ee", 3, 4, 38, 68, 17)
+                s.caja(canto, 4, 7, 36, 62, 16)
+                s.caja("ffffff-e8eaff", 4, y, 36, 60, 16)
+                s.caja(cara, 5, y+1, 34, 58, 15)
+                self.moldes[molde] = dibujar(s.texto(), escala=2)
+            filas = [f[:66] + f[63:66]*(ancho-44) + f[66:] for f in self.moldes[molde]]
+            self.imagenes[clave] = foto(self.c, filas)
+        return self.imagenes[clave]
+
+    def _estilo(self, tecla):
+        if self.mods & self.MODIFICADORES.get(tecla, 0) or (tecla == "⇧" and self.mayus):
+            return "activo"
+        if tecla == "↵":
+            return "azul"
+        if tecla in (self.modo, "⇧", "⌫", "⊞"):
+            return "violeta"
+        if tecla in self.FILAS or tecla in ("Ctrl", "Alt"):
+            return "lila"
+        return "perla"
+
+    def _rotulo(self, tecla):
+        if tecla == "ABC":
+            return "abc" if self.modo == "ABC" and self.mayus else "ABC"
+        return tecla.upper() if self.mayus and len(tecla) == 1 else tecla
+
+    def _boton(self, tecla, x, y, ancho):
+        c = self.c
+        grupo = "frente" + str(len(self.botones))
+        tags = ("teclas", grupo)
+        cx, cy = x + ancho//2, y + 32
+        if tecla in ("volver", "bajar", "silencio", "subir"):
+            base = tecla if tecla in ("volver", "silencio") else "perla"
+            fotos = self.fotos[base]
+            cy = y + (17 if tecla == "volver" else 32)
+            fondo = c.create_image(cx, cy - (17 if tecla == "volver" else 27),
+                                   anchor="n", image=fotos[0], tags=tags)
+            c.create_image(cx, cy, image=self.fotos["ico_"+tecla], tags=tags)
+        else:
+            estilo = self._estilo(tecla)
+            fotos = tuple(self._tapa(ancho, estilo, hundida) for hundida in (False, True))
+            fondo = c.create_image(x, y, anchor="nw", image=fotos[0], tags="teclas")
+            tinta = self.COLORES[estilo][2]
+            if tecla == "⊞":
+                for a in (-10, 1):
+                    for b in (-10, 1):
+                        c.create_rectangle(cx+a, cy+b, cx+a+9, cy+b+9,
+                                           fill=tinta, outline="", tags=tags)
+            else:
+                simbolo = tecla in ("⇧", "⌫", "↵", "←", "↑", "↓", "→")
+                fuente = ("Segoe UI Symbol", -25) if simbolo else (
+                    "Segoe UI", -16 if len(tecla) > 1 else -20, "bold")
+                c.create_text(cx, cy, text=self._rotulo(tecla), fill=tinta, font=fuente, tags=tags)
+        alto = 40 if tecla == "volver" else 73
+        self.botones[tecla] = ((x, y, x+ancho, y+alto), fondo, fotos, grupo)
+
+    def _dibujar(self):
+        self.c.delete("teclas")
+        self.botones.clear()
+        self._boton("volver", 20, 8, 48)
+        for i, tecla in enumerate(self.SUPERIOR):
+            self._boton(tecla, 15 + 110*i, 51, 110)
+        filas = list(self.FILAS[self.modo])
+        if self.modo != "123":
+            filas.append(self.INFERIOR)
+        for i, fila in enumerate(filas):
+            if self.modo == "123":
+                anchos = (110,)*4
+            elif i == 3:
+                anchos = (69, 65, 64, 44, 174, 44, 51, 51, 51, 51, 106)
+            elif i == 2:
+                anchos = (116,) + (77,)*7 + (115,)
+            else:
+                anchos = (77,)*10
+            x = (ANCHO - sum(anchos))//2
+            for tecla, ancho in zip(fila, anchos):
+                self._boton(tecla, x, 128 + 78*i, ancho)
+                x += ancho
+
+    def _zona(self, evento):
+        for tecla, (caja, _, _, _) in self.botones.items():
+            x, y, derecha, abajo = caja
+            if x <= evento.x < derecha and y <= evento.y < abajo:
+                return tecla
+        return None
+
+    def _pasar(self, evento):
+        tecla = self._zona(evento)
+        if tecla != self.sobre:
+            self.sobre = tecla
+            self.c.configure(cursor="hand2" if tecla else "")
+        if self.pulsada and self.pulsada != tecla:
+            self._levantar()
+
+    def _salir(self, evento):
+        self.sobre = None
+        self._levantar()
+        self.c.configure(cursor="")
+
+    def _relieve(self, hundida):
+        tecla = self.pulsada
+        _, fondo, fotos, grupo = self.botones[tecla]
+        self.c.itemconfigure(fondo, image=fotos[int(hundida)])
+        paso = 3 if tecla == "volver" else 5
+        self.c.move(grupo, 0, paso if hundida else -paso)
+
+    def _levantar(self):
+        self._anular("repetir")
+        if self.pulsada:
+            self._relieve(False)
+            self.pulsada = None
+
+    def _presionar(self, evento):
+        self.c.focus_set()
+        self._levantar()
+        self.pulsada = self._zona(evento)
+        if self.pulsada:
+            self._relieve(True)
+            if self.pulsada in self.REPETIBLES and not self.mods:
+                if self._enviar(self.pulsada):
+                    self._luego("repetir", 420, self._repetir)
+
+    def _repetir(self):
+        if self.pulsada in self.REPETIBLES and self._enviar(self.pulsada):
+            self._luego("repetir", 145 if self.pulsada in ("bajar", "subir") else 85,
+                        self._repetir)
+
+    def _soltar(self, evento):
+        tecla = self.pulsada
+        self._levantar()
+        if not tecla or tecla != self._zona(evento):
+            return
+        if tecla == "volver":
+            self.app.volver()
+            return
+        if tecla in self.FILAS:
+            if tecla == self.modo == "ABC":
+                self.mayus = not self.mayus
+            self.modo = tecla
+        elif tecla == "⇧":
+            self.mayus = not self.mayus
+        elif tecla in self.MODIFICADORES:
+            self.mods ^= self.MODIFICADORES[tecla]
+        else:
+            if tecla in self.REPETIBLES and not self.mods:
+                return  # Ya se envió al presionar.
+            self._enviar(tecla)
+            if not self.mods:
+                return
+            self.mods = 0
+        self._dibujar()
+
+    def _enviar(self, tecla):
+        if tecla in ("bajar", "silencio", "subir"):
+            accion = tecla
+        else:
+            nombre = {"×": "*", "÷": "/", "−": "-"}.get(tecla, self._rotulo(tecla))
+            accion = TRAMA_TECLA.pack(PULSAR, self.mods, TECLAS_PANEL.index(nombre))
+        if not self.conexion or not self.conexion.enviar(accion):
+            self._aviso()
+            return False
+        return True
+
+    def _cancelar(self, evento=None):
+        self._salir(evento)
+        if self.mods:
+            self.mods = 0
+            self._dibujar()
 
 
 RUTA_PERFILES = DIRECTORIO / "mando_perfiles.json"
@@ -2266,7 +2521,7 @@ class Aplicacion:
         self.nombres = tk.BooleanVar(master=ventana, value=False)
         self.iconos = {tipo: {e: foto(ventana, dibujar(navegacion(tipo, e)))
                               for e in ESTADOS} for tipo in ("volver",)}
-        self.dibujos = {k: dibujar(miniatura(k)) for k in NOMBRES if k not in ("mouse", "gamepad")}
+        self.dibujos = {k: dibujar(miniatura(k)) for k in NOMBRES if k not in ("mouse", "teclado", "gamepad")}
         self.consultando = False
         self.aviso = tk.StringVar(master=ventana, value="Cargando AM Link…")
         self.url = tk.StringVar(master=ventana)
@@ -2274,6 +2529,7 @@ class Aplicacion:
         ventana.iconphoto(False, self.inicio.arte["logo"])
         mouse = PanelMouse(self)
         self.paneles = {"main": self.inicio, "mouse": mouse,
+                        "teclado": PanelTeclado(self, mouse.fotos),
                         "gamepad": PanelGamepad(self, mouse.fotos)}
         self.paneles["perfiles"] = EditorMando(self, self.paneles["gamepad"].perfiles)
         for clave in self.dibujos:
@@ -2420,6 +2676,7 @@ class Aplicacion:
 
     def limpiar_enlace(self, evento=None):
         self.paneles["mouse"].desconectar_pad()
+        self.paneles["teclado"].desconectar_pad()
         self.paneles["gamepad"].desconectar_pad()
         self.emisor.conectar(None)
         if self.actual == "gamepad":
@@ -2481,12 +2738,12 @@ class Aplicacion:
             self.renovacion = None
         codigo = MODOS.get(self.actual, INACTIVO)
         self.emisor.cambiar(codigo)
-        if self.actual in ("mouse", "gamepad"):
+        if self.actual in ("mouse", "teclado", "gamepad"):
             texto = "Conectando…" if self.emisor.canal else "Sin enlace · F5 para actualizar"
             if self.actual == "gamepad":
                 self.paneles["gamepad"].estado_enlace(texto)
             else:
-                self.paneles["mouse"].estado_pad(texto)
+                self.paneles[self.actual].estado_pad(texto)
         if codigo != INACTIVO and self.emisor.canal:
             self.renovacion = self.ventana.after(30_000, self.renovar_modo)
 
@@ -2504,8 +2761,8 @@ class Aplicacion:
             except Empty:
                 break
             if numero == self.emisor.numero:
-                pad = self.paneles["mouse"]
-                if self.actual == "mouse" and self.emisor.canal:
+                if self.actual in ("mouse", "teclado") and self.emisor.canal:
+                    pad = self.paneles[self.actual]
                     if correcto:
                         pad.conectar_pad(self.emisor.canal, numero)
                     elif pad.conexion is None:
@@ -2526,6 +2783,7 @@ class Aplicacion:
         self.paneles["gamepad"].desconectar_pad()
         self.ventana.withdraw()
         self.paneles["mouse"].desconectar_pad()
+        self.paneles["teclado"].desconectar_pad()
         self.emisor.cerrar()
         self.emisor.join(timeout=1.0)
         self.ventana.destroy()

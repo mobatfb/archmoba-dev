@@ -12,8 +12,9 @@ La casilla de Inicio crea o retira un acceso directo del usuario actual.
 La contraseña se guarda con DPAPI tras publicar o verificar un enlace de la cuenta.
 El mismo túnel ofrece GET /, POST /modo y POST /mouse/abrir y /mouse por HTTP persistente.
 El mando usa /mando/abrir y /mando con una sesión propia y teclas de juego.
-El panel Mouse controla el anfitrión al autenticar la cuenta AM Link; no solicita
-confirmación local. El control se cierra al salir del panel Mouse o detener el túnel.
+El teclado usa /teclado/abrir y /teclado para texto, atajos y volumen.
+Los paneles se autentican con AM Link sin confirmación local.
+El control se cierra al salir del panel o detener el túnel.
 El icono pausa el control. El menú contextual permite terminar la sesión.
 La pestaña Enlace muestra la URL al generarse. La luz verde requiere tanto
 la confirmación de AM Link como la respuesta del anfitrión por el enlace.
@@ -230,6 +231,20 @@ TRAMA_MANDO = struct.Struct("!B3s")
 AUDIO_MANDO = (ACCIONES["subir"], ACCIONES["bajar"], ACCIONES["silencio"])
 
 
+# Teclado v1: código de acción, modificadores y posición en el alfabeto común.
+ABRIR_TECLADO, RUTA_TECLADO = "/teclado/abrir", "/teclado"
+PULSAR = 0x19
+TRAMA_TECLA = struct.Struct("!BBB")
+CTRL, ALT = 1, 2
+LETRAS = "abcdefghijklmnopqrstuvwxyzñáéíóúü"
+TECLAS_PANEL = tuple(LETRAS + LETRAS.upper() + "0123456789@#€%&*+-=/¿?¡!()[]{}:,.") + (
+    "Esc", "⌫", "Espacio", "↵", "←", "↑", "↓", "→", "⊞")
+
+
+def llave_teclado(llave):
+    return prueba_pad(llave, b"teclado-v1", MODOS["teclado"])
+
+
 def llave_mando(llave):
     return prueba_pad(llave, b"mando-v1", MODOS["gamepad"])
 
@@ -277,6 +292,9 @@ class PermisoPad:
         if self.modo == MODOS["gamepad"] and trama[0] == ESTADO_MANDO:
             self.ultimo_mando = ahora
             return aplicar_mando(self, int.from_bytes(trama[1:], "big"))
+        if self.modo == MODOS["teclado"] and trama[0] == PULSAR:
+            _, modificadores, indice = TRAMA_TECLA.unpack(trama)
+            return pulsar_tecla(TECLAS_PANEL[indice], modificadores)
         return aplicar_pad(trama)
 
     def vigente(self, ahora):
@@ -285,6 +303,31 @@ class PermisoPad:
         if ahora - self.contacto > 12:
             self.fin.set()
         return not self.fin.is_set()
+
+
+def acciones_teclado(datos):
+    """Aceptar solo las teclas del panel y los tres botones de volumen."""
+    if datos == SONDEO:
+        return []
+    acciones = []
+    i = 0
+    while i < len(datos):
+        if len(acciones) >= MAX_ACCIONES:
+            raise ValueError
+        if datos[i] == PULSAR:
+            trama = datos[i:i+TRAMA_TECLA.size]
+            if len(trama) != TRAMA_TECLA.size:
+                raise ValueError
+            _, mods, indice = TRAMA_TECLA.unpack(trama)
+            if mods & ~(CTRL | ALT) or indice >= len(TECLAS_PANEL):
+                raise ValueError
+        elif datos[i:i+1] in AUDIO_MANDO:
+            trama = datos[i:i+1]
+        else:
+            raise ValueError
+        acciones.append(trama)
+        i += len(trama)
+    return acciones
 
 
 def separar_acciones(datos):
@@ -399,6 +442,8 @@ class IndicadorModo:
             llave = self.llave
             if llave and modo == MODOS["gamepad"]:
                 llave = llave_mando(llave)
+            elif llave and modo == MODOS["teclado"]:
+                llave = llave_teclado(llave)
             if not llave or not hmac.compare_digest(firma, prueba_pad(llave, b"inicio", datos)):
                 return 403, b""
             if (self.actual != cliente or self.codigo != modo or monotonic() >= self.vence
@@ -424,7 +469,12 @@ class IndicadorModo:
                 self._cerrar_pad()
                 return 410, b""
             try:
-                acciones = acciones_mando(datos) if modo == MODOS["gamepad"] else separar_acciones(datos)
+                if modo == MODOS["teclado"]:
+                    acciones = acciones_teclado(datos)
+                elif modo == MODOS["gamepad"]:
+                    acciones = acciones_mando(datos)
+                else:
+                    acciones = separar_acciones(datos)
             except ValueError: return 400, b""
             if ahora - p.ventana >= 1: p.ventana, p.total = ahora, 0
             p.total += 1
@@ -488,7 +538,8 @@ class EstadoLocal(BaseHTTPRequestHandler):
             self.wfile.write(contenido)
 
     def do_POST(self):
-        if self.path not in ("/modo", ABRIR_PAD, RUTA_PAD, ABRIR_MANDO, RUTA_MANDO):
+        if self.path not in ("/modo", ABRIR_PAD, RUTA_PAD, ABRIR_MANDO, RUTA_MANDO,
+                             ABRIR_TECLADO, RUTA_TECLADO):
             return self.responder(404, cerrar=True)
         largos = self.headers.get_all("Content-Length", [])
         if (len(largos) != 1 or not re.fullmatch(r"[0-9]{1,3}", largos[0])
@@ -510,8 +561,13 @@ class EstadoLocal(BaseHTTPRequestHandler):
         if self.path == "/modo":
             estado = indicador.recibir(datos, self.headers.get("X-AM-Orden", ""), firma)
             return self.responder(estado)
-        modo = MODOS["gamepad"] if self.path in (ABRIR_MANDO, RUTA_MANDO) else MODOS["mouse"]
-        if self.path in (ABRIR_PAD, ABRIR_MANDO):
+        if self.path in (ABRIR_TECLADO, RUTA_TECLADO):
+            modo = MODOS["teclado"]
+        elif self.path in (ABRIR_MANDO, RUTA_MANDO):
+            modo = MODOS["gamepad"]
+        else:
+            modo = MODOS["mouse"]
+        if self.path in (ABRIR_PAD, ABRIR_MANDO, ABRIR_TECLADO):
             resultado = indicador.abrir_pad(datos, bytes.fromhex(firma), modo)
         else:
             resultado = indicador.lote_pad(self.headers.get("X-AM-Lote", ""), datos,
@@ -1057,6 +1113,62 @@ _VK_JUEGO = {"Arriba": 0x26, "Izquierda": 0x25, "Abajo": 0x28, "Derecha": 0x27,
              "Espacio": 0x20, "Enter": 0x0D, "Esc": 0x1B}
 _mapa_tecla = funcion(U, "MapVirtualKeyW", wt.UINT, wt.UINT, wt.UINT)
 _ventana_activa = funcion(U, "GetForegroundWindow", wt.HWND)
+
+
+# Texto Unicode independiente de Bloq Mayús y del idioma del equipo remoto.
+# Los atajos y las teclas de navegación sí necesitan teclas virtuales de Windows.
+_VK_PANEL = {"Esc": 0x1B, "⌫": 0x08, "Espacio": 0x20, "↵": 0x0D,
+             "←": 0x25, "↑": 0x26, "↓": 0x28, "→": 0x27, "⊞": 0x5B}
+_hilo_activo = funcion(U, "GetWindowThreadProcessId", wt.DWORD, wt.HWND, ct.POINTER(wt.DWORD))
+_idioma_teclado = funcion(U, "GetKeyboardLayout", wt.HANDLE, wt.DWORD)
+_buscar_tecla = funcion(U, "VkKeyScanExW", ct.c_short, ct.c_wchar, wt.HANDLE)
+
+
+def pulsar_tecla(nombre, mods):
+    """Enviar una pulsación completa. No se mantienen modificadores entre peticiones."""
+    vk = _VK_PANEL.get(nombre)
+    shift = False
+    if vk is None and mods:
+        hilo = _hilo_activo(_ventana_activa(), None)
+        codigo = _buscar_tecla(nombre, _idioma_teclado(hilo))
+        if codigo == -1:
+            return False
+        vk = codigo & 0xff
+        shift = bool(codigo & 0x100)
+        if codigo & 0x200:
+            mods |= CTRL
+        if codigo & 0x400:
+            mods |= ALT
+
+    teclas = []
+    if mods & CTRL:
+        teclas.append((0x11, 0, 0))
+    if mods & ALT:
+        teclas.append((0x12, 0, 0))
+    if shift:
+        teclas.append((0x10, 0, 0))
+    if vk is None:
+        teclas.append((0, ord(nombre), 0x0004))  # KEYEVENTF_UNICODE
+    else:
+        extendida = 0x25 <= vk <= 0x28 or vk == 0x5B
+        teclas.append((vk, _mapa_tecla(vk, 0) & 0xff, int(extendida)))
+
+    def entrada(tecla, soltar):
+        codigo, scan, flags = tecla
+        dato = MultimediaWindows(codigo, scan, flags | (2 if soltar else 0), 0, 0)
+        return EntradaWindows(1, DatosEntrada(media=dato))
+
+    eventos = [entrada(t, False) for t in teclas]
+    eventos.extend(entrada(t, True) for t in reversed(teclas))
+    n = len(eventos)
+    lote = (EntradaWindows * n)(*eventos)
+    enviados = _enviar_entrada(n, lote, ct.sizeof(EntradaWindows))
+    if 0 < enviados < n:
+        # Ante un envío parcial, soltar únicamente las teclas que quedaron abajo.
+        pendientes = min(enviados, n - enviados)
+        finales = (EntradaWindows * pendientes)(*eventos[-pendientes:])
+        _enviar_entrada(pendientes, finales, ct.sizeof(EntradaWindows))
+    return enviados == n
 
 
 def aplicar_mando(p, mascara):
@@ -1631,7 +1743,9 @@ class Anfitrion:
         texto = self.nombre_estado
         if self.pausa.is_set(): texto += " · Modo en pausa"
         elif self.solicitud_pad:
-            texto += " · Mando conectado" if self.solicitud_pad.modo == MODOS["gamepad"] else " · Mouse conectado"
+            panel = {MODOS["gamepad"]: "Mando", MODOS["teclado"]: "Teclado"}.get(
+                self.solicitud_pad.modo, "Mouse")
+            texto += f" · {panel} conectado"
         self.bandeja.cambiar(self.verde, texto)
 
     def alternar_pausa(self):
@@ -1979,7 +2093,7 @@ class Anfitrion:
         self.api = endpoint(config["api_url"])
         self.estado("Detenido")
         self.accion.configure(state="normal")
-        self.aviso.set("El panel Mouse se conecta con la cuenta AM Link guardada.")
+        self.aviso.set("Los paneles se conectan con la cuenta AM Link guardada.")
         try:
             self.cuenta = leer_cuenta(self.api)
             if self.cuenta:
