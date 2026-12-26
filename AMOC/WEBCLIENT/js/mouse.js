@@ -1,0 +1,75 @@
+import { $, command, padButtons } from './pulsaciones.js';
+
+export function mouse(send) {
+  const panel = $('#mouse'), pad = $('#pad'), dot = $('#pad i');
+  padButtons(panel,send);
+  let point, hold;
+  const action = name => send(command(name));
+  const move = (x,y) => {
+    if (!x && !y) return;
+    const frame = Uint8Array.of(0x10,0,0,0,0);
+    const view = new DataView(frame.buffer);
+    const clamp = n => Math.max(-2048,Math.min(2048,n));
+    view.setInt16(1,clamp(x));
+    view.setInt16(3,clamp(y));
+    send(frame);
+  };
+  function position(e) {
+    const r = pad.getBoundingClientRect();
+    const x = Math.round((e.clientX-r.left)*pad.offsetWidth/r.width);
+    const y = Math.round((e.clientY-r.top)*pad.offsetHeight/r.height);
+    dot.style.left = x + 'px';
+    dot.style.top = y + 'px';
+    return {x,y};
+  }
+  function reset() {
+    clearTimeout(hold);
+    if (point && pad.hasPointerCapture(point.id)) pad.releasePointerCapture(point.id);
+    point = null;
+    dot.hidden = true;
+    dot.classList.remove('long');
+  }
+  pad.addEventListener('pointerdown',e => {
+    e.preventDefault();
+    if (e.button === 2) { action('derecho'); return; }
+    if (e.button !== 0 || point) return;
+    pad.setPointerCapture(e.pointerId);
+    point = {...position(e),id:e.pointerId};
+    dot.hidden = false;
+    hold = setTimeout(() => {
+      point.long = true;
+      dot.classList.add('long');
+      action('derecho');
+    },550);
+  });
+  pad.addEventListener('pointermove',e => {
+    if (e.pointerId !== point?.id) return;
+    const {x,y} = position(e);
+    const dx = x-point.x, dy = y-point.y;
+    if (!point.moved && dx*dx+dy*dy <= 16) return;
+    clearTimeout(hold);
+    Object.assign(point,{x,y,moved:true});
+    move(dx,dy);
+  });
+  for (const type of ['pointerup','pointercancel','lostpointercapture']) pad.addEventListener(type,e => {
+    if (point?.id !== e.pointerId) return;
+    const tap = type === 'pointerup' && !point.moved && !point.long && pad.contains(document.elementFromPoint(e.clientX,e.clientY));
+    reset();
+    if (tap) action('izquierdo');
+  });
+  panel.addEventListener('wheel',e => {
+    e.preventDefault();
+    if (e.deltaY) action(e.deltaY < 0 ? 'arriba' : 'abajo');
+  },{passive:false});
+  const arrows = {ArrowLeft:[-10,0],ArrowRight:[10,0],ArrowUp:[0,-10],ArrowDown:[0,10]};
+  const shortcuts = {' ':'izquierdo',Enter:'izquierdo',ContextMenu:'derecho',PageUp:'arriba',PageDown:'abajo',
+                     '-':'bajar','+':'subir',m:'silencio',M:'silencio'};
+  function key(e) {
+    if (e.altKey || e.ctrlKey || e.metaKey || (e.target.closest('button') && [' ','Enter'].includes(e.key))) return;
+    if (Object.hasOwn(arrows,e.key)) move(...arrows[e.key]);
+    else if (Object.hasOwn(shortcuts,e.key)) action(shortcuts[e.key]);
+    else return;
+    e.preventDefault();
+  }
+  return {key,reset};
+}
