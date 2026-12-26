@@ -18,4 +18,5 @@
       </button>
     <?php endforeach ?>
   </nav>
+  <a class="download-host" href="descargar.php" download="AMOC_Anfitrion.py">Descargar anfitrión</a>
 </section>

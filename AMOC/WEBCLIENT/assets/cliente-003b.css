@@ -54,6 +54,10 @@ svg { fill:none; stroke:currentColor; stroke-width:2.2; stroke-linecap:round; st
 #inicio .bar { height:60px; padding:0 24px 0 68px; gap:12px }
 #inicio h1 { font-size:20px }
 #inicio .status { font-weight:500; max-width:435px }
+#inicio .download-host { position:absolute; right:24px; bottom:8px; z-index:1; color:#4c5899;
+  font-size:12px; font-weight:650; line-height:1.25; text-decoration:none; white-space:nowrap }
+#inicio .download-host:hover { text-decoration:underline }
+#inicio .download-host:focus-visible { outline:2px solid #7560df; outline-offset:3px; border-radius:3px }
 .refresh,.gear { position:relative; width:48px; height:39px; --travel:4px; flex:none }
 .refresh { --sheet:var(--img-refrescar); box-shadow:2px 4px 8px #6d81bb80,-3px -4px 8px white; border-radius:17px }
 .gear { --sheet:var(--img-tuerca) }
