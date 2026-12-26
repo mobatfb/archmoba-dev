@@ -27,14 +27,3 @@ function padButton(string $key, int $x, int $y): void
     </button>
     <?php
 }
-
-function fullscreenButton(bool $menu = false): void
-{
-    ?>
-  <button type="button" data-fullscreen aria-pressed="false" class="<?= $menu ? 'screen lift' : 'clay small' ?>" title="Pantalla completa (F11)" aria-label="Pantalla completa">
-    <svg viewBox="0 0 28 28" width="28" height="28" aria-hidden="true">
-      <path d="M5 11V5h6M17 5h6v6M5 17v6h6M17 23h6v-6"/>
-    </svg>
-  </button>
-    <?php
-}

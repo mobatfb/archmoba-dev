@@ -3,16 +3,6 @@ export const actions = {izquierdo:0x11,derecho:0x12,arriba:0x13,abajo:0x14,subir
 export const command = name => Uint8Array.of(actions[name]);
 const held = new Map();
 
-// Invertir la rotación y la escala con las coordenadas locales de cada control.
-export function localPoint(el,e) {
-  const rect = el.getBoundingClientRect();
-  const u = (e.clientX - rect.left) / rect.width;
-  const v = (e.clientY - rect.top) / rect.height;
-  return el.closest('.rotated')
-    ? [el.offsetWidth * v, el.offsetHeight * (1 - u)]
-    : [el.offsetWidth * u, el.offsetHeight * v];
-}
-
 export function releaseKeys() {
   for (const stop of [...held.values()]) stop();
 }

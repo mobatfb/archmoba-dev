@@ -18,7 +18,7 @@ const modifiers = {Ctrl:1,Alt:2};
 const same = (count,width) => Array(count).fill(width);
 
 export function keyboard(send) {
-  let layout = 'ABC', upper = false, mods = 0;
+  let layout = 'ABC', upper = false, mods = 0, portrait = false;
   const keys = $('#keys'), template = $('#keycap');
   const label = k => k === 'ABC' && layout === k && upper ? 'abc' : upper && k.length === 1 ? k.toUpperCase() : k;
 
@@ -47,7 +47,7 @@ export function keyboard(send) {
       slot.className = 'slot';
       slot.style.width = widths[i] + 'px';
       const btn = template.content.firstElementChild.cloneNode(true);
-      const width = fixed || widths[i] - 8;
+      const width = fixed || widths[i] - (portrait ? 5 : 8);
       btn.style.width = width + 'px';
       btn.style.setProperty('--edge',Math.min(22, Math.floor(width/2)) + 'px');
       const blue = k === '↵' || (k === '⇧' && upper) || (mods & modifiers[k]) || (layout === '123' && ['÷','×','−','+'].includes(k));
@@ -77,20 +77,27 @@ export function keyboard(send) {
   function render() {
     releaseKeys();
     keys.replaceChildren();
-    row(top,[105,106,106,106,106,106,105],88);
+    keys.classList.toggle('numeric',layout === '123');
+    if (portrait) {
+      row(top.slice(0,4),same(4,110),88);
+      row(top.slice(4),same(3,146),131);
+    } else row(top,[105,106,106,106,106,106,105],88);
     const rows = layouts[layout];
     if (layout === '123') {
       for (const line of rows) row(line,same(4,106),88);
       return;
     }
-    for (const line of rows.slice(0,2)) row(line,same(10,74));
-    const step = 74;
+    for (const line of rows.slice(0,2)) row(line,same(10,portrait ? 44 : 74));
+    const step = portrait ? 44 : 74;
     row(rows[2],[step*1.5,...same(7,step),step*1.5]);
-    row(bottom,[61,61,61,46,150,46,54,54,54,54,99]);
+    if (portrait) {
+      row(bottom.slice(0,6),[68,62,62,53,142,53]);
+      row(bottom.slice(6),[72,72,72,72,152]);
+    } else row(bottom,[61,61,61,46,150,46,54,54,54,54,99]);
   }
 
-  render();
   return {
+    resize(vertical) { if (!keys.childElementCount || vertical !== portrait) { portrait = vertical; render(); } },
     reset() { if (mods) { mods = 0; render(); } }
   };
 }

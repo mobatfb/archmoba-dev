@@ -28,64 +28,19 @@ function release() {
   keys.reset();
   control.reset();
 }
-const portrait = () => panel === 'inicio' || panel === 'ajustes';
-const fullscreen = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
-const screenButtons = app.querySelectorAll('[data-fullscreen]');
-
 function resize() {
-  if (panel === 'ajustes') return; // El formulario fluye en una columna y permite desplazamiento.
   const el = $('#' + panel);
+  if (!el.classList.contains('board')) return;
   const w = app.clientWidth, h = app.clientHeight;
-  if (!w || !h) return;
-  const rotate = !portrait() && w < h;
+  const vertical = w < h && w < 900;
+  const rotate = vertical && panel === 'mando';
   el.classList.toggle('rotated',rotate);
-  if (panel === 'inicio') el.style.height = Math.max(630,Math.min(730,400*h/w)) + 'px';
-  const max = fullscreen() || rotate ? Infinity : panel === 'inicio' ? 1.3 : 1.5;
-  const scale = Math.min((rotate ? h : w)/el.offsetWidth,(rotate ? w : h)/el.offsetHeight,max);
+  el.classList.toggle('portrait',vertical && !rotate);
+  if (panel === 'teclado') keys.resize(vertical);
+  const scale = Math.min((rotate ? h : w)/el.offsetWidth,(rotate ? w : h)/el.offsetHeight,
+                          document.fullscreenElement || rotate ? Infinity : 1.5);
   el.style.setProperty('--scale',scale);
 }
-
-function orient() {
-  // Algunos navegadores solo permiten bloquear el giro en pantalla completa.
-  // La rotación CSS sigue funcionando si no se concede ese permiso.
-  if (!fullscreen() || !matchMedia('(pointer: coarse)').matches) return;
-  try {
-    screen.orientation?.lock?.(portrait() ? 'portrait' : 'landscape')?.catch(() => {});
-  } catch {}
-}
-function syncScreen() {
-  const full = fullscreen();
-  const title = full ? 'Salir de pantalla completa' : 'Pantalla completa';
-  for (const button of screenButtons) {
-    button.title = title + ' (F11)';
-    button.setAttribute('aria-label',title);
-    button.setAttribute('aria-pressed',String(full));
-    button.querySelector('path').setAttribute('d',full ?
-      'M11 5v6H5M23 11h-6V5M5 17h6v6M17 23h6v-6' : 'M5 11V5h6M17 5h6v6M5 17v6h6M17 23h6v-6');
-  }
-  release();
-  orient();
-  resize();
-}
-let noteTimer;
-async function toggleScreen() {
-  const root = document.documentElement;
-  const leave = fullscreen();
-  const action = leave ? document.exitFullscreen || document.webkitExitFullscreen
-                       : root.requestFullscreen || root.webkitRequestFullscreen;
-  try {
-    if (!action) throw new Error();
-    await action.call(leave ? document : root);
-  } catch {
-    const note = $('#screen-note');
-    note.hidden = false;
-    clearTimeout(noteTimer);
-    noteTimer = setTimeout(() => { note.hidden = true; },3000);
-  }
-}
-for (const button of screenButtons) button.addEventListener('click',toggleScreen);
-for (const type of ['fullscreenchange','webkitfullscreenchange']) document.addEventListener(type,syncScreen);
-
 function start() {
   if (!interactive()) return;
   if (document.hidden) { header('Toca para reanudar'); return; }
@@ -95,7 +50,7 @@ function start() {
 function go(next) {
   if (next === panel) return;
   release();
-  const wasPortrait = portrait();
+  if (panel === 'mando' && document.fullscreenElement) document.exitFullscreen().catch(() => {});
   $('#' + panel).hidden = true;
   panel = next;
   const page = $('#' + panel);
@@ -103,7 +58,6 @@ function go(next) {
   if (next === 'perfiles') editor.edit();
   const form = page.querySelector('.form-body');
   if (form) form.scrollTop = 0;
-  if (portrait() !== wasPortrait) orient();
   resize();
   page.querySelector('h1').focus({preventScroll:true});
   if (interactive()) start();
@@ -138,7 +92,7 @@ app.addEventListener('click',e => {
 app.addEventListener('contextmenu',e => { if (e.target.closest('.board')) e.preventDefault(); });
 window.addEventListener('keydown',e => {
   if (e.key === 'F5' && !e.ctrlKey && !e.metaKey) { e.preventDefault(); if (!e.repeat) account.refresh(); }
-  else if (e.key === 'F11') { e.preventDefault(); if (!e.repeat) toggleScreen(); }
+  else if (panel === 'mando' && e.key === 'F11') { e.preventDefault(); if (!e.repeat) control.fullscreen(); }
   else if (panel === 'mouse') pad.key(e);
   // Esc nunca navega. Solo el botón Esc del panel manda esa tecla a Windows.
 });

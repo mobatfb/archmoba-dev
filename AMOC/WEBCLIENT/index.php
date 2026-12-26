@@ -24,7 +24,6 @@ require __DIR__ . '/paneles/ui.php';
   <?php foreach (['inicio','mouse','teclado','mando','remoto','ajustes','perfiles'] as $page) {
       require __DIR__ . '/paneles/' . $page . '.php';
   } ?>
-  <output id="screen-note" role="status" hidden>Este navegador no permite la pantalla completa.</output>
 </main>
 <noscript>Activa JavaScript para conectar el cliente con AM Link.</noscript>
 </body>
