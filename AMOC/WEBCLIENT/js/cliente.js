@@ -71,6 +71,13 @@ function release() {
 const expand = $('#expand');
 const inFullscreen = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
 let noteTimer;
+function showNote(message) {
+  const note = $('#screen-note');
+  note.textContent = message;
+  note.hidden = false;
+  clearTimeout(noteTimer);
+  noteTimer = setTimeout(() => { note.hidden = true; },3000);
+}
 function updateFullscreen() {
   const active = inFullscreen();
   const label = active ? 'Salir de pantalla completa' : 'Pantalla completa';
@@ -92,10 +99,7 @@ async function toggleFullscreen() {
     if (!change) throw new Error();
     await change.call(leave ? document : root);
   } catch {
-    const note = $('#screen-note');
-    note.hidden = false;
-    clearTimeout(noteTimer);
-    noteTimer = setTimeout(() => { note.hidden = true; },3000);
+    showNote('Este navegador no permite la pantalla completa.');
   }
 }
 expand.addEventListener('click',toggleFullscreen);
@@ -146,6 +150,10 @@ function start() {
 }
 function go(next) {
   if (next === panel) return;
+  if (next === 'camara') {
+    showNote('Cámara y Voz · Próximamente');
+    return;
+  }
   showOptions(false);
   release();
   if (panel === 'archivos') files.session(null,'');

@@ -5,7 +5,7 @@
 #inicio.portrait { height:524px }
 #inicio.portrait nav { top:82px; gap:16px 18px }
 #inicio.portrait .status { top:457px }
-#inicio.portrait .tile[data-go=archivos] { grid-column:1/-1; justify-self:center }
+.art.camara { background-image:url("camara-voz.webp") }
 #inicio:not(.portrait) { background:var(--img-logo) 22px 15px no-repeat,var(--panel) }
 #inicio:not(.portrait):before { content:""; position:absolute; inset:63px 15px 16px; border-radius:29px;
   background:var(--dot) 0 0/16px 16px; box-shadow:var(--inner) }

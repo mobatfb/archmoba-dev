@@ -12,7 +12,7 @@
     </button>
   </header>
   <nav aria-label="Paneles">
-    <?php foreach (['mouse'=>'Mouse','teclado'=>'Teclado','mando'=>'Gamepad','remoto'=>'Control remoto','archivos'=>'Archivos'] as $id => $label): ?>
+    <?php foreach (['mouse'=>'Mouse','teclado'=>'Teclado','mando'=>'Gamepad','remoto'=>'Control remoto','archivos'=>'Archivos','camara'=>'Cámara y Voz'] as $id => $label): ?>
       <button class="tile lift" data-go="<?= $id ?>" aria-label="<?= $label ?>" title="<?= $label ?>">
         <i class="art <?= $id ?>"></i><span><?= $label ?></span>
       </button>

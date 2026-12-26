@@ -20,15 +20,15 @@ require __DIR__ . '/paneles/ui.php';
   <link rel="stylesheet" href="assets/cliente-003b.css?v=006b">
   <link rel="stylesheet" href="assets/remoto.css?v=008b">
   <link rel="stylesheet" href="assets/oscuro.css?v=006a">
-  <link rel="stylesheet" href="assets/archivos.css?v=008a">
-  <script type="module" src="js/cliente.js?v=008b"></script>
+  <link rel="stylesheet" href="assets/archivos.css?v=009a">
+  <script type="module" src="js/cliente.js?v=009a"></script>
 </head>
 <body>
 <main id="app" aria-label="OmniControl">
   <?php foreach (['acceso','inicio','mouse','teclado','mando','remoto','archivos','ajustes','perfiles'] as $page) {
       require __DIR__ . '/paneles/' . $page . '.php';
   } ?>
-  <output id="screen-note" role="status" hidden>Este navegador no permite la pantalla completa.</output>
+  <output id="screen-note" role="status" hidden></output>
 </main>
 <noscript>Activa JavaScript para conectar el cliente con AM Link.</noscript>
 </body>
