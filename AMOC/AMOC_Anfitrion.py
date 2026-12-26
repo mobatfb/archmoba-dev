@@ -278,7 +278,7 @@ def firma_modo(llave, orden, codigo):
 
 # Extensiones opcionales. Los otros tres paneles siguen usando solo la biblioteca estándar.
 ABRIR_REMOTO, RUTA_REMOTO, PANTALLA = "/remoto/abrir", "/remoto", "/remoto/pantalla"
-TEXTO, PUNTO = 0x1A, 0x1B
+TEXTO, PUNTO, CAMBIAR_PANTALLA = 0x1A, 0x1B, 0x1C
 TRAMA_PUNTO = struct.Struct("!BHHB")
 PETICION_VIDEO = struct.Struct("!QIB")  # JPEG original: número, revisión, ráfaga
 PETICION_SMART = struct.Struct("!QIBI")  # FSS añade el número de base recibida
@@ -302,6 +302,8 @@ def acciones_remoto(datos):
             if len(cadena) > 2048 or any(ord(c) < 32 and c not in "\n\t" for c in cadena):
                 raise ValueError
             texto = True
+        elif tipo == CAMBIAR_PANTALLA:
+            trama = bytes([CAMBIAR_PANTALLA])
         elif tipo == PUNTO:
             trama = datos[i:i+TRAMA_PUNTO.size]
             if len(trama) != TRAMA_PUNTO.size or trama[-1] not in (0, 1, 2):
@@ -490,7 +492,39 @@ class Escritorio:
         self.numero = 0
         self.siguiente = 0.0
         self.captura_lock = Lock()
+        self.pantalla = 0
+        self.monitor = self.monitores()[0]
         self.smart = SmartStream()
+
+    @staticmethod
+    def monitores():
+        rectangulos = []
+        callback_type = ct.WINFUNCTYPE(wt.BOOL, PUNTERO, PUNTERO, ct.POINTER(wt.RECT), LP)
+        def recoger(_monitor, _dc, rect, _datos):
+            r = rect.contents
+            if r.right > r.left and r.bottom > r.top:
+                rectangulos.append((r.left, r.top, r.right, r.bottom))
+            return True
+        callback = callback_type(recoger)
+        enum = funcion(U, "EnumDisplayMonitors", wt.BOOL, PUNTERO, PUNTERO, callback_type, LP)
+        if not enum(None, None, callback, 0) or not rectangulos:
+            raise OSError("No se detectaron monitores")
+        rectangulos.sort(key=lambda r: (not (r[0] == 0 and r[1] == 0), r[1], r[0]))
+        return rectangulos
+
+    def cambiar_pantalla(self):
+        try:
+            rectangulos = self.monitores()
+        except OSError:
+            return False
+        try:
+            siguiente = (rectangulos.index(self.monitor) + 1) % len(rectangulos)
+        except ValueError:
+            siguiente = 0
+        self.monitor = rectangulos[siguiente]
+        self.pantalla = siguiente
+        self.smart = SmartStream()
+        return True
 
     def abrir_entrada(self, numero, lote, datos):
         try:
@@ -498,55 +532,55 @@ class Escritorio:
         except self.error as exc:
             raise ValueError from exc
 
+    def imagen_monitor(self, monitor, fuente=None):
+        from PIL import Image
+        x1, y1, x2, y2 = monitor
+        if fuente:
+            grabber, _ = fuente
+            shot = grabber.grab(dict(left=x1, top=y1, width=x2-x1, height=y2-y1))
+            imagen = Image.frombytes("RGB", shot.size, shot.bgra, "raw", "BGRX")
+        else:
+            imagen = self.grab(bbox=monitor, all_screens=True)
+        if imagen.mode != "RGB":
+            imagen = imagen.convert("RGB")
+        punto = wt.POINT()
+        visible = U.GetCursorPos(ct.byref(punto))
+        ancho, alto = imagen.size
+        return imagen, (punto.x-x1, punto.y-y1) if visible else (-1, -1), ancho, alto
+
     def capturar(self):
-        # El monitor primario es también el área de referencia de MOUSEEVENTF_ABSOLUTE.
-        with self.grab(all_screens=False) as imagen:
-            punto = wt.POINT()
-            visible = U.GetCursorPos(ct.byref(punto))
-            ancho, alto = imagen.size
+        imagen, (px, py), ancho, alto = self.imagen_monitor(self.monitor)
+        try:
             imagen.thumbnail((960, 600))
-            if visible and 0 <= punto.x < ancho and 0 <= punto.y < alto:
-                x, y = punto.x * imagen.width // ancho, punto.y * imagen.height // alto
+            if 0 <= px < ancho and 0 <= py < alto:
+                x, y = px * imagen.width // ancho, py * imagen.height // alto
                 flecha = [(x+dx, y+dy) for dx, dy in
                           ((0,0), (0,17), (4,13), (8,20), (11,18), (8,11), (14,11))]
                 self.draw(imagen).polygon(flecha, fill="white", outline="black")
             with io.BytesIO() as salida:
                 imagen.save(salida, format="JPEG", quality=64)
                 return salida.getvalue()
-
+        finally:
+            imagen.close()
 
     @contextmanager
     def fuente(self):
-        # MSS mantiene sus recursos en el hilo de la petición. La captura con
-        # Pillow sirve a instalaciones anteriores con la misma codificación SMART.
+        monitor = self.monitor
         try:
             import mss
         except ImportError:
-            yield None
+            yield None, monitor
             return
         with mss.mss() as grabber:
-            monitor = next((m for m in grabber.monitors[1:]
-                            if m["left"] == 0 and m["top"] == 0), None)
-            if not monitor:
-                raise OSError("No se encontró la pantalla principal")
-            yield grabber, dict(monitor)
+            yield grabber, monitor
 
     def capturar_smart(self, fuente):
         from PIL import Image
-        if fuente is None:
-            imagen = self.grab(all_screens=False)
-        else:
-            grabber, monitor = fuente
-            shot = grabber.grab(monitor)
-            imagen = Image.frombytes("RGB", shot.size, shot.bgra, "raw", "BGRX")
-        if imagen.mode != "RGB":
-            imagen = imagen.convert("RGB")
-        punto = wt.POINT()
-        visible = U.GetCursorPos(ct.byref(punto))
-        ancho, alto = imagen.size
+        grabber, monitor = fuente
+        imagen, (px, py), ancho, alto = self.imagen_monitor(monitor, fuente if grabber else None)
         imagen.thumbnail(SMART_SIZE, getattr(Image, "Resampling", Image).BILINEAR)
-        if visible and 0 <= punto.x < ancho and 0 <= punto.y < alto:
-            x, y = punto.x * imagen.width // ancho, punto.y * imagen.height // alto
+        if 0 <= px < ancho and 0 <= py < alto:
+            x, y = px * imagen.width // ancho, py * imagen.height // alto
             flecha = [(x+dx, y+dy) for dx, dy in
                       ((0,0), (0,11), (3,8), (5,13), (7,12), (5,7), (9,7))]
             self.draw(imagen).polygon(flecha, fill="white", outline="black")
@@ -770,6 +804,8 @@ class PermisoPad:
         self.aplicada = 0
 
     def aplicar(self, trama, ahora):
+        if self.modo == MODOS["remoto"] and trama == bytes([CAMBIAR_PANTALLA]):
+            return self.escritorio.cambiar_pantalla()
         if self.modo == MODOS["remoto"] and trama[0] == TEXTO:
             return escribir_remoto(trama[3:].decode("utf-8"))
         if self.modo in (MODOS["gamepad"], MODOS["remoto"]) and trama[0] == ESTADO_MANDO:
@@ -778,7 +814,7 @@ class PermisoPad:
         if self.modo in (MODOS["teclado"], MODOS["remoto"]) and trama[0] == PULSAR:
             _, modificadores, indice = TRAMA_TECLA.unpack(trama)
             return pulsar_tecla(TECLAS_PANEL[indice], modificadores)
-        return aplicar_pad(trama)
+        return aplicar_pad(trama, self.escritorio.monitor if self.modo == MODOS["remoto"] else None)
 
     def vigente(self, ahora):
         if self.mascara and (ahora - self.ultimo_mando > .85 or _ventana_activa() != self.ventana_juego):
@@ -1756,7 +1792,7 @@ _enviar_entrada = funcion(U, "SendInput", wt.UINT, wt.UINT, ct.POINTER(EntradaWi
 _MULTIMEDIA = {ACCIONES["subir"]: 0xAF, ACCIONES["bajar"]: 0xAE, ACCIONES["silencio"]: 0xAD}
 
 
-def aplicar_pad(paquete):
+def aplicar_pad(paquete, monitor=None):
     def mouse(flags, dx=0, dy=0, rueda=0):
         dato = MovimientoWindows(dx, dy, rueda & 0xffffffff, flags, 0, 0)
         return EntradaWindows(0, DatosEntrada(mouse=dato))
@@ -1768,7 +1804,16 @@ def aplicar_pad(paquete):
         entradas = [mouse(0x0001, dx, dy)]
     elif len(paquete) == TRAMA_PUNTO.size and paquete[0] == PUNTO:
         _, x, y, clic = TRAMA_PUNTO.unpack(paquete)
-        entradas = [mouse(0x8001, x, y)]
+        if monitor:
+            left, top, right, bottom = monitor
+            vx, vy = U.GetSystemMetrics(76), U.GetSystemMetrics(77)
+            vw, vh = U.GetSystemMetrics(78), U.GetSystemMetrics(79)
+            if vw < 2 or vh < 2:
+                return False
+            x = round((left-vx + x*(right-left-1)/65535)*65535/(vw-1))
+            y = round((top-vy + y*(bottom-top-1)/65535)*65535/(vh-1))
+            x, y = max(0,min(65535,x)), max(0,min(65535,y))
+        entradas = [mouse(0xC001 if monitor else 0x8001, x, y)]
         if clic == 1:
             entradas.extend((mouse(0x0002), mouse(0x0004)))
         elif clic == 2:

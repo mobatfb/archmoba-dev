@@ -31,7 +31,7 @@ Inicio y Archivos se adaptan al espacio disponible. El botón de giro junto a Ac
 - **Mouse** admite desplazamiento relativo, toque para clic izquierdo, pulsación de 550 ms para clic derecho, rueda y volumen. También acepta flechas, espacio, Intro, tecla de menú, Re Pág, Av Pág, +, − y M.
 - **Teclado** envía solo los botones del panel. Usa ABC o Mayús para alternar entre mayúsculas y minúsculas, #+= para símbolos y 123 para el panel numérico. Ctrl y Alt se aplican a la siguiente tecla. Esc actúa en el PC y la flecha del encabezado vuelve al menú.
 - **Mando** admite varias pulsaciones simultáneas, diagonales, dos palancas y pantalla completa con F11. En vertical gira el panel. En Perfiles puedes cambiar las 24 asignaciones y la zona muerta. **Guardar y usar** conserva los cambios en ese navegador.
-- **Control remoto** mantiene la imagen del monitor principal entre dos columnas de controles. El botón **Modo** alterna entre Mando, Mouse y Teclado sin volver a abrir la sesión.
+- **Control remoto** comienza mostrando la pantalla principal entre dos columnas de controles. El botón junto a FSS cambia a la siguiente pantalla conectada, tanto en JPEG como en FSS. El cursor y los clics sobre la imagen se aplican a la pantalla mostrada. El botón **Modo** alterna entre Mando, Mouse y Teclado sin volver a abrir la sesión.
 - Cuando ocultas la página, el cliente libera los controles. Al volver, toca el estado para reanudar. Si cambia el túnel, vuelve a consultar AM Link.
 
 ## Control remoto de Windows

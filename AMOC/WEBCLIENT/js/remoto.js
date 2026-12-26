@@ -3,7 +3,7 @@ import { gamepad } from './mando.js?v=004r1';
 import { mouse } from './mouse.js?v=006a';
 import { alphabet } from './teclado.js?v=004r1';
 
-export function remotePanel(send,profiles,switchStream) {
+export function remotePanel(send,profiles,switchStream,stopStream) {
   const fss = $('#remote-fss');
   const smart = () => fss.getAttribute('aria-pressed') === 'true';
   function setSmart(active) {
@@ -18,6 +18,25 @@ export function remotePanel(send,profiles,switchStream) {
   const panel = $('#remoto'), toggle = $('#remote-mode'), screen = $('#remote-screen');
   const canvas = screen.querySelector('canvas'), wait = $('#remote-wait');
   const zoomOut = $('#remote-zoom-out'), zoomIn = $('#remote-zoom-in');
+  const monitor = $('#remote-monitor');
+  let switching = false;
+  monitor.addEventListener('click',() => {
+    if (switching || canvas.hidden) return;
+    switching = true;
+    monitor.disabled = true;
+    const queued = send(Uint8Array.of(0x1c), ok => {
+      switching = false;
+      if (ok) switchStream();
+      else clear('No se pudo cambiar la pantalla.');
+    });
+    if (queued) {
+      stopStream();
+      clear('Cambiando pantalla…');
+    } else {
+      switching = false;
+      clear('La sesión no está lista.');
+    }
+  });
   const field = $('#remote-text'), submit = $('#remote-send');
   const ctx = canvas.getContext('2d',{alpha:false});
   const control = gamepad(send,profiles,panel), touch = mouse(send,panel,$('#remote-pad'));
@@ -57,6 +76,8 @@ export function remotePanel(send,profiles,switchStream) {
     for (const group of panel.querySelectorAll('[data-remote]')) group.hidden = group.dataset.remote !== current;
   }
   function defaults() {
+    switching = false;
+    monitor.disabled = true;
     setSmart(false);
     mode(0);
     setZoom(1);
@@ -165,6 +186,7 @@ export function remotePanel(send,profiles,switchStream) {
     wait.hidden = false;
     wait.querySelector('p').textContent = message;
     updateZoomButtons();
+    monitor.disabled = true;
     enableSend();
   }
   function resize() {
@@ -197,6 +219,7 @@ export function remotePanel(send,profiles,switchStream) {
       enableSend();
     }
     ctx.drawImage(image,0,0);
+    monitor.disabled = switching;
   }
   return {reset,resize,draw,clear,smart,defaults};
 }

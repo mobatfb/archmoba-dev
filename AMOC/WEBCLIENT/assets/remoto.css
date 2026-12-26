@@ -1,7 +1,7 @@
 /* La anchura del monitor aprovecha el espacio entre las dos empuñaduras. */
 #remoto { width:var(--ancho-remoto,920px) }
-#remoto .bar { padding-right:302px }
-#remote-fss { position:absolute; right:206px; top:7px; width:82px; height:41px; padding:0 0 4px;
+#remoto .bar { padding-right:355px }
+#remote-fss { position:absolute; right:257px; top:7px; width:82px; height:41px; padding:0 0 4px;
   display:flex; align-items:center; justify-content:center; gap:8px; color:#505c79; font-weight:800;
   background:linear-gradient(165deg,#fff,#dce3f1 72%,#c7cee1);
   box-shadow:inset 1px 2px 3px white,inset 0 -4px 1px #acb7d0,3px 5px 8px #8294cb73,-3px -4px 8px #fff }
@@ -85,3 +85,6 @@
   -webkit-user-select:text; -webkit-touch-callout:default; touch-action:pan-y; background:#f1f4ff }
 #remote-text:focus { outline:2px solid #9680ed }
 #remote-text::placeholder { color:#6777af }
+
+#remote-monitor { position:absolute; top:7px; right:206px; width:42px; height:41px; padding:0 0 3px; display:grid; place-items:center }
+#remote-monitor svg { width:23px; height:23px }
