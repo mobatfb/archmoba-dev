@@ -26,16 +26,42 @@ const faults = {
   429:'Demasiadas solicitudes', 502:'Anfitrión sin conexión'
 };
 
+const retryDelays = [750, 1800, 4000];
+const transient = new Set([408, 410, 429, 502, 503, 504]);
+function networkError(status, message) {
+  return Object.assign(new Error(message || faults[status] || 'Revisa la conexión con el anfitrión'), {status});
+}
+
 async function post(ticket, route, body, mac, extra = {}, signal, keepalive = false) {
-  const response = await fetch('canal.php?ruta=' + encodeURIComponent(route), {
-    method:'POST', body, signal, keepalive, redirect:'error', mode:'same-origin', cache:'no-store',
-    headers:{'Content-Type':'application/octet-stream','X-AM-CSRF':csrf,
-             'X-AM-Ticket':ticket,'X-AM-Firma':hex(mac),...extra}
-  });
-  if (response.status !== (route === 'modo' ? 204 : 200)) {
-    throw new Error(faults[response.status] || 'Revisa la conexión con el anfitrión');
+  // El límite también cubre la espera de un proceso PHP libre y la lectura del cuerpo.
+  const mouse = route === 'mouse' || route === 'mouse/abrir' || (route === 'modo' && body[0] === modes.mouse);
+  const deadline = mouse ? new AbortController() : null;
+  const cancel = () => deadline.abort();
+  let timer;
+  if (deadline) {
+    if (signal?.aborted) cancel();
+    else signal?.addEventListener('abort',cancel,{once:true});
+    timer = setTimeout(cancel,7000);
   }
-  return new Uint8Array(await response.arrayBuffer());
+  try {
+    const response = await fetch('canal.php?ruta=' + encodeURIComponent(route), {
+      method:'POST', body, signal:deadline?.signal || signal, keepalive, redirect:'error', mode:'same-origin', cache:'no-store',
+      headers:{'Content-Type':'application/octet-stream','X-AM-CSRF':csrf,
+               'X-AM-Ticket':ticket,'X-AM-Firma':hex(mac),...extra}
+    });
+    if (response.status !== (route === 'modo' ? 204 : 200)) throw networkError(response.status);
+    return new Uint8Array(await response.arrayBuffer());
+  } catch (error) {
+    if (deadline && !signal?.aborted && (deadline.signal.aborted || error instanceof TypeError)) {
+      throw networkError(408,'El enlace no responde');
+    }
+    throw error;
+  } finally {
+    if (deadline) {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort',cancel);
+    }
+  }
 }
 
 export class Link {
@@ -55,15 +81,17 @@ export class Link {
     return post(this.ticket, 'modo', body, mac, {'X-AM-Orden':name}, signal, keep);
   }
   close() {
+    this.resumeOnTouch = false;
     if (!this.active) return Promise.resolve();
     this.active.stop();
     this.active = null;
     return this.mode(0, ++this.order, undefined, true).catch(() => {});
   }
-  open(panel) {
+  open(panel, attempt = 0) {
     if (!Object.hasOwn(modes,panel)) return this.close();
+    this.resumeOnTouch = false;
     this.active?.stop();
-    this.active = new Channel(this, panel);
+    this.active = new Channel(this, panel, attempt);
     const channel = this.active;
     channel.start().catch(e => channel.failureIfCurrent(e));
   }
@@ -71,13 +99,16 @@ export class Link {
 }
 
 class Channel {
-  constructor(link, panel) {
-    Object.assign(this, {link,panel,code:modes[panel],controller:new AbortController(),
+  constructor(link, panel, attempt) {
+    Object.assign(this, {link,panel,attempt,mouse:panel === 'mouse',lastAck:0,stableSince:0,
+      code:modes[panel],controller:new AbortController(),
       ready:false, backlog:[], pending:[], revision:0, sequence:0, request:0,
       confirmed:0, busy:0, next:0, poll:0, latency:0});
   }
   get signal() { return this.controller.signal; }
   stop() {
+    clearTimeout(this.retryTimer);
+    if (this.signal.aborted) return;
     this.ready = false;
     this.controller.abort();
     clearInterval(this.renew);
@@ -86,13 +117,33 @@ class Channel {
     this.link.release();
   }
   failureIfCurrent(error) {
-    if (this.signal.aborted) return;
+    const link = this.link;
+    if (this.signal.aborted || link.active !== this) return;
+    if (this.mouse && !document.hidden && transient.has(error.status)) {
+      // Antes de los 12 s de caducidad, un 410 puede ser un cierre manual.
+      // Pedir un contacto nuevo para evitar reabrir la sesión tras un cierre manual.
+      if (error.status === 410 && (!this.lastAck || performance.now() - this.lastAck < 12000)) {
+        link.close();
+        link.resumeOnTouch = true;
+        link.notify('Sesión cerrada · Toca el panel para reconectar','error');
+        return;
+      }
+      if (this.attempt < retryDelays.length) {
+        this.stop();
+        const delay = Math.max(retryDelays[this.attempt],error.status === 429 ? 3000 : 0);
+        link.notify('Reconectando mouse…');
+        this.retryTimer = setTimeout(() => {
+          if (link.active === this && !document.hidden) link.open('mouse',this.attempt + 1);
+        },delay);
+        return;
+      }
+    }
     this.link.close();
     this.link.notify((error instanceof TypeError ? 'Error de red' : error.message) + ' · Reintentar','error');
   }
   async start() {
     const l = this.link, order = ++l.order;
-    l.notify('Conectando…');
+    l.notify(this.attempt ? 'Reconectando mouse…' : 'Conectando…');
     await l.mode(this.code,order,this.signal);
     if (this.signal.aborted) return;
     if (this.panel !== 'remoto') {
@@ -128,7 +179,7 @@ class Channel {
       this.backlog.pop();
     }
     if (this.backlog.length >= 24) {
-      this.failureIfCurrent(new Error('Enlace saturado'));
+      this.failureIfCurrent(networkError(408,'Enlace saturado'));
       return false;
     }
     this.backlog.push({time:performance.now(),frame});
@@ -137,17 +188,19 @@ class Channel {
   }
   pump() {
     const now = performance.now();
-    if (this.signal.aborted || this.busy >= 3 || now < this.next) return;
-    if (this.pending.length && now - this.pending[0].sent > 2500) {
-      this.failureIfCurrent(new Error('Sin confirmación del anfitrión'));
+    if (this.signal.aborted || this.busy >= (this.mouse ? 2 : 3) || now < this.next) return;
+    if (this.pending.length && now - this.pending[0].sent > (this.mouse ? 6000 : 2500)) {
+      this.failureIfCurrent(networkError(408,'Sin confirmación del anfitrión'));
       return;
     }
-    if ((!this.backlog.length || this.pending.length === 64) && now < this.poll) return;
+    // Con un lote en vuelo no hace falta otro sondeo sin entradas nuevas.
+    if ((!this.backlog.length || this.pending.length === 64) &&
+        (now < this.poll || (this.mouse && this.busy))) return;
     while (this.backlog.length && this.pending.length < 64) {
       const {time,frame} = this.backlog.shift();
-      if (this.panel === 'mouse' && now - time > 250) continue;
+      // No descartar un clic tras 250 ms ni ejecutarlo tarde después de un corte.
       if (now - time > (this.panel === 'mando' ? 450 : 1500)) {
-        this.failureIfCurrent(new Error('Enlace lento'));
+        this.failureIfCurrent(networkError(408,'Enlace lento'));
         return;
       }
       this.pending.push({id:++this.sequence,frame,sent:now});
@@ -157,8 +210,11 @@ class Channel {
     const body = first ? bytes(...this.pending.map(a => a.frame)) : Uint8Array.of(0);
     const number = ++this.request;
     const batch = [number,this.revision,first].map(n => n.toString(16)).join('.');
-    this.next = now + 16;
-    this.poll = now + (this.ready ? 450 : 300);
+    // Espaciar los lotes según la latencia media. queue() agrupa el movimiento
+    // entre envíos sin mezclarlo con los clics o el desplazamiento de la rueda.
+    const interval = this.mouse ? Math.max(40,Math.min(400,Math.round(this.latency / 2))) : 16;
+    this.next = now + interval;
+    this.poll = now + (this.ready ? (this.mouse ? 1200 : 450) : 300);
     this.busy++;
     this.exchange(number,batch,body,now).catch(e => {
       if (number >= this.confirmed) this.failureIfCurrent(e);
@@ -185,7 +241,11 @@ class Channel {
       this.ready = state === 241;
     }
     while (this.pending.length && this.pending[0].id <= applied) this.pending.shift();
-    const elapsed = performance.now() - start;
+    const now = performance.now();
+    this.lastAck = now;
+    if (!this.stableSince) this.stableSince = now;
+    if (now - this.stableSince >= 12000) this.attempt = 0;
+    const elapsed = now - start;
     this.latency = this.latency ? this.latency * .75 + elapsed * .25 : elapsed;
     if (this.ready) this.link.notify('Conectado · ' + Math.round(this.latency) + ' ms','ready');
     else this.link.notify(state === 242 ? 'Pausa en el anfitrión' : 'Esperando al anfitrión');

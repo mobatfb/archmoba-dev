@@ -1,6 +1,6 @@
 import { $, releaseKeys } from './pulsaciones.js';
-import { Link } from './canal.js';
-import { settings } from './cuenta.js';
+import { Link } from './canal.js?v=003d';
+import { settings } from './cuenta.js?v=003d';
 import { keyboard } from './teclado.js?v=003';
 import { mouse } from './mouse.js?v=003';
 import { profiles } from './perfiles.js';
@@ -113,6 +113,13 @@ const account = settings({
     if (interactive() && !link) header(text,style);
   }
 });
+// Un toque nuevo después de un cierre solo reabre la sesión, sin mandar la pulsación.
+$('#mouse').addEventListener('pointerdown',e => {
+  if (panel !== 'mouse' || !link?.resumeOnTouch || !e.isPrimary || !e.target.closest('#pad,[data-action]')) return;
+  e.preventDefault();
+  e.stopPropagation();
+  start();
+},true);
 app.addEventListener('click',e => {
   const button = e.target.closest('button');
   if (!button) return;
