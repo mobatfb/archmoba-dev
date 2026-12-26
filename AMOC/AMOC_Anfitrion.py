@@ -2676,59 +2676,13 @@ class Anfitrion:
         self.actualizar_bandeja()
 
     def ventana_camara(self, p):
-        ventana = tk.Toplevel(self.raiz)
-        self.aviso_camara = ventana
-        ventana.title("OmniControl · Cámara y Voz")
-        ventana.attributes("-topmost", True)
-        ventana.resizable(False, False)
-        ventana.configure(bg="#edf0ff", padx=18, pady=14)
-        voz = tk.BooleanVar(master=ventana, value=False)
-        titulo = tk.Label(ventana, text="¿Compartir las cámaras de esta PC?", bg="#edf0ff",
-                          fg="#334585", font=("Segoe UI", 12, "bold"))
-        titulo.pack()
-        detalle = tk.Label(ventana, text="El cliente de AM Link podrá alternar entre todas las cámaras.\n"
-                           "El permiso termina al desconectar.", bg="#edf0ff", fg="#344574", wraplength=350)
-        detalle.pack(pady=8)
-        audio = tk.Checkbutton(ventana, text="Permitir también micrófono y altavoces", variable=voz,
-                               bg="#edf0ff", fg="#344574")
-        audio.pack(pady=5)
-
-        def parar():
+        """Activa Cámara y Voz directamente. El indicador flotante permite detenerla."""
+        if self.solicitud_pad is not p or self.pausa.is_set() or not p.camara.activo():
             p.fin.set()
-            if self.solicitud_pad is p: self.finalizar_pad()
-            elif ventana.winfo_exists(): ventana.destroy()
-
-        def mostrar():
-            if self.solicitud_pad is not p or not p.camara.activo():
-                parar()
-                return
-            c = p.camara
-            estado = [c.nombre or c.aviso]
-            if c.oir: estado.append("Micrófono activo")
-            if c.hablar: estado.append("Altavoz activo")
-            detalle.configure(text=" · ".join(estado))
-            ventana.after(300, mostrar)
-
-        def permitir():
-            if (self.solicitud_pad is not p or self.pausa.is_set() or not p.camara.activo()
-                    or p.aceptado.is_set()):
-                parar()
-                return
-            aceptar.destroy()
-            audio.destroy()
-            cancelar.configure(text="Detener transmisión")
-            titulo.configure(text="● Cámara compartida", fg="#b51f50")
-            p.camara.iniciar(voz.get())
-            p.aceptado.set()
-            self.actualizar_modo_local()
-            mostrar()
-
-        cancelar = tk.Button(ventana, text="Rechazar", command=parar, bg="#b72e55", fg="white", padx=12)
-        cancelar.pack(side="left", padx=5, pady=6)
-        aceptar = tk.Button(ventana, text="Compartir", command=permitir, bg="#6042ca", fg="white", padx=12)
-        aceptar.pack(side="right", padx=5, pady=6)
-        ventana.protocol("WM_DELETE_WINDOW", parar)
-        ventana.lift()
+            return
+        p.camara.iniciar(True)
+        p.aceptado.set()
+        self.actualizar_modo_local()
 
     def revisar_pad(self, permiso):
         if self.cerrando or (permiso and permiso.fin.is_set()): permiso = None
