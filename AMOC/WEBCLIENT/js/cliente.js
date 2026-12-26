@@ -1,6 +1,6 @@
 import { $, releaseKeys } from './pulsaciones.js';
-import { Link } from './canal.js?v=004s1';
-import { settings } from './cuenta.js?v=004s1';
+import { Link } from './canal.js?v=004s2';
+import { settings } from './cuenta.js?v=004s2';
 import { keyboard } from './teclado.js?v=004r1';
 import { mouse } from './mouse.js?v=004r1';
 import { profiles } from './perfiles.js';
@@ -23,7 +23,6 @@ function status(element,text,style = '') {
 }
 function header(text,style) {
   if (panel === 'remoto' && style !== 'ready') remote.clear(text);
-  if (panel === 'remoto' && text.startsWith('Confirma en la PC')) text = 'Esperando permiso';
   if (interactive()) status($('#' + panel + ' .status'),text,style);
 }
 function release() {

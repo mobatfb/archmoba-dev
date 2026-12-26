@@ -14,7 +14,7 @@ El mismo túnel ofrece GET /, POST /modo y POST /mouse/abrir y /mouse por HTTP p
 El mando usa /mando/abrir y /mando con una sesión propia y teclas de juego.
 El teclado usa /teclado/abrir y /teclado para texto, atajos y volumen.
 Los paneles se autentican con AM Link. Remoto requiere Pillow, cryptography
-y la autorización visible de cada sesión en este equipo. El botón FSS alterna entre FUTUREO SMART
+y usa la misma autenticación AM Link que los demás paneles. El botón FSS alterna entre FUTUREO SMART
 STREAM Equilibrado (480x270, 15 FPS, JPEG 50) y el canal JPEG original (960x600, 8 FPS).
 El control se cierra al salir del panel o detener el túnel.
 El icono pausa el control. El menú contextual permite terminar la sesión.
@@ -559,8 +559,7 @@ class PermisoPad:
         self.aceptado, self.fin = Event(), Event()
         if modo == MODOS["remoto"]:
             self.escritorio = Escritorio(llave)
-        else:
-            self.aceptado.set()
+        self.aceptado.set()
         self.revision = 0
         self.peticion = self.aplicada = 0
         self.contacto = self.ventana = monotonic()
@@ -724,16 +723,6 @@ class IndicadorModo:
             if self.permiso:
                 self.permiso.liberar()
 
-    def autorizar_remoto(self, p):
-        with self.lock:
-            ahora = monotonic()
-            if (p is not self.permiso or p.modo != MODOS["remoto"] or not p.vigente(ahora)
-                    or ahora >= self.vence or p.aceptado.is_set()):
-                return False
-            p.liberar()  # invalidar los sondeos anteriores a la confirmación
-            p.aceptado.set()
-            return True
-
     def solicitar_pantalla(self, datos, firma):
         if len(datos) not in (PETICION_VIDEO.size, PETICION_SMART.size):
             return 400, None
@@ -789,8 +778,6 @@ class IndicadorModo:
             contexto = datos + reto
             try:
                 self.permiso = PermisoPad(cliente, prueba_pad(llave, b"sesion", contexto), modo)
-                if modo == MODOS["remoto"]:
-                    self.permiso.codigo = reto[:3].hex().upper()
             except (ImportError, OSError):
                 return 424, b""
             return 200, reto + prueba_pad(llave, b"host", contexto)
@@ -2217,19 +2204,11 @@ class Anfitrion:
         ventana.title("OmniControl · Control remoto")
         ventana.resizable(False, False)
         ventana.attributes("-topmost", True)
-        codigo = p.codigo
 
         def terminar():
             indicador.finalizar(p)
             if p is self.solicitud_pad:
                 self.revisar_pad(None)
-
-        def aceptar():
-            if p is self.solicitud_pad and indicador.autorizar_remoto(p):
-                self.mostrar_aviso_remoto(p)
-                self.actualizar_modo_local()
-            else:
-                terminar()
 
         def boton(padre, texto, color, accion):
             b = tk.Button(padre, text=texto, command=accion, font=("Segoe UI", -13, "bold"),
@@ -2240,29 +2219,17 @@ class Anfitrion:
         ventana.protocol("WM_DELETE_WINDOW", terminar)
         ventana.bind("<Escape>", lambda e: terminar())
         fila = tk.Frame(ventana, bg="#edf0ff")
-        if not p.aceptado.is_set():
-            tk.Label(ventana, text="¿Permitir el control remoto?", bg="#edf0ff", fg="#383579",
-                     font=("Segoe UI", -19, "bold")).pack(pady=(18, 7))
-            tk.Label(ventana, text=f"Verifica el código {codigo} en tu navegador.\n"
-                     "Se compartirá la pantalla principal y se permitirá\n"
-                     "usar el mouse, el teclado y el mando de esta PC.",
-                     font=("Segoe UI", -14), bg="#edf0ff", fg="#343967").pack(padx=22)
-            fila.pack(pady=17)
-            boton(fila, "Rechazar", "#ac365c", terminar)
-            boton(fila, "Compartir y permitir", "#6547cc", aceptar)
-            self.raiz.after(60000, lambda: terminar() if self.aviso_remoto is ventana else None)
-        else:
-            ventana.overrideredirect(True)
-            fila.pack(padx=6, pady=5)
-            self.etiqueta_remota = tk.Label(fila, font=("Segoe UI", -13, "bold"), bg="#edf0ff")
-            self.etiqueta_remota.pack(side="left", padx=6)
-            self.pausa_remota = boton(fila, "Pausar", "#6547cc",
-                                      lambda: self.alternar_pausa() if self.solicitud_pad is p else None)
-            boton(fila, "Detener", "#ac365c", terminar)
-            self.rotulo_remoto()
+        ventana.overrideredirect(True)
+        fila.pack(padx=6, pady=5)
+        self.etiqueta_remota = tk.Label(fila, font=("Segoe UI", -13, "bold"), bg="#edf0ff")
+        self.etiqueta_remota.pack(side="left", padx=6)
+        self.pausa_remota = boton(fila, "Pausar", "#6547cc",
+                                  lambda: self.alternar_pausa() if self.solicitud_pad is p else None)
+        boton(fila, "Detener", "#ac365c", terminar)
+        self.rotulo_remoto()
         ventana.update_idletasks()
         x = max(0, (ventana.winfo_screenwidth() - ventana.winfo_reqwidth()) // 2)
-        y = 6 if p.aceptado.is_set() else max(0, (ventana.winfo_screenheight() - ventana.winfo_reqheight()) // 2)
+        y = 6
         ventana.geometry(f"+{x}+{y}")
         ventana.deiconify()
         ventana.lift()

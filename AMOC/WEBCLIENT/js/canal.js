@@ -1,5 +1,5 @@
 // Contrato binario v1 de AMOC_Anfitrion. Todas las cifras multibyte van en orden de red.
-import { video } from './pantalla.js?v=004s1';
+import { video } from './pantalla.js?v=004s2';
 export const csrf = document.querySelector('meta[name="am-csrf"]').content;
 const utf = text => new TextEncoder().encode(text);
 const bytes = (...arrays) => {
@@ -177,7 +177,6 @@ class Channel {
     this.key = await keyOf(await proof(base,'sesion',context));
     if (this.remote) {
       if (typeof createImageBitmap === 'undefined') throw new Error('Actualiza el navegador para ver la pantalla');
-      this.confirmCode = hex(reply.subarray(0,3)).toUpperCase();
       const derive = async (role,op) => crypto.subtle.importKey('raw',
         await proof(this.key,role,Uint8Array.of(this.code)), 'AES-GCM', false, [op]);
       this.videoKey = await derive('video-v1','decrypt');
@@ -281,8 +280,6 @@ class Channel {
     const elapsed = now - start;
     this.latency = this.latency ? this.latency * .75 + elapsed * .25 : elapsed;
     if (this.ready) this.link.notify('Conectado · ' + Math.round(this.latency) + ' ms','ready');
-    else if (this.remote && state === 240) {
-      this.link.notify('Confirma en la PC · ' + this.confirmCode);
-    } else this.link.notify(state === 242 ? 'Pausa en el anfitrión' : 'Esperando al anfitrión');
+    else this.link.notify(state === 242 ? 'Pausa en el anfitrión' : 'Esperando al anfitrión');
   }
 }
