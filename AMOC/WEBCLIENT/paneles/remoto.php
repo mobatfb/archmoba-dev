@@ -1,17 +1,17 @@
 <?php if (!defined('AMOC_WEB')) { http_response_code(404); exit; } ?>
 <section id="remoto" class="panel board" aria-label="Control remoto" hidden>
   <?php headPanel('Control remoto'); ?>
-  <button type="button" id="remote-fss" class="clay" aria-pressed="true" aria-label="FUTUREO SMART STREAM"
-          title="FSS Equilibrado activo · Cambiar a JPEG original">
+  <button type="button" id="remote-fss" class="clay" aria-pressed="false" aria-label="FUTUREO SMART STREAM"
+          title="JPEG original activo · Activar FSS Equilibrado">
     <span aria-hidden="true"></span>FSS
   </button>
   <button id="remote-mode" class="clay primary" title="Cambiar entre mando, mouse y teclado">
-    <span>Modo · Mando</span>
+    <span>Modo · Mouse</span>
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11a9 9 0 0 1 15-6l3 3m0-6v6h-6M21 13a9 9 0 0 1-15 6l-3-3m0 6v-6h6"/></svg>
   </button>
   <div class="remote-desk">
     <div class="remote-side">
-      <div class="remote-game" data-remote="mando">
+      <div class="remote-game" data-remote="mando" hidden>
         <div class="remote-row">
           <button class="clay primary" data-control="L1">L1</button>
           <button class="clay primary" data-control="L2">L2</button>
@@ -32,7 +32,7 @@
           <div class="remote-stick" data-stick="0" aria-label="Palanca izquierda" role="application"><i></i></div>
         </div>
       </div>
-      <div id="remote-pad" data-remote="mouse" aria-label="Panel táctil" hidden>
+      <div id="remote-pad" data-remote="mouse" aria-label="Panel táctil">
         <svg viewBox="0 0 48 48" aria-hidden="true"><rect x="10" y="4" width="28" height="40" rx="14"/><path d="M24 12v7"/></svg>
         <strong>Panel táctil</strong><i hidden></i>
       </div>
@@ -66,7 +66,7 @@
       </div>
     </div>
     <div class="remote-side">
-      <div class="remote-game" data-remote="mando">
+      <div class="remote-game" data-remote="mando" hidden>
         <div class="remote-row">
           <button class="clay remote-blue" data-control="R1">R1</button>
           <button class="clay remote-blue" data-control="R2">R2</button>
@@ -87,11 +87,11 @@
           <button class="clay" data-control="R3">R3</button>
         </div>
       </div>
-      <div class="remote-row remote-start" data-remote="mando">
+      <div class="remote-row remote-start" data-remote="mando" hidden>
         <button class="clay" data-control="select">SELECT</button>
         <button class="clay" data-control="start">START</button>
       </div>
-      <div class="remote-mouse" data-remote="mouse" hidden>
+      <div class="remote-mouse" data-remote="mouse">
         <button class="clay primary" data-action="izquierdo">Izquierdo</button>
         <button class="clay remote-blue" data-action="derecho">Derecho</button>
         <div class="remote-row">
@@ -99,7 +99,7 @@
           <button class="clay" data-action="abajo" aria-label="Desplazar abajo"><i class="symbol abajo"></i></button>
         </div>
       </div>
-      <div class="remote-row remote-speed" data-remote="mouse" hidden>
+      <div class="remote-row remote-speed" data-remote="mouse">
         <button class="clay" aria-label="Disminuir sensibilidad">−</button>
         <strong>60 %</strong>
         <button class="clay" aria-label="Aumentar sensibilidad">+</button>

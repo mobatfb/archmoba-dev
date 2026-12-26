@@ -6,10 +6,13 @@ import { alphabet } from './teclado.js?v=004r1';
 export function remotePanel(send,profiles,switchStream) {
   const fss = $('#remote-fss');
   const smart = () => fss.getAttribute('aria-pressed') === 'true';
+  function setSmart(active) {
+    fss.setAttribute('aria-pressed',String(active));
+    fss.title = active ? 'FSS Equilibrado activo · Cambiar a JPEG original'
+                       : 'JPEG original activo · Activar FSS Equilibrado';
+  }
   fss.addEventListener('click',() => {
-    fss.setAttribute('aria-pressed',String(!smart()));
-    fss.title = smart() ? 'FSS Equilibrado activo · Cambiar a JPEG original'
-                        : 'JPEG original activo · Activar FSS Equilibrado';
+    setSmart(!smart());
     switchStream();
   });
   const panel = $('#remoto'), toggle = $('#remote-mode'), screen = $('#remote-screen');
@@ -17,7 +20,7 @@ export function remotePanel(send,profiles,switchStream) {
   const field = $('#remote-text'), submit = $('#remote-send');
   const ctx = canvas.getContext('2d',{alpha:false});
   const control = gamepad(send,profiles,panel), touch = mouse(send,panel,$('#remote-pad'));
-  const modes = ['mando','mouse','teclado'];
+  const modes = ['mouse','teclado','mando'];
   let index = 0, point, sending = false;
   function reset() {
     touch.reset();
@@ -32,7 +35,11 @@ export function remotePanel(send,profiles,switchStream) {
     toggle.querySelector('span').textContent = 'Modo · ' + current[0].toUpperCase() + current.slice(1);
     for (const group of panel.querySelectorAll('[data-remote]')) group.hidden = group.dataset.remote !== current;
   }
-  mode(0);
+  function defaults() {
+    setSmart(false);
+    mode(0);
+  }
+  defaults();
   toggle.addEventListener('click',() => {
     releaseKeys();
     reset();
@@ -135,5 +142,5 @@ export function remotePanel(send,profiles,switchStream) {
     }
     ctx.drawImage(image,0,0);
   }
-  return {reset,resize,draw,clear,smart};
+  return {reset,resize,draw,clear,smart,defaults};
 }

@@ -29,7 +29,7 @@ Inicio conserva el diseño vertical. El mouse y el teclado usan el formato horiz
 
 ### Botón FSS
 
-El botón **FSS** junto a **Modo** cambia la transmisión sin cerrar la sesión activa. Al cargar la página se activa FSS. Ambos modos muestran el monitor principal con el puntero, sin audio, y conservan las proporciones de la imagen.
+El botón **FSS** junto a **Modo** cambia la transmisión sin cerrar la sesión activa. Al entrar en Control remoto se abre Mouse con FSS desactivado (botón gris). Ambos modos muestran el monitor principal con el puntero, sin audio, y conservan las proporciones de la imagen.
 
 | Botón | Transmisión | Tamaño máximo | FPS objetivo | Calidad JPEG |
 | --- | --- | --- | --- | --- |
@@ -45,7 +45,7 @@ Actualiza juntos el anfitrión y la carpeta web, incluido `js/smart.js`. AMOC tr
 ### Comprobación después de actualizar
 
 - Abre Control remoto y comprueba que se conecte directamente y aparezca la barra de control en la PC.
-- Pulsa **FSS** y comprueba que el botón cambie a gris y el vídeo siga en JPEG original. Vuelve a pulsarlo para regresar a verde sin interrumpir la sesión.
+- Comprueba que el botón FSS esté gris y se muestre el modo Mouse al entrar. Pulsa **FSS** para activar SMART Equilibrado (verde) y vuelve a pulsarlo para regresar a JPEG original sin interrumpir la sesión.
 - Abre el Bloc de notas, toca el área de edición en modo Mouse y envía texto con tildes desde Teclado. Prueba las flechas y el cambio de modo. Comprueba que el movimiento coincida con la imagen al girar el teléfono.
 - Mantén una dirección del mando mientras pausas desde la PC. Comprueba que se suelte, desaparezca la imagen y no se aplique ninguna acción durante la pausa. Reanuda y pulsa **Detener**. Comprueba que la sesión se cierre.
 

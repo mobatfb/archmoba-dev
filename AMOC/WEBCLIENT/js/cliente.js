@@ -5,7 +5,7 @@ import { keyboard } from './teclado.js?v=004r1';
 import { mouse } from './mouse.js?v=004r1';
 import { profiles } from './perfiles.js';
 import { gamepad } from './mando.js?v=004r1';
-import { remotePanel } from './remoto.js?v=004s1';
+import { remotePanel } from './remoto.js?v=004s3';
 
 const app = $('#app');
 let panel = 'inicio', link;
@@ -97,6 +97,7 @@ function go(next) {
   panel = next;
   const page = $('#' + panel);
   page.hidden = false;
+  if (next === 'remoto') remote.defaults();
   if (next === 'perfiles') editor.edit();
   const form = page.querySelector('.form-body');
   if (form) form.scrollTop = 0;
