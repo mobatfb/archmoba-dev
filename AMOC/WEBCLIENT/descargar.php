@@ -8,7 +8,20 @@ if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
     fail('Se requiere GET.', 405);
 }
 
-$archivo = $_GET['archivo'] ?? 'anfitrion';
+// Algunos WebView toman el nombre del último segmento de la URL.
+// Admitir también los enlaces antiguos sin permitir rutas arbitrarias.
+$ruta = $_SERVER['PATH_INFO'] ?? '';
+if ($ruta === '') {
+    $path = explode('?', $_SERVER['REQUEST_URI'] ?? '', 2)[0];
+    $partes = explode('/descargar.php/', $path, 2);
+    $ruta = isset($partes[1]) ? '/' . $partes[1] : '';
+}
+$archivo = match ($ruta) {
+    '/OmniControl.apk' => 'apk',
+    '/AMOC_Anfitrion.py' => 'anfitrion',
+    '' => $_GET['archivo'] ?? 'anfitrion',
+    default => null,
+};
 if ($archivo === 'apk') {
     $nombre = 'OmniControl.apk';
     $tipo = 'application/vnd.android.package-archive';

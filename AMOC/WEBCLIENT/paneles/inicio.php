@@ -51,12 +51,12 @@
         <span>Vibración</span>
         <small>Siente una respuesta al pulsar los botones.</small>
       </button>
-      <a class="clay" href="descargar.php?archivo=apk" download="OmniControl.apk">
+      <a class="clay" href="descargar.php/OmniControl.apk" download="OmniControl.apk">
         <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="3"/><path d="M12 6v9m-4-4 4 4 4-4M11 19h2"/></svg>
         <span>Descargar para Android</span>
         <small>Instala la app en tu celular.</small>
       </a>
-      <a class="clay" href="descargar.php" download="AMOC_Anfitrion.py">
+      <a class="clay" href="descargar.php/AMOC_Anfitrion.py" download="AMOC_Anfitrion.py">
         <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="3"/><path d="M12 6v8m-3-3 3 3 3-3M12 17v4m-5 0h10"/></svg>
         <span>Descargar para PC</span>
         <small>Controla tu computadora desde el celular.</small>

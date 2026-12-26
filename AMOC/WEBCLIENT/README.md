@@ -59,3 +59,15 @@ Usa un hosting de confianza, preferiblemente un subdominio propio para este clie
 La configuración se lee de `config/amoc.json` en la rama principal del repositorio. Si cambia el servidor de AM Link, revisa el destino antes de actualizar `API_ALLOWLIST` en `php/config.php`. El servidor solo acepta el túnel publicado por AM Link y las rutas fijas de `canal.php`.
 
 Los paneles se encuentran en `paneles/`, la comunicación PHP en `php/`, `cuenta.php` y `canal.php`, los eventos y el protocolo en `js/`. Las láminas del cliente Python están integradas en `assets/arte-003b.css` y el diseño en `assets/cliente-003b.css` y `assets/remoto.css`.
+
+## Descargas en WebView
+
+Los enlaces terminan en `OmniControl.apk` y `AMOC_Anfitrion.py`. Si la app fija el nombre al guardar, usa el último segmento de la URL sin añadir extensiones. Android puede numerar las copias repetidas.
+
+Si el hosting no admite rutas adicionales tras un archivo PHP (`PATH_INFO`) y las descargas devuelven 404, añade estas reglas antes de las demás en el `.htaccess` de la carpeta del cliente web:
+
+```apache
+RewriteEngine On
+RewriteRule ^descargar\.php/OmniControl\.apk$ descargar.php?archivo=apk [L]
+RewriteRule ^descargar\.php/AMOC_Anfitrion\.py$ descargar.php?archivo=anfitrion [L]
+```
