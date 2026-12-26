@@ -41,8 +41,8 @@ svg { fill:none; stroke:currentColor; stroke-width:2.2; stroke-linecap:round; st
 }
 .lift:active,.lift.down,.key:active,.key.down { --dy:var(--travel,5px) }
 .lift:active:before,.lift.down:before,.key:active .cap,.key.down .cap { clip-path:inset(0 0 var(--travel,5px) 0) }
-.back { position:relative; flex:none; width:48px; height:38px; --sheet:var(--img-PAD_TECLAS); --travel:3px }
-.symbol { display:block; width:42px; height:34px; background:var(--img-PAD_SIMBOLOS) no-repeat; margin:0 auto 7px }
+.back { position:relative; flex:none; width:48px; height:38px; --sheet:var(--img-pad_teclas); --travel:3px }
+.symbol { display:block; width:42px; height:34px; background:var(--img-pad_simbolos) no-repeat; margin:0 auto 7px }
 .symbol.volver { background-position:-51px -116px; margin-bottom:4px }
 .symbol.silencio { background-position:-3px -2px }
 .symbol.subir { background-position:-3px -40px }
@@ -69,15 +69,15 @@ svg { fill:none; stroke:currentColor; stroke-width:2.2; stroke-linecap:round; st
 .labels .tile .art { top:-1px }
 .labels .tile span { display:block }
 /* Mouse */
-#mouse { background-image:var(--img-PAD_FONDO) }
+#mouse { background-image:var(--img-pad_fondo) }
 #mouse .bar { padding:0 155px 0 150px }
 #pad { position:absolute; left:152px; top:60px; width:496px; height:360px; border-radius:48px; cursor:crosshair; overflow:hidden }
 #pad i { position:absolute; width:26px; height:26px; border-radius:50%; background:#9378ff44;
   box-shadow:inset 1px 2px 5px #8170d975,0 0 0 2px white; transform:translate(-50%,-50%) }
 #pad i.long { background:#dc5b996e }
-.pad-key { width:88px; height:61px; --sheet:var(--img-PAD_TECLAS); --pos:-50px 0 }
+.pad-key { width:88px; height:61px; --sheet:var(--img-pad_teclas); --pos:-50px 0 }
 .pad-key.silencio { --pos:-140px 0 }
-.pad-key.izquierdo,.pad-key.derecho { width:108px; height:183px; --sheet:var(--img-PAD_CLICS); --pos:0 0; border-radius:35px }
+.pad-key.izquierdo,.pad-key.derecho { width:108px; height:183px; --sheet:var(--img-pad_clics); --pos:0 0; border-radius:35px }
 .pad-key.derecho { --pos:-110px 0 }
 .pad-key span { position:absolute; left:0; top:113px; width:100%; text-align:center; font-size:14px; font-weight:700; color:white; text-shadow:0 1px #504db6 }
 .scroll-title { position:absolute; left:682px; width:88px; top:66px; text-align:center; font-size:12px; font-weight:bold }
