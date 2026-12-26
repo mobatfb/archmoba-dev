@@ -19,6 +19,8 @@ STREAM Equilibrado (480x270, 15 FPS, JPEG 50) y el canal JPEG original (960x600,
 El control se cierra al salir del panel o detener el túnel.
 El icono pausa el control. El menú contextual permite terminar la sesión.
 Archivos usa cryptography y muestra ubicaciones y unidades locales accesibles.
+Cámara y Voz requiere autorización local por sesión. Dependencias opcionales:
+py -m pip install cryptography opencv-python cv2-enumerate-cameras sounddevice
 La pestaña Enlace muestra la URL al generarse. La luz verde requiere tanto
 la confirmación de AM Link como la respuesta del anfitrión por el enlace.
 """
@@ -205,6 +207,7 @@ MODOS = {
     "gamepad": bytes([0x03]),
     "remoto": bytes([0x04]),
     "archivos": bytes([0x05]),
+    "camara": bytes([0x06]),
 }
 
 
@@ -777,6 +780,167 @@ class Archivos:
                 return {"offset": inicio, "size": real.st_size}, contenido
 
 
+ABRIR_CAMARA, RUTA_CAMARA, DATOS_CAMARA = "/camara/abrir", "/camara", "/camara/datos"
+
+
+class CamaraVoz:
+    """Los dispositivos se abren únicamente tras la autorización local de esta sesión."""
+    def __init__(self, llave, fin):
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+        from cryptography.exceptions import InvalidTag
+        self.entrada = AESGCM(prueba_pad(llave, b"camara-in", MODOS["camara"]))
+        self.salida = AESGCM(prueba_pad(llave, b"camara-out", MODOS["camara"]))
+        self.error = InvalidTag
+        self.fin, self.lock = fin, Lock()
+        self.numero = self.indice = self.total = 0
+        self.nombre, self.aviso, self.jpg = "", "Buscando cámaras…", b""
+        self.oir = self.hablar = self.permite_audio = False
+        self.audio_error = ""
+        self.micro, self.altavoz = bytearray(), bytearray()
+        self.vence = monotonic() + 45
+
+    def iniciar(self, audio):
+        if self.fin.is_set(): return
+        self.permite_audio = audio
+        self.vence = monotonic() + 10
+        self.iniciado = False
+
+    def activo(self):
+        if monotonic() >= self.vence:
+            self.fin.set()
+        return not self.fin.is_set()
+
+    def video(self):
+        cap = None
+        try:
+            import cv2
+            from cv2_enumerate_cameras import enumerate_cameras
+            # Una sola API evita contar dos veces la misma cámara.
+            lista = list(enumerate_cameras(cv2.CAP_DSHOW))[:255]
+            with self.lock:
+                self.total = len(lista)
+                if not lista:
+                    self.aviso = "No se detectaron cámaras en la PC."
+                    return
+            actual = -1
+            while self.activo():
+                destino = self.indice
+                if actual != destino:
+                    if cap is not None: cap.release()
+                    cap = None
+                    actual = destino
+                    dispositivo = lista[actual]
+                    with self.lock:
+                        self.nombre = dispositivo.name
+                        self.jpg, self.aviso = b"", "Abriendo cámara…"
+                    if not self.activo(): break
+                    try:
+                        cap = cv2.VideoCapture(dispositivo.index, dispositivo.backend)
+                        if cap.isOpened():
+                            cap.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
+                            cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
+                    except cv2.error:
+                        self.aviso = "No se pudo abrir esta cámara. Prueba otra."
+                if not self.activo(): break
+                try:
+                    ok, frame = cap.read() if cap is not None and cap.isOpened() else (False, None)
+                    if ok:
+                        alto, ancho = frame.shape[:2]
+                        escala = min(1, 800 / ancho, 600 / alto)
+                        if escala < 1:
+                            frame = cv2.resize(frame, None, fx=escala, fy=escala)
+                        ok, jpg = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 72])
+                        ok = ok and jpg.size <= 440000
+                except cv2.error:
+                    ok = False
+                with self.lock:
+                    if actual != self.indice: continue
+                    self.jpg = jpg.tobytes() if ok else b""
+                    self.aviso = "" if ok else "Cámara ocupada o sin permiso. Prueba otra cámara."
+                self.fin.wait(.06 if ok else .5)
+        except ImportError:
+            self.aviso = "Instala opencv-python y cv2-enumerate-cameras en la PC."
+        except Exception:
+            self.jpg, self.aviso = b"", "Error de cámara. Revisa el dispositivo y vuelve a conectar."
+        finally:
+            if cap is not None: cap.release()
+
+    def audio(self):
+        # PCM mono, 16 kHz. Descartar lo antiguo en enlaces lentos.
+        def grabar(datos, frames, tiempo, estado):
+            with self.lock:
+                if self.oir and self.activo():
+                    self.micro.extend(datos)
+                    del self.micro[:-32000]
+
+        def reproducir(datos, frames, tiempo, estado):
+            with self.lock:
+                n = min(len(datos), len(self.altavoz)) if self.hablar and self.activo() else 0
+                datos[:] = bytes(self.altavoz[:n]) + bytes(len(datos)-n)
+                del self.altavoz[:n]
+
+        streams = [None, None]
+        try:
+            import sounddevice as sd
+            while self.activo():
+                for i, (abrir, callback, activar) in enumerate((
+                    (sd.RawInputStream, grabar, self.oir),
+                    (sd.RawOutputStream, reproducir, self.hablar))):
+                    if not self.activo(): break
+                    if activar and streams[i] is None:
+                        try:
+                            streams[i] = abrir(samplerate=16000, channels=1, dtype="int16",
+                                               blocksize=640, callback=callback)
+                            streams[i].start()
+                        except Exception:
+                            self.audio_error = "Revisa el micrófono y los altavoces de la PC."
+                            return
+                    elif not activar and streams[i] is not None:
+                        streams[i].close()
+                        streams[i] = None
+                self.fin.wait(.08)
+        except (ImportError, OSError):
+            self.audio_error = "Instala sounddevice en la PC para usar voz."
+        finally:
+            for stream in streams:
+                if stream is not None:
+                    with suppress(Exception): stream.close()
+
+    def atender(self, datos, firma):
+        iv = datos[:12]
+        try:
+            cuerpo = self.entrada.decrypt(iv, datos[12:], b"camara-v1")
+        except self.error:
+            return 403, b""
+        if len(cuerpo) < 2 or len(cuerpo) % 2 or cuerpo[0] > 3: return 400, b""
+        flags, destino = cuerpo[:2]
+        with self.lock:
+            if not self.activo(): return 410, b""
+            self.vence = monotonic() + 10
+            if not self.iniciado:
+                self.iniciado = True
+                Thread(target=self.video, daemon=True).start()
+                if self.permite_audio:
+                    Thread(target=self.audio, daemon=True).start()
+            if destino < self.total and destino != self.indice:
+                self.indice = destino
+                self.jpg, self.nombre, self.aviso = b"", "", "Cambiando cámara…"
+            voz = self.permite_audio and not self.audio_error
+            self.oir, self.hablar = voz and bool(flags & 1), voz and bool(flags & 2)
+            if self.hablar:
+                self.altavoz.extend(cuerpo[2:])
+                del self.altavoz[:-32000]
+            else:
+                self.altavoz.clear()
+            audio = bytes(self.micro) if self.oir else b""
+            self.micro.clear()
+            cab = json.dumps(dict(index=self.indice, count=self.total, name=self.nombre,
+                                  message=self.aviso, audio=voz, warning=self.audio_error,
+                                  size=len(audio)), separators=(",", ":")).encode()
+            bloque = struct.pack("!I",len(cab)) + cab + audio + self.jpg
+        return 200, self.salida.encrypt(iv, bloque, firma)
+
+
 class PermisoPad:
     """Sesión del panel autenticada con la cuenta AM Link."""
     def __init__(self, cliente, llave, modo):
@@ -788,13 +952,18 @@ class PermisoPad:
             self.escritorio = Escritorio(llave)
         elif modo == MODOS["archivos"]:
             self.archivos = Archivos(llave)
-        self.aceptado.set()
+        if modo == MODOS["camara"]:
+            self.camara = CamaraVoz(llave, self.fin)
+        else:
+            self.aceptado.set()
         self.revision = 0
         self.peticion = self.aplicada = 0
         self.contacto = self.ventana = monotonic()
         self.total = 0
 
     def liberar(self):
+        if self.modo == MODOS["camara"]:
+            self.fin.set()
         if self.modo == MODOS["remoto"]:
             self.escritorio.smart = SmartStream()
         if self.mascara and not aplicar_mando(self, 0):
@@ -819,6 +988,8 @@ class PermisoPad:
     def vigente(self, ahora):
         if self.mascara and (ahora - self.ultimo_mando > .85 or _ventana_activa() != self.ventana_juego):
             self.liberar()
+        if self.modo == MODOS["camara"] and not self.camara.activo():
+            return False
         if ahora - self.contacto > 12:
             self.fin.set()
         return not self.fin.is_set()
@@ -954,6 +1125,22 @@ class IndicadorModo:
             if self.permiso:
                 self.permiso.liberar()
 
+    def camara(self, datos, firma):
+        if len(datos) < 30: return 400, b""
+        revision, numero = CAB_ARCHIVO.unpack_from(datos)
+        with self.lock:
+            p = self.permiso
+            if (not p or p.modo != MODOS["camara"] or self.codigo != p.modo
+                    or self.actual != p.cliente or not p.aceptado.is_set()
+                    or p.revision != revision or self.pausa.is_set()
+                    or monotonic() >= self.vence or not p.vigente(monotonic())):
+                return 410, b""
+            if not hmac.compare_digest(firma, prueba_pad(p.llave, b"camara", datos)):
+                return 403, b""
+            if numero <= p.camara.numero: return 409, b""
+            p.camara.numero = numero
+            return p.camara.atender(datos, firma)
+
     def archivos(self, datos, firma):
         if len(datos) < CAB_ARCHIVO.size + 16:
             return 400, b""
@@ -1028,6 +1215,9 @@ class IndicadorModo:
                 llave = llave_teclado(llave)
             elif llave and modo == MODOS["remoto"]:
                 llave = prueba_pad(llave, b"remoto-v1", modo)
+            elif llave and modo == MODOS["camara"]:
+                if self.pausa.is_set(): return 409, b""
+                llave = prueba_pad(llave, b"camara-v1", modo)
             elif llave and modo == MODOS["archivos"]:
                 llave = prueba_pad(llave, b"archivos-v1", modo)
             if not llave or not hmac.compare_digest(firma, prueba_pad(llave, b"inicio", datos)):
@@ -1058,7 +1248,7 @@ class IndicadorModo:
                 self._cerrar_pad()
                 return 410, b""
             try:
-                if modo == MODOS["archivos"]:
+                if modo in (MODOS["archivos"], MODOS["camara"]):
                     if datos != SONDEO: return 400, b""
                     acciones = ()
                 elif modo == MODOS["remoto"]:
@@ -1245,15 +1435,17 @@ class EstadoLocal(BaseHTTPRequestHandler):
     def do_POST(self):
         if self.path not in ("/modo", ABRIR_PAD, RUTA_PAD, ABRIR_MANDO, RUTA_MANDO,
                              ABRIR_TECLADO, RUTA_TECLADO, ABRIR_REMOTO, RUTA_REMOTO, PANTALLA,
-                             ABRIR_ARCHIVOS, RUTA_ARCHIVOS, DATOS_ARCHIVOS):
+                             ABRIR_ARCHIVOS, RUTA_ARCHIVOS, DATOS_ARCHIVOS,
+                             ABRIR_CAMARA, RUTA_CAMARA, DATOS_CAMARA):
             return self.responder(404, cerrar=True)
         largos = self.headers.get_all("Content-Length", [])
-        if (len(largos) != 1 or not re.fullmatch(r"[0-9]{1,4}", largos[0])
+        if (len(largos) != 1 or not re.fullmatch(r"[0-9]{1,5}", largos[0])
                 or "Transfer-Encoding" in self.headers or "Content-Encoding" in self.headers
                 or self.headers.get_content_type() != "application/octet-stream"):
             return self.responder(400, cerrar=True)
         largo = int(largos[0])
         limite = MAX_REMOTO if self.path in (RUTA_REMOTO, DATOS_ARCHIVOS) else MAX_ACCIONES * MOVIMIENTO.size
+        if self.path == DATOS_CAMARA: limite = 32768
         if not 1 <= largo <= limite:
             return self.responder(400, cerrar=True)
         datos = self.rfile.read(largo)
@@ -1270,9 +1462,13 @@ class EstadoLocal(BaseHTTPRequestHandler):
             return self.responder(estado)
         if self.path == PANTALLA:
             return self.transmitir(datos, bytes.fromhex(firma))
+        if self.path == DATOS_CAMARA:
+            return self.responder(*indicador.camara(datos, bytes.fromhex(firma)))
         if self.path == DATOS_ARCHIVOS:
             return self.responder(*indicador.archivos(datos, bytes.fromhex(firma)))
-        if self.path in (ABRIR_ARCHIVOS, RUTA_ARCHIVOS):
+        if self.path in (ABRIR_CAMARA, RUTA_CAMARA):
+            modo = MODOS["camara"]
+        elif self.path in (ABRIR_ARCHIVOS, RUTA_ARCHIVOS):
             modo = MODOS["archivos"]
         elif self.path in (ABRIR_REMOTO, RUTA_REMOTO):
             modo = MODOS["remoto"]
@@ -1282,7 +1478,7 @@ class EstadoLocal(BaseHTTPRequestHandler):
             modo = MODOS["gamepad"]
         else:
             modo = MODOS["mouse"]
-        if self.path in (ABRIR_PAD, ABRIR_MANDO, ABRIR_TECLADO, ABRIR_REMOTO, ABRIR_ARCHIVOS):
+        if self.path in (ABRIR_PAD, ABRIR_MANDO, ABRIR_TECLADO, ABRIR_REMOTO, ABRIR_ARCHIVOS, ABRIR_CAMARA):
             resultado = indicador.abrir_pad(datos, bytes.fromhex(firma), modo)
         else:
             resultado = indicador.lote_pad(self.headers.get("X-AM-Lote", ""), datos,
@@ -2372,6 +2568,9 @@ class Anfitrion:
                 if hypot(x-3.34, y+.2) < 1.17 or hypot(x-6, y+2.75) < 1.17:
                     return tinta
                 return (255, 157, 204)
+        elif codigo == MODOS["camara"]:
+            if hypot(x, y) < 3.4: return blanco
+            if rect(x, y, 9, 6.5, 2): return (173, 138, 255)
         elif codigo == MODOS["archivos"]:
             if rect(x, y-1.2, 9, 5.8, 1.5): return (255, 211, 93)
             if rect(x+4.6, y+5.1, 4.1, 2.1, 1.3): return (255, 164, 65)
@@ -2474,14 +2673,73 @@ class Anfitrion:
     def finalizar_pad(self):
         if self.solicitud_pad and self.tunel:
             self.tunel.indicador.finalizar(self.solicitud_pad)
-        self.solicitud_pad = None
-        self.dibujar()
+        self.revisar_pad(None)
         self.actualizar_bandeja()
+
+    def ventana_camara(self, p):
+        ventana = tk.Toplevel(self.raiz)
+        self.aviso_camara = ventana
+        ventana.title("OmniControl · Cámara y Voz")
+        ventana.attributes("-topmost", True)
+        ventana.resizable(False, False)
+        ventana.configure(bg="#edf0ff", padx=18, pady=14)
+        voz = tk.BooleanVar(master=ventana, value=False)
+        titulo = tk.Label(ventana, text="¿Compartir las cámaras de esta PC?", bg="#edf0ff",
+                          fg="#334585", font=("Segoe UI", 12, "bold"))
+        titulo.pack()
+        detalle = tk.Label(ventana, text="El cliente de AM Link podrá alternar entre todas las cámaras.\n"
+                           "El permiso termina al desconectar.", bg="#edf0ff", fg="#344574", wraplength=350)
+        detalle.pack(pady=8)
+        audio = tk.Checkbutton(ventana, text="Permitir también micrófono y altavoces", variable=voz,
+                               bg="#edf0ff", fg="#344574")
+        audio.pack(pady=5)
+
+        def parar():
+            p.fin.set()
+            if self.solicitud_pad is p: self.finalizar_pad()
+            elif ventana.winfo_exists(): ventana.destroy()
+
+        def mostrar():
+            if self.solicitud_pad is not p or not p.camara.activo():
+                parar()
+                return
+            c = p.camara
+            estado = [c.nombre or c.aviso]
+            if c.oir: estado.append("Micrófono activo")
+            if c.hablar: estado.append("Altavoz activo")
+            detalle.configure(text=" · ".join(estado))
+            ventana.after(300, mostrar)
+
+        def permitir():
+            if (self.solicitud_pad is not p or self.pausa.is_set() or not p.camara.activo()
+                    or p.aceptado.is_set()):
+                parar()
+                return
+            aceptar.destroy()
+            audio.destroy()
+            cancelar.configure(text="Detener transmisión")
+            titulo.configure(text="● Cámara compartida", fg="#b51f50")
+            p.camara.iniciar(voz.get())
+            p.aceptado.set()
+            self.actualizar_modo_local()
+            mostrar()
+
+        cancelar = tk.Button(ventana, text="Rechazar", command=parar, bg="#b72e55", fg="white", padx=12)
+        cancelar.pack(side="left", padx=5, pady=6)
+        aceptar = tk.Button(ventana, text="Compartir", command=permitir, bg="#6042ca", fg="white", padx=12)
+        aceptar.pack(side="right", padx=5, pady=6)
+        ventana.protocol("WM_DELETE_WINDOW", parar)
+        ventana.lift()
 
     def revisar_pad(self, permiso):
         if self.cerrando or (permiso and permiso.fin.is_set()): permiso = None
         if self.solicitud_pad is permiso: return
+        if getattr(self, "aviso_camara", None):
+            self.aviso_camara.destroy()
+            self.aviso_camara = None
         self.solicitud_pad = permiso
+        if permiso and permiso.modo == MODOS["camara"]:
+            self.ventana_camara(permiso)
         self.dibujar()
         self.actualizar_bandeja()
 
@@ -2492,6 +2750,8 @@ class Anfitrion:
     def actualizar_bandeja(self):
         texto = self.nombre_estado
         if self.pausa.is_set(): texto += " · Modo en pausa"
+        elif self.solicitud_pad and self.solicitud_pad.modo == MODOS["camara"]:
+            texto += " · Cámara compartida" if self.solicitud_pad.aceptado.is_set() else " · Solicitud de cámara"
         elif self.solicitud_pad and self.solicitud_pad.modo == MODOS["remoto"]:
             texto += " · Pantalla compartida" if self.solicitud_pad.aceptado.is_set() else " · Solicitud de control"
         elif self.solicitud_pad:

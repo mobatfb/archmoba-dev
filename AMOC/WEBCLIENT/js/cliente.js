@@ -1,6 +1,6 @@
 import { $, releaseKeys } from './pulsaciones.js';
-import { Link } from './canal.js?v=007a';
-import { settings } from './cuenta.js?v=007c';
+import { Link } from './canal.js?v=010a';
+import { settings } from './cuenta.js?v=010a';
 import { keyboard } from './teclado.js?v=004r1';
 import { mouse } from './mouse.js?v=006a';
 import { profiles } from './perfiles.js';
@@ -9,8 +9,15 @@ import { remotePanel } from './remoto.js?v=008b';
 
 import { explorer } from './archivos.js?v=008a';
 
+import { cameraPanel } from './camara.js?v=010a';
+
 const app = $('#app');
 const files = explorer();
+const camera = cameraPanel(() => {
+  if (!link) { go('ajustes'); return false; }
+  link.open('camara');
+  return true;
+},() => { if (link?.active?.panel === 'camara') link.close(); });
 const orientationKey = 'amoc.orientacion.' + new URL('.',location.href).pathname;
 let wide;
 try {
@@ -56,6 +63,7 @@ function status(element,text,style = '') {
   element.title = text;
 }
 function header(text,style) {
+  if (panel === 'camara') camera.status(link?.active,text,style);
   if (panel === 'archivos') files.session(style === 'ready' ? link?.active : null,text);
   if (panel === 'remoto' && style !== 'ready') remote.clear(text);
   if (interactive()) status($('#' + panel + ' .status'),text,style);
@@ -150,10 +158,7 @@ function start() {
 }
 function go(next) {
   if (next === panel) return;
-  if (next === 'camara') {
-    showNote('Cámara y Voz · Próximamente');
-    return;
-  }
+  if (panel === 'camara') camera.stop();
   showOptions(false);
   release();
   if (panel === 'archivos') files.session(null,'');
@@ -177,6 +182,7 @@ const account = settings({
     start();
   },
   async disconnect() {
+    if (panel === 'camara') camera.stop();
     const previous = link;
     link = null;
     header('Conectar AM Link');
@@ -226,6 +232,7 @@ window.addEventListener('keydown',e => {
   // Esc nunca navega. Solo el botón Esc del panel manda esa tecla a Windows.
 });
 function suspend() {
+  if (panel === 'camara') camera.stop();
   release();
   link?.close();
   if (interactive() && link) header('Toca para reanudar');

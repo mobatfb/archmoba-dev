@@ -20,7 +20,7 @@ async function verify(key, role, data, mac) {
   }
 }
 
-const modes = {mouse:1, teclado:2, mando:3, remoto:4, archivos:5};
+const modes = {mouse:1, teclado:2, mando:3, remoto:4, archivos:5, camara:6};
 const faults = {
   400:'Versión incompatible', 401:'Sesión vencida · Recarga la página',
   403:'Cuenta o sesión no válida', 409:'Orden vencida', 410:'Sesión finalizada',
@@ -38,7 +38,8 @@ async function post(ticket, route, body, mac, extra = {}, signal, keepalive = fa
   const mouse = route === 'mouse' || route === 'mouse/abrir' || (route === 'modo' && body[0] === modes.mouse);
   const remote = route.startsWith('remoto') || (route === 'modo' && body[0] === modes.remoto);
   const files = route.startsWith('archivos') || (route === 'modo' && body[0] === modes.archivos);
-  const deadline = mouse || remote || files ? new AbortController() : null;
+  const camera = route.startsWith('camara') || (route === 'modo' && body[0] === modes.camara);
+  const deadline = mouse || remote || files || camera ? new AbortController() : null;
   const cancel = () => deadline.abort();
   let timer;
   if (deadline) {
@@ -52,6 +53,9 @@ async function post(ticket, route, body, mac, extra = {}, signal, keepalive = fa
       headers:{'Content-Type':'application/octet-stream','X-AM-CSRF':csrf,
                'X-AM-Ticket':ticket,'X-AM-Firma':hex(mac),...extra}
     });
+    if (camera && response.status === 424) throw networkError(424,'Instala cryptography en la PC');
+    if (camera && [400,404].includes(response.status)) throw networkError(400,'Actualiza la web y el anfitrión');
+    if (camera && response.status === 410) throw networkError(410,'Sesión de cámara finalizada');
     if (files && response.status === 424) throw networkError(424,'Instala cryptography en la PC');
     if (files && response.status === 400) throw networkError(400,'Actualiza el anfitrión para usar Archivos');
     if (response.status !== (route === 'modo' ? 204 : 200)) throw networkError(response.status);
@@ -115,20 +119,26 @@ class Channel {
   get signal() { return this.controller.signal; }
   async fileRequest(query,signal) {
     if (this.panel !== 'archivos' || !this.ready || this.signal.aborted) throw new Error('Archivos sin conexión');
+    return this.dataRequest(utf(JSON.stringify(query)),signal);
+  }
+  async cameraRequest(plain) {
+    if (this.panel !== 'camara' || !this.ready || this.signal.aborted) throw new Error('Cámara desconectada');
+    return this.dataRequest(plain,this.signal);
+  }
+  async dataRequest(plain,signal) {
     const revision = this.revision, iv = new Uint8Array(12), seq = new DataView(iv.buffer);
     seq.setUint32(0,revision);
     seq.setBigUint64(4,BigInt(++this.fileNumber));
-    const plain = utf(JSON.stringify(query));
-    if (plain.length > 8192 - 28) throw new Error('La ruta es demasiado larga.');
+    if (plain.length > (this.panel === 'camara' ? 32768 : 8192) - 28) throw new Error('Solicitud demasiado larga.');
     const body = bytes(iv,new Uint8Array(await crypto.subtle.encrypt(
-      {name:'AES-GCM',iv,additionalData:utf('archivos-v1')},this.fileOut,plain)));
-    const mac = await proof(this.key,'archivos',body);
+      {name:'AES-GCM',iv,additionalData:utf(this.panel+'-v1')},this.fileOut,plain)));
+    const mac = await proof(this.key,this.panel,body);
     const abort = () => { throw new DOMException('Solicitud cancelada','AbortError'); };
     const check = () => {
       if (signal.aborted || this.signal.aborted || !this.ready || this.revision !== revision) abort();
     };
     check();
-    const reply = await post(this.link.ticket,'archivos/datos',body,mac,{},signal);
+    const reply = await post(this.link.ticket,this.panel+'/datos',body,mac,{},signal);
     const data = new Uint8Array(await crypto.subtle.decrypt(
       {name:'AES-GCM',iv,additionalData:mac},this.fileIn,reply));
     check();
@@ -203,12 +213,12 @@ class Channel {
     const context = bytes(hello,reply.slice(0,24));
     await verify(base,'host',context,reply.subarray(24));
     this.key = await keyOf(await proof(base,'sesion',context));
-    if (this.panel === 'archivos') {
+    if (this.panel === 'archivos' || this.panel === 'camara') {
       this.fileNumber = 0;
       const derive = async (role,op) => crypto.subtle.importKey('raw',
         await proof(this.key,role,Uint8Array.of(this.code)), 'AES-GCM', false, [op]);
-      this.fileOut = await derive('archivos-in','encrypt');
-      this.fileIn = await derive('archivos-out','decrypt');
+      this.fileOut = await derive(this.panel+'-in','encrypt');
+      this.fileIn = await derive(this.panel+'-out','decrypt');
     }
     if (this.remote) {
       if (typeof createImageBitmap === 'undefined') throw new Error('Actualiza el navegador para ver la pantalla');
@@ -218,7 +228,7 @@ class Channel {
       this.inputKey = await derive('entrada-v1','encrypt');
     }
     if (this.signal.aborted) return;
-    this.clock = setInterval(() => this.pump(),this.panel === 'archivos' ? 250 : 16);
+    this.clock = setInterval(() => this.pump(),this.panel === 'archivos' || this.panel === 'camara' ? 250 : 16);
     this.pump();
     this.renew = setInterval(() => {
       l.mode(this.code,++l.order,this.signal).catch(e => this.failureIfCurrent(e));
@@ -275,7 +285,7 @@ class Channel {
     // entre envíos sin mezclarlo con los clics o el desplazamiento de la rueda.
     const interval = this.remote ? Math.max(40,Math.min(220,Math.round(this.latency / 3))) : this.mouse ? Math.max(40,Math.min(400,Math.round(this.latency / 2))) : 16;
     this.next = now + interval;
-    this.poll = now + (this.panel === 'archivos' ? 2000 : this.ready ? (this.mouse ? 1200 : 450) : 300);
+    this.poll = now + (this.panel === 'archivos' || (this.panel === 'camara' && this.ready) ? 2000 : this.ready ? (this.mouse ? 1200 : 450) : 300);
     this.busy++;
     this.exchange(number,batch,body,now).catch(e => {
       if (number >= this.confirmed) this.failureIfCurrent(e);
