@@ -2,7 +2,7 @@ import { $, releaseKeys } from './pulsaciones.js';
 import { Link } from './canal.js?v=003d';
 import { settings } from './cuenta.js?v=003d';
 import { keyboard } from './teclado.js?v=003';
-import { mouse } from './mouse.js?v=003';
+import { mouse } from './mouse.js?v=003e';
 import { profiles } from './perfiles.js';
 import { gamepad } from './mando.js?v=003c';
 

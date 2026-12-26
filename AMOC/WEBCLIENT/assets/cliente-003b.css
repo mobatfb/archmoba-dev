@@ -74,10 +74,17 @@ svg { fill:none; stroke:currentColor; stroke-width:2.2; stroke-linecap:round; st
 /* Mouse */
 #mouse { background-image:var(--img-pad_fondo) }
 #mouse .bar { padding:0 155px 0 150px }
-#pad { position:absolute; left:152px; top:60px; width:496px; height:360px; border-radius:48px; cursor:crosshair; overflow:hidden }
+#pad { position:absolute; left:152px; top:60px; width:496px; height:294px; border-radius:48px 48px 20px 20px; cursor:crosshair; overflow:hidden }
 #pad i { position:absolute; width:26px; height:26px; border-radius:50%; background:#9378ff44;
   box-shadow:inset 1px 2px 5px #8170d975,0 0 0 2px white; transform:translate(-50%,-50%) }
 #pad i.long { background:#dc5b996e }
+.mouse-speed { position:absolute; bottom:39px; left:50%; transform:translateX(-50%);
+  display:flex; align-items:center; gap:14px }
+.mouse-speed .clay { width:72px; height:50px; padding:0 0 5px; font-size:28px; line-height:1; border-radius:18px }
+#speed-value { display:flex; align-items:center; justify-content:center; gap:10px;
+  width:184px; height:40px; border-radius:16px; background:#e8edff; box-shadow:var(--inner);
+  font-size:14px; font-weight:600; color:var(--ink) }
+#speed-value strong { min-width:53px; text-align:right; font-size:17px; color:#5745bb; font-variant-numeric:tabular-nums }
 .pad-key { width:88px; height:61px; --sheet:var(--img-pad_teclas); --pos:-50px 0 }
 .pad-key.silencio { --pos:-140px 0 }
 .pad-key.izquierdo,.pad-key.derecho { width:108px; height:183px; --sheet:var(--img-pad_clics); --pos:0 0; border-radius:35px }

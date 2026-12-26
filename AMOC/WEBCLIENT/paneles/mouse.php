@@ -4,6 +4,11 @@
   <div id="pad" aria-label="Panel táctil. Toca para hacer clic o mantén pulsado para el clic derecho." role="application">
     <i hidden></i>
   </div>
+  <div class="mouse-speed" role="group" aria-label="Sensibilidad del mouse">
+    <button type="button" class="clay" id="speed-down" aria-label="Reducir sensibilidad">−</button>
+    <output id="speed-value" aria-live="polite" aria-atomic="true">Sensibilidad <strong>60 %</strong></output>
+    <button type="button" class="clay" id="speed-up" aria-label="Aumentar sensibilidad">+</button>
+  </div>
   <span class="scroll-title">Scroll</span>
   <?php
     padButton('silencio', 30, 17);

@@ -4,14 +4,40 @@ export function mouse(send) {
   const panel = $('#mouse'), pad = $('#pad'), dot = $('#pad i');
   padButtons(panel,send);
   let point, hold;
+  const slower = $('#speed-down'), faster = $('#speed-up'), value = $('#speed-value strong');
+  const storageKey = 'amoc.mouse.speed.' + new URL('.',location.href).pathname;
+  let speed = 60, remainderX = 0, remainderY = 0;
+  function setSpeed(percent, save = true) {
+    speed = Math.max(10,Math.min(100,percent));
+    remainderX = remainderY = 0;
+    value.textContent = speed + ' %';
+    slower.disabled = speed === 10;
+    faster.disabled = speed === 100;
+    if (save) {
+      try { localStorage.setItem(storageKey,String(speed)); } catch {}
+    }
+  }
+  try {
+    const stored = Number(localStorage.getItem(storageKey));
+    if (stored >= 10 && stored <= 100 && stored % 10 === 0) speed = stored;
+  } catch {}
+  setSpeed(speed,false);
+  slower.addEventListener('click',() => setSpeed(speed - 10));
+  faster.addEventListener('click',() => setSpeed(speed + 10));
+
   const action = name => send(command(name));
   const move = (x,y) => {
-    if (!x && !y) return;
+    // Conservar las fracciones en centésimas para registrar también los movimientos lentos.
+    const totalX = x * speed + remainderX, totalY = y * speed + remainderY;
+    const dx = Math.round(totalX / 100), dy = Math.round(totalY / 100);
+    remainderX = totalX - dx * 100;
+    remainderY = totalY - dy * 100;
+    if (!dx && !dy) return;
     const frame = Uint8Array.of(0x10,0,0,0,0);
     const view = new DataView(frame.buffer);
     const clamp = n => Math.max(-2048,Math.min(2048,n));
-    view.setInt16(1,clamp(x));
-    view.setInt16(3,clamp(y));
+    view.setInt16(1,clamp(dx));
+    view.setInt16(3,clamp(dy));
     send(frame);
   };
   function position(e) {
@@ -30,6 +56,7 @@ export function mouse(send) {
     clearTimeout(hold);
     if (point && pad.hasPointerCapture(point.id)) pad.releasePointerCapture(point.id);
     point = null;
+    remainderX = remainderY = 0;
     dot.hidden = true;
     dot.classList.remove('long');
   }
