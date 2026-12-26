@@ -1,0 +1,2244 @@
+#!/usr/bin/env python3
+"""ArchMoba OmniControl · Anfitrión para Windows 10 y 11.
+
+Python 3.10 o posterior y Tkinter. El pad solo usa la biblioteca estándar. Crear un túnel requiere cloudflared en el PATH.
+Al iniciar se comprueba primero la URL de la cuenta. Si está activa, se usa
+sin crear un túnel local ni modificar la publicación del anfitrión original.
+Arrastra desde los tres puntos o la luz. El engranaje abre Configuración.
+Pulsa el icono bajo la luz para pausar o reanudar el modo local sin cerrar el túnel.
+Las dos barras naranjas indican pausa. Solo este equipo puede quitarla.
+Clic derecho en el indicador o la bandeja para mostrar, minimizar o salir.
+La casilla de Inicio crea o retira un acceso directo del usuario actual.
+La contraseña se guarda con DPAPI tras publicar o verificar un enlace de la cuenta.
+El mismo túnel ofrece GET /, POST /modo y POST /mouse/abrir y /mouse por HTTP persistente.
+El mando usa /mando/abrir y /mando con una sesión propia y teclas de juego.
+El panel Mouse controla el anfitrión al autenticar la cuenta AM Link; no solicita
+confirmación local. El control se cierra al salir del panel Mouse o detener el túnel.
+El icono pausa el control. El menú contextual permite terminar la sesión.
+La pestaña Enlace muestra la URL al generarse. La luz verde requiere tanto
+la confirmación de AM Link como la respuesta del anfitrión por el enlace.
+"""
+import sys
+if sys.platform != "win32":
+    raise SystemExit("Esta edición del anfitrión requiere Windows 10 u 11.")
+
+import struct
+import hashlib
+import hmac
+import json
+import os
+import secrets
+import socket
+import ssl
+import shutil
+import subprocess
+from contextlib import contextmanager, suppress
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from time import monotonic
+from http.client import HTTPException
+from queue import Empty, Queue
+import re
+from threading import Thread, Event, Lock
+import tkinter as tk
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlsplit
+from urllib.request import HTTPRedirectHandler, Request, build_opener, getproxies, proxy_bypass, urlopen
+
+CONFIG_BASE = "https://raw.githubusercontent.com/mobatfb/archmoba-dev/main/config/"
+REMOTE_CONFIG_URL = CONFIG_BASE + "amoc.json"
+GLOBAL_CONFIG_URL = CONFIG_BASE + "global.json"
+APP_NAME = "ArchMoba OmniControl"
+
+
+def leer_json(nombre):
+    """Lee la rama main. La segunda ruta entrega el mismo archivo desde GitHub."""
+    rutas = (REMOTE_CONFIG_URL if nombre == "amoc.json" else GLOBAL_CONFIG_URL,
+             f"https://api.github.com/repos/mobatfb/archmoba-dev/contents/config/{nombre}?ref=main")
+    for indice, ruta in enumerate(rutas):
+        try:
+            solicitud = Request(ruta, headers={
+                "Cache-Control": "no-cache",
+                "Accept": "application/vnd.github.raw+json" if indice else "*/*",
+                "User-Agent": "ArchMoba-OmniControl",
+            })
+            with urlopen(solicitud, timeout=8) as respuesta:
+                datos = respuesta.read(65537)
+            if len(datos) > 65536:
+                raise ValueError("Configuración demasiado grande")
+            config = json.loads(datos.decode("utf-8-sig"))
+            if not isinstance(config, dict):
+                raise ValueError("Se esperaba un objeto JSON")
+            return config
+        except (OSError, HTTPException, ValueError):
+            if indice:
+                raise
+
+
+def leer_configuracion():
+    config = leer_json("amoc.json")
+    # Si la API se centraliza, basta con retirar api_url de amoc.json.
+    general = {} if config.get("api_url") else leer_json("global.json")
+    url = config.get("api_url") or general.get("api_url")
+    if not isinstance(url, str):
+        raise ValueError("Falta api_url")
+    url = url.strip()
+    partes = urlsplit(url)
+    if (partes.scheme != "https" or not partes.hostname or partes.username is not None
+            or partes.query or partes.fragment or partes.port == 0
+            or "\\" in url or not url.isprintable() or any(c.isspace() for c in url)):
+        raise ValueError("Dirección de API inválida")
+    nombre = config.get("app")
+    if not isinstance(nombre, str) or not nombre.strip() or not nombre.isprintable():
+        raise ValueError("Nombre de aplicación inválido")
+    identidad = config.get("app_name", nombre)
+    if (not isinstance(identidad, str) or not 1 <= len(identidad.strip()) <= 100
+            or not identidad.isprintable()):
+        raise ValueError("Identificador de aplicación inválido")
+    version = str(config.get("version", "")).strip()
+    if not version or len(version) > 32 or not version.isprintable():
+        raise ValueError("Versión inválida")
+    for bloque in (general, config):
+        if not isinstance(bloque.get("maintenance", False), bool):
+            raise ValueError("maintenance debe ser un booleano")
+    return {
+        "app": nombre.strip(), "app_name": identidad.strip(), "version": version,
+        "api_url": url, "update_url": config.get("update_url", ""),
+        "maintenance": general.get("maintenance", False) or config.get("maintenance", False),
+    }
+
+
+def consultar_api(cola):
+    try:
+        cola.put((leer_configuracion(), None))
+    except HTTPError as error:
+        cola.put((None, f"No se pudo descargar la configuración (HTTP {error.code})."))
+    except (OSError, HTTPException):
+        cola.put((None, "No se pudo leer la configuración. Revisa tu conexión."))
+    except (ValueError, RecursionError):
+        cola.put((None, "Revisa el formato de amoc.json y la dirección de la API."))
+
+
+def aplicar_configuracion(config):
+    # Se ejecuta en el hilo de la interfaz, sin consultas ni túneles en curso.
+    global APP_NAME
+    APP_NAME = config["app_name"]
+    return f'{config["app"]} · v{config["version"]}'
+
+
+INTERVALO = 30
+PATRON_TUNEL = re.compile(
+    r"https://[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.trycloudflare\.com(?=[\s/|\x1b]|$)",
+    re.I,
+)
+
+
+def endpoint(base):
+    base = base.rstrip("/")
+    return base + ("/amlink" if base.endswith("/api") else "/api/amlink")
+
+
+class SinRedireccion(HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+class ErrorEnlace(Exception):
+    pass
+
+
+def post_amlink(destino, usuario, clave, url=None):
+    # None omite el campo para consultar. Una cadena vacía despublica.
+    datos = {"app_name": APP_NAME, "username": usuario, "password": clave}
+    if url is not None:
+        datos["url_remote"] = url
+    solicitud = Request(destino, data=json.dumps(datos).encode(), method="POST",
+                        headers={"Content-Type": "application/json", "Accept": "application/json",
+                                 "Cache-Control": "no-store"})
+    with build_opener(SinRedireccion()).open(solicitud, timeout=6) as r:
+        resultado = json.loads(r.read(65537))
+    if (not isinstance(resultado, dict) or resultado.get("status") != "success"
+            or "url_remote" not in resultado):
+        raise ValueError("Respuesta de AM Link no válida")
+    return resultado["url_remote"]
+
+
+def capturar_url(proceso, salida, conectado):
+    # Seguir drenando el flujo después de encontrar la dirección.
+    encontrada = False
+    with proceso.stdout as flujo:
+        for linea in flujo:
+            if "registered tunnel connection" in linea.lower():
+                conectado.set()
+            if not encontrada:
+                match = PATRON_TUNEL.search(linea)
+                if match and urlsplit(match.group()).hostname not in {"api.trycloudflare.com", "www.trycloudflare.com"}:
+                    salida.put(match.group().lower())
+                    encontrada = True
+
+
+def terminar_proceso(proceso):
+    if proceso is None or proceso.poll() is not None:
+        return
+    with suppress(OSError, subprocess.TimeoutExpired):
+        proceso.terminate()
+        try:
+            proceso.wait(timeout=2)
+        except subprocess.TimeoutExpired:
+            proceso.kill()
+            proceso.wait(timeout=2)
+
+
+# POST /modo usa un único byte binario, incluido el cero del menú.
+INACTIVO = bytes([0x00])
+MODOS = {
+    "mouse": bytes([0x01]),
+    "teclado": bytes([0x02]),
+    "gamepad": bytes([0x03]),
+    "remoto": bytes([0x04]),
+}
+
+
+# /mouse usa tramas binarias. Movimiento relativo en orden de red, dos int16.
+MOVER = 0x10
+MOVIMIENTO = struct.Struct("!Bhh")
+ACCIONES = {
+    "izquierdo": b"\x11", "derecho": b"\x12",
+    "arriba": b"\x13", "abajo": b"\x14",
+    "subir": b"\x15", "bajar": b"\x16", "silencio": b"\x17",
+}
+PENDIENTE, LISTO, PAUSADO, BLOQUEADO = (bytes([i]) for i in (240, 241, 242, 244))
+
+
+# El cuerpo del POST contiene únicamente acciones binarias concatenadas.
+# La cabecera X-AM-Lote identifica solicitud, revisión y primera acción.
+SONDEO = b"\x00"
+MAX_ACCIONES = 64
+ACUSE = struct.Struct("!cIQ")
+ABRIR_PAD = "/mouse/abrir"
+RUTA_PAD = "/mouse"
+
+
+# Mando v1. Cada bit representa una de las 24 salidas de juego, en este orden.
+# Las direcciones y los botones se pueden mantener a la vez.
+ABRIR_MANDO, RUTA_MANDO = "/mando/abrir", "/mando"
+TECLAS_JUEGO = ("W", "A", "S", "D", "I", "J", "K", "L",
+                 "Arriba", "Izquierda", "Abajo", "Derecha", "Espacio", "X", "R", "E",
+                 "Q", "Z", "C", "F", "G", "V", "Enter", "Esc")
+ESTADO_MANDO = 0x18
+TRAMA_MANDO = struct.Struct("!B3s")
+AUDIO_MANDO = (ACCIONES["subir"], ACCIONES["bajar"], ACCIONES["silencio"])
+
+
+def llave_mando(llave):
+    return prueba_pad(llave, b"mando-v1", MODOS["gamepad"])
+
+
+
+def prueba_pad(llave, rol, datos):
+    return hmac.digest(llave, b"OmniControl/http-pad/v1\0" + rol + b"\0" + datos, "sha256")
+
+
+def firma_lote(llave, lote, datos):
+    return prueba_pad(llave, b"lote", lote.encode("ascii") + b"\0" + datos)
+
+
+def llave_modos(url, clave):
+    sal = ("OmniControl/panel/v1\n" + APP_NAME + "\n" + url).encode("utf-8")
+    return hashlib.pbkdf2_hmac("sha256", clave.encode("utf-8"), sal, 600_000)
+
+
+def firma_modo(llave, orden, codigo):
+    datos = b"POST /modo\n" + orden.encode("ascii") + b"\n" + codigo
+    return hmac.digest(llave, datos, "sha256").hex()
+
+
+class PermisoPad:
+    """Sesión del panel autenticada con la cuenta AM Link."""
+    def __init__(self, cliente, llave, modo):
+        self.modo, self.mascara, self.ventana_juego = modo, 0, None
+        self.ultimo_mando = 0.0
+        self.cliente, self.llave = cliente, llave
+        self.aceptado, self.fin = Event(), Event()
+        self.aceptado.set()
+        self.revision = 0
+        self.peticion = self.aplicada = 0
+        self.contacto = self.ventana = monotonic()
+        self.total = 0
+
+    def liberar(self):
+        if self.mascara and not aplicar_mando(self, 0):
+            if not aplicar_mando(self, 0):
+                self.fin.set()
+        self.revision += 1
+        self.aplicada = 0
+
+    def aplicar(self, trama, ahora):
+        if self.modo == MODOS["gamepad"] and trama[0] == ESTADO_MANDO:
+            self.ultimo_mando = ahora
+            return aplicar_mando(self, int.from_bytes(trama[1:], "big"))
+        return aplicar_pad(trama)
+
+    def vigente(self, ahora):
+        if self.mascara and (ahora - self.ultimo_mando > .85 or _ventana_activa() != self.ventana_juego):
+            self.liberar()
+        if ahora - self.contacto > 12:
+            self.fin.set()
+        return not self.fin.is_set()
+
+
+def separar_acciones(datos):
+    """Validar el lote completo antes de aplicar cualquier acción."""
+    if datos == SONDEO:
+        return []
+    acciones = []
+    i = 0
+    while i < len(datos):
+        if len(acciones) >= MAX_ACCIONES:
+            raise ValueError
+        if datos[i] == MOVER:
+            trama = datos[i:i+MOVIMIENTO.size]
+            if len(trama) != MOVIMIENTO.size:
+                raise ValueError
+            _, dx, dy = MOVIMIENTO.unpack(trama)
+            if max(abs(dx), abs(dy)) > 2048:
+                raise ValueError
+        else:
+            trama = datos[i:i+1]
+            if trama not in ACCIONES.values():
+                raise ValueError
+        acciones.append(trama)
+        i += len(trama)
+    return acciones
+
+
+@contextmanager
+def servicio_local(tunel):
+    with Servicio(("127.0.0.1", 0), EstadoLocal) as servidor:
+        servidor.sesion = secrets.token_hex(16)
+        servidor.indicador = tunel.indicador
+        servidor.parar = tunel.parar
+        Thread(target=servidor.serve_forever, args=(.2,), daemon=True).start()
+        try:
+            yield servidor
+        finally:
+            tunel.indicador.activar(None)
+            servidor.shutdown()
+
+
+class IndicadorModo:
+    """Abre el pad al validar las credenciales firmadas del panel."""
+    def __init__(self, pausa):
+        self.pausa, self.lock = pausa, Lock()
+        self.ordenes, self.inicios = {}, {}
+        self.permiso = self.llave = self.actual = None
+        self.codigo, self.vence = INACTIVO, 0
+
+    def activar(self, llave):
+        with self.lock:
+            self.llave = llave
+            self.ordenes.clear()
+            self.inicios.clear()
+            self._cerrar_pad()
+            self.actual, self.codigo, self.vence = None, INACTIVO, 0
+
+    def recibir(self, codigo, orden, firma):
+        if codigo not in MODOS.values() and codigo != INACTIVO:
+            return 400
+        if not re.fullmatch(r"[0-9a-f]{24}\.[1-9a-f][0-9a-f]{0,15}", orden):
+            return 400
+        if not re.fullmatch(r"[0-9a-f]{64}", firma):
+            return 403
+        cliente, indice = orden.split(".")
+        numero = int(indice, 16)
+        with self.lock:
+            if not self.llave or not hmac.compare_digest(firma, firma_modo(self.llave, orden, codigo)):
+                return 403
+            if numero <= self.ordenes.get(cliente, 0):
+                return 409
+            if cliente not in self.ordenes and len(self.ordenes) >= 4096:
+                return 429
+            self.ordenes[cliente] = numero
+            if codigo != INACTIVO or cliente == self.actual:
+                if cliente != self.actual or codigo != self.codigo or monotonic() >= self.vence:
+                    self._cerrar_pad()
+                self.actual = cliente if codigo != INACTIVO else None
+                self.codigo, self.vence = codigo, monotonic() + 75
+        return 204
+
+    def _cerrar_pad(self):
+        if self.permiso:
+            self.permiso.liberar()
+            self.permiso.fin.set()
+            self.permiso = None
+
+    def finalizar(self, sesion):
+        with self.lock:
+            if sesion is self.permiso:
+                self._cerrar_pad()
+
+    def permiso_actual(self):
+        with self.lock:
+            p = self.permiso
+            if p and (not p.vigente(monotonic()) or monotonic() >= self.vence
+                      or self.actual != p.cliente or self.codigo != p.modo):
+                self._cerrar_pad()
+            return self.permiso
+
+    def alternar_pausa(self):
+        with self.lock:
+            if self.pausa.is_set(): self.pausa.clear()
+            else: self.pausa.set()
+            if self.permiso:
+                self.permiso.liberar()
+
+    def abrir_pad(self, datos, firma, modo):
+        if len(datos) != 36: return 400, b""
+        cliente, numero = datos[:12].hex(), int.from_bytes(datos[12:20], "big")
+        with self.lock:
+            llave = self.llave
+            if llave and modo == MODOS["gamepad"]:
+                llave = llave_mando(llave)
+            if not llave or not hmac.compare_digest(firma, prueba_pad(llave, b"inicio", datos)):
+                return 403, b""
+            if (self.actual != cliente or self.codigo != modo or monotonic() >= self.vence
+                    or self.ordenes.get(cliente) != numero or numero <= self.inicios.get(cliente, 0)):
+                return 409, b""
+            self.inicios[cliente] = numero
+            self._cerrar_pad()
+            reto = secrets.token_bytes(24)
+            contexto = datos + reto
+            self.permiso = PermisoPad(cliente, prueba_pad(llave, b"sesion", contexto), modo)
+            return 200, reto + prueba_pad(llave, b"host", contexto)
+
+    def lote_pad(self, lote, datos, firma, detener, modo):
+        if not re.fullmatch(r"[0-9a-f]{1,16}\.[0-9a-f]{1,8}\.[0-9a-f]{1,16}", lote):
+            return 400, b""
+        numero, revision, primera = (int(x, 16) for x in lote.split("."))
+        with self.lock:
+            p = self.permiso
+            if not p or p.modo != modo or detener.is_set(): return 410, b""
+            if not hmac.compare_digest(firma, firma_lote(p.llave, lote, datos)): return 403, b""
+            ahora = monotonic()
+            if not p.vigente(ahora) or self.actual != p.cliente or self.codigo != p.modo or ahora >= self.vence:
+                self._cerrar_pad()
+                return 410, b""
+            try:
+                acciones = acciones_mando(datos) if modo == MODOS["gamepad"] else separar_acciones(datos)
+            except ValueError: return 400, b""
+            if ahora - p.ventana >= 1: p.ventana, p.total = ahora, 0
+            p.total += 1
+            if p.total > 150: return 429, b""
+            estado = PAUSADO if self.pausa.is_set() else LISTO
+            if numero > p.peticion:
+                p.peticion, p.contacto = numero, ahora
+                if estado == LISTO and revision == p.revision and acciones:
+                    if primera < 1 or primera > p.aplicada + 1: return 409, b""
+                    for indice, trama in enumerate(acciones, primera):
+                        if indice <= p.aplicada: continue
+                        if p.fin.is_set() or detener.is_set(): return 410, b""
+                        if not p.aplicar(trama, ahora):
+                            p.liberar()
+                            p.fin.set()
+                            estado = BLOQUEADO
+                            break
+                        p.aplicada = indice
+            acuse = ACUSE.pack(estado, p.revision, p.aplicada)
+            return 200, acuse + prueba_pad(p.llave, b"acuse", firma + acuse)
+
+    def leer(self):
+        with self.lock:
+            return INACTIVO if self.pausa.is_set() or monotonic() >= self.vence else self.codigo
+
+
+class EstadoLocal(BaseHTTPRequestHandler):
+    """El único contenido público es un estado sin datos de cuenta ni del equipo."""
+    protocol_version = "HTTP/1.1"
+    disable_nagle_algorithm = True
+    server_version = "AMLink"
+    sys_version = ""
+
+    def do_GET(self):
+        if "Transfer-Encoding" in self.headers or self.headers.get_all("Content-Length", ["0"]) != ["0"]:
+            return self.responder(400, cerrar=True)
+        if self.path != "/":
+            self.send_error(404)
+            return
+        contenido = b'{"status":"online"}'
+        self.send_response(200)
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(contenido)))
+        self.send_header("X-AM-Session", self.server.sesion)
+        self.end_headers()
+        self.wfile.write(contenido)
+
+    def responder(self, estado, contenido=b"", cerrar=False):
+        if cerrar:
+            self.close_connection = True
+        self.send_response(estado)
+        self.send_header("Cache-Control", "no-store")
+        if self.close_connection:
+            self.send_header("Connection", "close")
+        if estado != 204:
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Length", str(len(contenido)))
+        self.end_headers()
+        if contenido:
+            self.wfile.write(contenido)
+
+    def do_POST(self):
+        if self.path not in ("/modo", ABRIR_PAD, RUTA_PAD, ABRIR_MANDO, RUTA_MANDO):
+            return self.responder(404, cerrar=True)
+        largos = self.headers.get_all("Content-Length", [])
+        if (len(largos) != 1 or not re.fullmatch(r"[0-9]{1,3}", largos[0])
+                or "Transfer-Encoding" in self.headers or "Content-Encoding" in self.headers
+                or self.headers.get_content_type() != "application/octet-stream"):
+            return self.responder(400, cerrar=True)
+        largo = int(largos[0])
+        if not 1 <= largo <= MAX_ACCIONES * MOVIMIENTO.size:
+            return self.responder(400, cerrar=True)
+        datos = self.rfile.read(largo)
+        if len(datos) != largo:
+            return self.responder(400, cerrar=True)
+        firma = self.headers.get("X-AM-Firma", "")
+        if not re.fullmatch(r"[0-9a-f]{64}", firma):
+            return self.responder(403)
+        if self.server.parar.is_set():
+            return self.responder(410, cerrar=True)
+        indicador = self.server.indicador
+        if self.path == "/modo":
+            estado = indicador.recibir(datos, self.headers.get("X-AM-Orden", ""), firma)
+            return self.responder(estado)
+        modo = MODOS["gamepad"] if self.path in (ABRIR_MANDO, RUTA_MANDO) else MODOS["mouse"]
+        if self.path in (ABRIR_PAD, ABRIR_MANDO):
+            resultado = indicador.abrir_pad(datos, bytes.fromhex(firma), modo)
+        else:
+            resultado = indicador.lote_pad(self.headers.get("X-AM-Lote", ""), datos,
+                                           bytes.fromhex(firma), self.server.parar, modo)
+        self.responder(*resultado)
+
+    def log_message(self, *args):
+        pass
+
+
+class Servicio(ThreadingHTTPServer):
+    request_queue_size = 12
+
+    def service_actions(self):
+        # El servidor revisa las teclas incluso si se interrumpe la conexión o se bloquea Tk.
+        self.indicador.permiso_actual()
+
+    def get_request(self):
+        conexion, direccion = super().get_request()
+        conexion.settimeout(15)
+        return conexion, direccion
+
+
+def url_de_tunel(valor):
+    """Solo se consultan los orígenes HTTPS que puede generar este anfitrión."""
+    if not isinstance(valor, str):
+        return ""
+    url = valor.strip().removesuffix("/").lower()
+    if not PATRON_TUNEL.fullmatch(url):
+        return ""
+    if urlsplit(url).hostname in {"api.trycloudflare.com", "www.trycloudflare.com"}:
+        return ""
+    return url
+
+
+FALLO_DNS = "Windows no pudo resolver el dominio del enlace."
+
+
+def consultar_dns_actual(url):
+    """Volver a consultar solo este nombre en los DNS configurados en Windows."""
+    host = urlsplit(url_de_tunel(url)).hostname
+    if not host:
+        return None
+    try:
+        if getproxies().get("https") and not proxy_bypass(host):
+            return None
+        dns = ct.WinDLL("dnsapi.dll")
+        consultar = funcion(dns, "DnsQuery_W", wt.LONG, wt.LPCWSTR, wt.WORD, wt.DWORD,
+                            PUNTERO, ct.POINTER(PUNTERO), PUNTERO)
+        liberar = funcion(dns, "DnsFree", None, PUNTERO, ct.c_int)
+        # DNS_QUERY_BYPASS_CACHE | DNS_QUERY_TREAT_AS_FQDN. No vaciar la caché
+        # del sistema ni modificar el DNS, el proxy o la verificación HTTPS.
+        for tipo in (1, 28):  # A, AAAA
+            registros = PUNTERO()
+            try:
+                codigo = consultar(host, tipo, 0x0008 | 0x1000, None, ct.byref(registros), None)
+            finally:
+                if registros.value:
+                    liberar(registros, 1)  # DnsFreeRecordList
+            if codigo != 9501:  # Solo probar AAAA cuando no hay registros A.
+                return codigo
+        return codigo
+    except (AttributeError, OSError, ValueError):
+        return None
+
+
+def comprobar_enlace(url, sesion=None):
+    """Solo GET de estado, sin credenciales. Si somos el origen, exigir nuestra sesión."""
+    if not url_de_tunel(url):
+        return "Dirección de túnel no válida."
+    try:
+        solicitud = Request(url + "/", headers={
+            "Cache-Control": "no-cache", "Accept": "application/json",
+            "User-Agent": "ArchMoba-OmniControl",
+        })
+        with build_opener(SinRedireccion()).open(solicitud, timeout=5) as r:
+            if r.status != 200:
+                return f"El enlace respondió HTTP {r.status}."
+            recibido = r.headers.get("X-AM-Session", "")
+            if not re.fullmatch(r"[a-f0-9]{32}", recibido):
+                return "La respuesta no contiene una sesión válida."
+            if sesion is not None and recibido != sesion:
+                raise ErrorEnlace("El enlace respondió con otra sesión. Se cerró el túnel local.")
+            # Una página de error o de bienvenida con HTTP 200 no basta.
+            contenido = r.read(2049)
+            if len(contenido) > 2048:
+                return "La respuesta de estado es demasiado grande."
+            try:
+                estado = json.loads(contenido)
+            except (ValueError, RecursionError):
+                return "El enlace no devolvió el estado de OmniControl."
+            if not isinstance(estado, dict) or estado.get("status") != "online":
+                return "El anfitrión no está en línea."
+            return ""
+    except HTTPError as error:
+        error.close()
+        return f"El enlace respondió HTTP {error.code}."
+    except (OSError, HTTPException, ValueError) as error:
+        causa = error.reason if isinstance(error, URLError) else error
+        if isinstance(causa, socket.gaierror):
+            if solicitud.has_proxy() or getattr(solicitud, "_tunnel_host", None):
+                return "No se pudo resolver el proxy HTTPS. Revisa la conexión."
+            return FALLO_DNS
+        if isinstance(causa, ssl.SSLError):
+            return "Este equipo no pudo verificar la conexión TLS."
+        if isinstance(causa, TimeoutError):
+            return "El enlace no respondió en 5 s."
+        return "Este equipo no pudo abrir el enlace."
+
+
+def sondear_enlace(url, sesion, fin, resultados, conectado):
+    """El registro y la comprobación pública son independientes de AM Link."""
+    # La URL puede imprimirse antes de que el túnel esté registrado.
+    # Espera acotada por si esta versión de cloudflared no emite el mensaje.
+    limite = monotonic() + 6
+    while not conectado.is_set() and monotonic() < limite:
+        if fin.wait(.2):
+            return
+    if fin.wait(2):
+        return
+
+    demora = 3
+    desde_fallo = None
+    while not fin.is_set():
+        codigo = None
+        if desde_fallo is not None:
+            codigo = consultar_dns_actual(url)
+            if fin.is_set():
+                return
+        try:
+            problema = comprobar_enlace(url, sesion)
+        except ErrorEnlace as error:
+            resultados.put(error)
+            return
+        pausa = demora if problema else INTERVALO
+        if problema == FALLO_DNS:
+            if desde_fallo is None:
+                desde_fallo = monotonic()
+            if monotonic() - desde_fallo < 60:
+                problema = f"DNS pendiente. Reintento en {pausa} s."
+            elif codigo == 0:
+                problema = "El DNS respondió, pero Windows aún no abre el dominio. Revisa la red."
+            else:
+                detalle = f" ({codigo})" if codigo is not None else ""
+                problema = f"DNS sin resolver{detalle}. Prueba el enlace en otra red."
+        else:
+            desde_fallo = None
+        resultados.put(problema)
+        if fin.wait(pausa):
+            return
+        demora = min(INTERVALO, demora * 2) if problema else 3
+
+
+class Tunel(Thread):
+    def __init__(self, destino, usuario, clave, pausa):
+        super().__init__(daemon=True)
+        self.destino = destino
+        self.usuario = usuario
+        self.clave = clave
+        self.parar = Event()
+        self.mensajes = Queue()
+        self.indicador = IndicadorModo(pausa)
+        self.proceso = None
+        self.usa_existente = False
+        self.publicado = None
+        self.pendiente = None
+        self.otro = False
+        self.inicial = None
+        self.detalle_405 = ""
+        self.consulta_previa = ""
+
+    @property
+    def permiso(self):
+        return self.indicador.permiso_actual()
+
+    def avisar(self, texto, url="", estado="Conectando"):
+        # Una URL copiable todavía puede estar pendiente de publicación.
+        self.mensajes.put((texto, url, estado))
+
+    def api(self, url=None):
+        # Las tres operaciones utilizan el mismo POST. Solo se registra la
+        # etapa y el método admitido, nunca el cuerpo ni las credenciales.
+        if url is None:
+            etapa = "al consultar sin URL"
+        elif url == "":
+            etapa = "al retirar la URL"
+        else:
+            etapa = "al publicar con URL. Consulta previa " + self.consulta_previa
+        try:
+            return post_amlink(self.destino, self.usuario, self.clave, url)
+        except HTTPError as error:
+            if error.code == 405:
+                cabeceras = error.headers or {}
+                permitidos = cabeceras.get("Allow", "").upper().split(",")
+                conocidos = ("GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
+                metodos = [m.strip() for m in permitidos if m.strip() in conocidos]
+                detalle = "Allow: " + ", ".join(metodos) if metodos else "Sin cabecera Allow"
+                self.detalle_405 = f"AM Link HTTP 405 {etapa}. {detalle}."
+            raise
+
+    def retirar(self):
+        # Evita retirar una dirección distinta publicada desde otro equipo.
+        if self.usa_existente or self.otro or not (self.publicado or self.pendiente):
+            return True
+        try:
+            actual = self.api()
+            if actual is not None and actual in (self.publicado, self.pendiente):
+                if self.api("") not in (None, ""):
+                    return False
+            elif actual:
+                self.otro = True
+            self.publicado = self.pendiente = self.inicial = None
+            return True
+        except (OSError, HTTPException, ValueError):
+            return False
+
+    def consultar_actual(self):
+        try:
+            actual = self.api()
+            self.consulta_previa = "aceptada"
+            return actual
+        except HTTPError as error:
+            if error.code == 404 and not self.publicado:
+                self.consulta_previa = "HTTP 404"
+                return None  # El primer envío con URL registra la cuenta.
+            raise
+
+    def usar_enlace_guardado(self):
+        """Permanecer en modo de consulta mientras sirva el enlace de la cuenta."""
+        self.inicial = self.consultar_actual()
+        verificado = ""
+        while self.inicial and not self.parar.is_set():
+            url = url_de_tunel(self.inicial)
+            if not url:
+                # No abrir destinos arbitrarios devueltos por la API.
+                self.usa_existente = False
+                return
+            if url != verificado:
+                self.avisar("Comprobando el enlace de la cuenta…", estado="Verificando")
+
+            for intento in range(1, 4):
+                if self.parar.is_set():
+                    return
+                problema = comprobar_enlace(url)
+                if self.parar.is_set():
+                    return
+                if not problema:
+                    break
+                if intento < 3:
+                    dns_pendiente = problema == FALLO_DNS
+                    aviso = "Comprobando DNS." if dns_pendiente else problema
+                    self.avisar(f"{aviso} Intento {intento} de 3.", estado="Verificando")
+                    if self.parar.wait(3 * intento if dns_pendiente else 2):
+                        return
+                    if dns_pendiente:
+                        consultar_dns_actual(url)
+            if problema:
+                # publicar() volverá a consultar la cuenta antes de reemplazar
+                # el enlace para detectar si cambió durante la comprobación.
+                self.usa_existente = False
+                self.avisar("El enlace no está disponible. Preparando uno nuevo…")
+                return
+
+            # No atribuir a este proceso la propiedad de una URL externa.
+            # publicado y pendiente se reservan para el túnel creado localmente.
+            self.usa_existente = True
+            if url != verificado or intento > 1:
+                self.avisar("Enlace activo. El túnel sigue en el equipo que lo abrió.",
+                            url, "Reutilizado")
+            verificado = url
+            if self.parar.wait(INTERVALO):
+                return
+            # POST de lectura sin url_remote. Nunca actualizar otro anfitrión.
+            actual = self.consultar_actual()
+            if not actual:
+                raise ErrorEnlace("El enlace se retiró de AM Link. Se cerró la conexión.")
+            self.inicial = actual
+
+    def publicar(self, url):
+        actual = self.consultar_actual()
+        esperado = self.publicado if self.publicado else self.inicial
+        if actual != esperado and not (self.pendiente and actual == self.pendiente):
+            self.otro = True
+            raise ErrorEnlace("Cambió la publicación en otro equipo. Se detuvo este túnel.")
+        if self.parar.is_set() or self.proceso.poll() is not None:
+            return
+        self.pendiente = url
+        if self.api(url) != url:
+            raise ValueError("La API no confirmó la URL.")
+        self.inicial = None
+        self.publicado, self.pendiente = url, None
+
+    def iniciar_proceso(self, ejecutable, origen):
+        self.avisar("Creando el túnel de Cloudflare…")
+        entorno = os.environ.copy()
+        for k in ("AMLINK_USERNAME", "AMLINK_PASSWORD", "TUNNEL_TOKEN", "TUNNEL_TOKEN_FILE"):
+            entorno.pop(k, None)
+        self.proceso = subprocess.Popen(
+            [ejecutable, "tunnel", "--no-autoupdate", "--url", origen],
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            text=True, encoding="utf-8", errors="replace", bufsize=1, env=entorno,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        try:
+            asociar_proceso(self.proceso.pid)
+        except OSError:
+            terminar_proceso(self.proceso)
+            raise ErrorEnlace("No se pudo vincular cloudflared a la sesión de Windows.")
+        salida = Queue()
+        self.conectado = Event()
+        Thread(target=capturar_url, args=(self.proceso, salida, self.conectado),
+               daemon=True).start()
+        limite = monotonic() + 50
+        while not self.parar.is_set() and self.proceso.poll() is None and monotonic() < limite:
+            try:
+                return salida.get(timeout=.3)
+            except Empty:
+                continue
+        return None
+
+    def vigilar(self, url, sesion):
+        # La dirección procede de cloudflared. Publicar sin esperar a que el
+        # DNS de este equipo resuelva un dominio que acaba de crearse.
+        self.avisar("URL disponible en Enlace. Publicando en AM Link…", url, "Generado")
+        fin = Event()
+        resultados = Queue()
+        problema = "Verificando acceso desde este equipo…"
+        confirmado = False
+        aviso_api = ""
+        espera = 4
+        proxima = 0
+        try:
+            while not self.parar.is_set() and self.proceso.poll() is None:
+                cambio = False
+                try:
+                    while True:
+                        resultado = resultados.get_nowait()
+                        if isinstance(resultado, ErrorEnlace):
+                            raise resultado
+                        cambio = cambio or problema != resultado
+                        problema = resultado
+                except Empty:
+                    pass
+
+                if monotonic() >= proxima:
+                    try:
+                        self.publicar(url)
+                        if self.parar.is_set() or self.proceso.poll() is not None:
+                            break
+                        if not confirmado:
+                            confirmado = True
+                            Thread(target=sondear_enlace,
+                                   args=(url, sesion, fin, resultados, self.conectado),
+                                   daemon=True).start()
+                        aviso_api = ""
+                        pausa = INTERVALO
+                        espera = 4
+                    except HTTPError as error:
+                        error.close()
+                        if error.code in (401, 403, 422):
+                            self.pendiente = None
+                            raise ErrorEnlace(f"AM Link HTTP {error.code}. Revisa los datos de la cuenta.")
+                        if error.code in (404, 405) or 300 <= error.code < 400:
+                            self.pendiente = None
+                            if error.code == 405:
+                                raise ErrorEnlace(self.detalle_405) from error
+                            raise ErrorEnlace(f"AM Link HTTP {error.code}. Revisa la configuración del servidor.")
+                        pausa = 65 if error.code == 429 else espera
+                        aviso_api = f"AM Link HTTP {error.code}. Reintento en {pausa} s."
+                        espera = min(60, espera * 2)
+                    except (OSError, HTTPException, ValueError):
+                        pausa = espera
+                        aviso_api = f"AM Link no confirmó la URL. Reintento en {pausa} s."
+                        espera = min(60, espera * 2)
+                    proxima = monotonic() + pausa
+                    cambio = True
+
+                if cambio:
+                    if aviso_api:
+                        self.avisar(aviso_api, url, "Sin confirmar")
+                    elif problema:
+                        self.avisar("Publicado. " + problema, url, "Publicado")
+                    else:
+                        self.avisar("AM Link y acceso público confirmados.", url, "En línea")
+                self.parar.wait(.4)
+        finally:
+            # Ningún resultado de un túnel anterior pasa a la nueva sesión.
+            fin.set()
+        return confirmado
+
+    def run(self):
+        mensaje = "Túnel detenido"
+        try:
+            self.avisar("Consultando el enlace de la cuenta en AM Link…", estado="Verificando")
+            try:
+                self.usar_enlace_guardado()
+            except HTTPError as error:
+                if error.code == 405:
+                    raise ErrorEnlace(self.detalle_405) from error
+                if error.code in (401, 403):
+                    raise ErrorEnlace("Usuario o contraseña incorrectos.") from error
+                raise ErrorEnlace(f"AM Link respondió con HTTP {error.code}.") from error
+            except (OSError, ValueError, HTTPException) as error:
+                raise ErrorEnlace("No se pudo consultar AM Link. Revisa la conexión.") from error
+            if self.parar.is_set():
+                if self.usa_existente:
+                    mensaje = "Desconectado. El túnel original sigue en su equipo."
+                return
+            ejecutable = shutil.which("cloudflared")
+            if not ejecutable:
+                raise ErrorEnlace("No hay enlace activo. Para crear uno, instala cloudflared.")
+            with servicio_local(self) as servidor:
+                origen = f"http://127.0.0.1:{servidor.server_port}"
+                espera = 3
+                try:
+                    while not self.parar.is_set():
+                        url = self.iniciar_proceso(ejecutable, origen)
+                        try:
+                            if url:
+                                self.indicador.activar(llave_modos(url_de_tunel(url), self.clave))
+                            confirmado = bool(url) and self.vigilar(url, servidor.sesion)
+                        finally:
+                            self.indicador.activar(None)
+                        terminar_proceso(self.proceso)
+                        if self.parar.is_set():
+                            break
+                        if confirmado:
+                            espera = 3
+                        self.avisar("Túnel interrumpido. Retirando la URL anterior…")
+                        self.retirar()
+                        if self.otro:
+                            raise ErrorEnlace("Hay otro enlace publicado para esta cuenta.")
+                        self.avisar(f"Reiniciando Cloudflare en {espera} s…")
+                        self.parar.wait(espera)
+                        espera = min(60, espera*2)
+                finally:
+                    terminar_proceso(self.proceso)
+                    permiso = self.permiso
+                    if permiso:
+                        permiso.fin.set()
+        except ErrorEnlace as error:
+            mensaje = str(error)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            mensaje = "No se pudo iniciar el servicio. Revisa cloudflared y los permisos."
+        finally:
+            terminar_proceso(self.proceso)
+            fallo_previo = self.detalle_405
+            self.detalle_405 = ""
+            if not self.retirar():
+                mensaje = fallo_previo or self.detalle_405 or "Túnel cerrado. La API no confirmó la despublicación."
+            self.clave = None
+            self.avisar(mensaje)
+
+
+# El escritorio y las entradas se manejan con las API nativas de Windows.
+import ctypes as ct
+from ctypes import wintypes as wt
+from math import cos, sin, tau, hypot
+from time import sleep
+import uuid
+
+NOMBRE = "ArchMoba OmniControl - Anfitrión"
+ANCHO, ALTO = 25, 80
+ANCHO_CONFIG, ALTO_CONFIG = 200, 250
+PROGRAMA = Path(__file__).resolve()
+CONGELADO = getattr(sys, "frozen", False)
+DIRECTORIO = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "ArchMobaOmniControl"
+CUENTA = DIRECTORIO / "anfitrion.dat"
+POSICION = DIRECTORIO / "posicion.json"
+PUNTERO = ct.c_void_p
+RESULTADO = ct.c_ssize_t
+WP = ct.c_size_t
+LP = ct.c_ssize_t
+U = ct.WinDLL("user32", use_last_error=True)
+K = ct.WinDLL("kernel32", use_last_error=True)
+S = ct.WinDLL("shell32", use_last_error=True)
+C = ct.WinDLL("crypt32", use_last_error=True)
+OLE = ct.WinDLL("ole32", use_last_error=True)
+
+
+def funcion(lib, nombre, retorno, *args):
+    f = getattr(lib, nombre)
+    f.restype, f.argtypes = retorno, args
+    return f
+
+
+# Interfaz de Windows. Las banderas de entrada se definen localmente.
+class MovimientoWindows(ct.Structure):
+    _fields_ = [("dx", wt.LONG), ("dy", wt.LONG), ("datos", wt.DWORD),
+                ("flags", wt.DWORD), ("tiempo", wt.DWORD), ("extra", ct.c_size_t)]
+
+
+class MultimediaWindows(ct.Structure):
+    _fields_ = [("vk", wt.WORD), ("scan", wt.WORD), ("flags", wt.DWORD),
+                ("tiempo", wt.DWORD), ("extra", ct.c_size_t)]
+
+
+class DatosEntrada(ct.Union):
+    _fields_ = [("mouse", MovimientoWindows), ("media", MultimediaWindows)]
+
+
+class EntradaWindows(ct.Structure):
+    _fields_ = [("tipo", wt.DWORD), ("datos", DatosEntrada)]
+
+
+_enviar_entrada = funcion(U, "SendInput", wt.UINT, wt.UINT, ct.POINTER(EntradaWindows), ct.c_int)
+_MULTIMEDIA = {ACCIONES["subir"]: 0xAF, ACCIONES["bajar"]: 0xAE, ACCIONES["silencio"]: 0xAD}
+
+
+def aplicar_pad(paquete):
+    def mouse(flags, dx=0, dy=0, rueda=0):
+        dato = MovimientoWindows(dx, dy, rueda & 0xffffffff, flags, 0, 0)
+        return EntradaWindows(0, DatosEntrada(mouse=dato))
+
+    if len(paquete) == MOVIMIENTO.size and paquete[0] == MOVER:
+        _, dx, dy = MOVIMIENTO.unpack(paquete)
+        if max(abs(dx), abs(dy)) > 2048:
+            raise ValueError("Movimiento fuera de rango")
+        entradas = [mouse(0x0001, dx, dy)]
+    elif paquete == ACCIONES["izquierdo"]:
+        entradas = [mouse(0x0002), mouse(0x0004)]
+    elif paquete == ACCIONES["derecho"]:
+        entradas = [mouse(0x0008), mouse(0x0010)]
+    elif paquete in (ACCIONES["arriba"], ACCIONES["abajo"]):
+        entradas = [mouse(0x0800, rueda=120 if paquete == ACCIONES["arriba"] else -120)]
+    elif paquete in _MULTIMEDIA:
+        # VK_VOLUME_MUTE alterna el estado real del dispositivo de salida.
+        tecla = _MULTIMEDIA[paquete]
+        entradas = [EntradaWindows(1, DatosEntrada(media=MultimediaWindows(tecla, 0, f, 0, 0)))
+                    for f in (0x0001, 0x0003)]
+    else:
+        raise ValueError("Acción de pad desconocida")
+    n = len(entradas)
+    lote = (EntradaWindows * n)(*entradas)
+    enviados = _enviar_entrada(n, lote, ct.sizeof(EntradaWindows))
+    if enviados == 1 and n == 2:
+        _enviar_entrada(1, ct.byref(lote[1]), ct.sizeof(EntradaWindows))
+    return enviados == n
+
+
+# Solo las 24 salidas de juego. Los códigos y banderas de Windows se resuelven aquí.
+_VK_JUEGO = {"Arriba": 0x26, "Izquierda": 0x25, "Abajo": 0x28, "Derecha": 0x27,
+             "Espacio": 0x20, "Enter": 0x0D, "Esc": 0x1B}
+_mapa_tecla = funcion(U, "MapVirtualKeyW", wt.UINT, wt.UINT, wt.UINT)
+_ventana_activa = funcion(U, "GetForegroundWindow", wt.HWND)
+
+
+def aplicar_mando(p, mascara):
+    """Aplicar solo los cambios, soltando antes las direcciones anteriores."""
+    if mascara == p.mascara:
+        return True
+    if mascara and not p.mascara:
+        p.ventana_juego = _ventana_activa()
+        if not p.ventana_juego:
+            return False
+    cambios = []
+    for soltar in (True, False):
+        bits = p.mascara & ~mascara if soltar else mascara & ~p.mascara
+        for i, nombre in enumerate(TECLAS_JUEGO):
+            bit = 1 << i
+            if not bits & bit:
+                continue
+            vk = ord(nombre) if len(nombre) == 1 else _VK_JUEGO[nombre]
+            scan = _mapa_tecla(vk, 0)
+            flags = (0x0001 if 0x25 <= vk <= 0x28 else 0) | (0x0002 if soltar else 0)
+            if scan:
+                flags |= 0x0008
+            tecla = MultimediaWindows(0 if scan else vk, scan, flags, 0, 0)
+            cambios.append((bit, EntradaWindows(1, DatosEntrada(media=tecla))))
+    n = len(cambios)
+    bloque = (EntradaWindows * n)(*(tecla for _, tecla in cambios))
+    enviados = _enviar_entrada(n, bloque, ct.sizeof(EntradaWindows))
+    for bit, _ in cambios[:enviados]:
+        p.mascara ^= bit
+    return enviados == n
+
+
+def acciones_mando(datos):
+    if datos == SONDEO:
+        return []
+    resultado = []
+    i = 0
+    while i < len(datos):
+        if len(resultado) >= MAX_ACCIONES:
+            raise ValueError
+        if datos[i] == ESTADO_MANDO:
+            trama = datos[i:i+TRAMA_MANDO.size]
+            if len(trama) != TRAMA_MANDO.size:
+                raise ValueError
+        elif datos[i:i+1] in AUDIO_MANDO:
+            trama = datos[i:i+1]
+        else:
+            raise ValueError
+        resultado.append(trama)
+        i += len(trama)
+    return resultado
+
+
+
+def exigir(valor):
+    if not valor:
+        raise ct.WinError(ct.get_last_error())
+    return valor
+
+
+def escribir(ruta, contenido):
+    ruta.parent.mkdir(parents=True, exist_ok=True)
+    temporal = ruta.with_suffix(".tmp")
+    temporal.write_bytes(contenido)
+    os.replace(temporal, ruta)
+
+
+class Blob(ct.Structure):
+    _fields_ = [("n", wt.DWORD), ("p", PUNTERO)]
+
+
+def proteger(datos, guardar):
+    """DPAPI vinculada al usuario actual, sin credenciales en texto plano en disco."""
+    memoria = ct.create_string_buffer(datos)
+    entrada = Blob(len(datos), ct.addressof(memoria))
+    salida = Blob()
+    nombre = "CryptProtectData" if guardar else "CryptUnprotectData"
+    ejecutar = funcion(C, nombre, wt.BOOL, ct.POINTER(Blob), PUNTERO,
+                       PUNTERO, PUNTERO, PUNTERO, wt.DWORD, ct.POINTER(Blob))
+    try:
+        exigir(ejecutar(ct.byref(entrada), None, None, None, None, 1, ct.byref(salida)))
+        return ct.string_at(salida.p, salida.n)
+    finally:
+        ct.memset(memoria, 0, len(datos))
+        if salida.p:
+            ct.memset(salida.p, 0, salida.n)
+            funcion(K, "LocalFree", PUNTERO, PUNTERO)(salida.p)
+
+
+def guardar_cuenta(destino, usuario, clave, conectar):
+    datos = {"app": APP_NAME, "api": destino, "usuario": usuario,
+             "clave": clave, "conectar": conectar}
+    escribir(CUENTA, proteger(json.dumps(datos).encode("utf-8"), True))
+
+
+def leer_cuenta(destino):
+    if not CUENTA.is_file():
+        return None
+    datos = json.loads(proteger(CUENTA.read_bytes(), False))
+    if datos["api"] != destino or datos["app"] != APP_NAME:
+        raise ErrorEnlace("Cambió el servidor o la aplicación. Verifica la configuración antes de iniciar sesión.")
+    return datos
+
+
+def carpeta_inicio():
+    ruta = ct.create_unicode_buffer(260)
+    obtener = funcion(S, "SHGetFolderPathW", ct.c_long, PUNTERO, ct.c_int,
+                      PUNTERO, wt.DWORD, wt.LPWSTR)
+    if obtener(None, 7, None, 0, ruta) < 0 or not ruta.value:
+        raise OSError("No se pudo localizar la carpeta Inicio.")
+    return Path(ruta.value) / (NOMBRE + ".lnk")
+
+
+def ejecutable():
+    exe = Path(sys.executable)
+    if not CONGELADO and exe.with_name("pythonw.exe").is_file():
+        exe = exe.with_name("pythonw.exe")
+    return str(exe)
+
+
+def argumentos():
+    return [] if CONGELADO else [str(PROGRAMA)]
+
+
+def crear_acceso(ruta):
+    """Acceso directo de Inicio por usuario mediante IShellLinkW e IPersistFile."""
+    def guid(valor):
+        return (ct.c_ubyte * 16).from_buffer_copy(uuid.UUID(valor).bytes_le)
+
+    def comprobar(hr):
+        if hr < 0:
+            raise OSError(f"Error de Windows 0x{hr & 0xffffffff:08X}")
+
+    def metodo(objeto, indice, *tipos):
+        tabla = ct.cast(objeto, ct.POINTER(ct.POINTER(PUNTERO))).contents
+        return ct.WINFUNCTYPE(ct.c_long, PUNTERO, *tipos)(tabla[indice])
+
+    link, archivo = PUNTERO(), PUNTERO()
+    clsid = guid("00021401-0000-0000-C000-000000000046")
+    iid_link = guid("000214F9-0000-0000-C000-000000000046")
+    iid_file = guid("0000010B-0000-0000-C000-000000000046")
+    hr = funcion(OLE, "CoInitializeEx", ct.c_long, PUNTERO, wt.DWORD)(None, 2)
+    if hr < 0 and hr != -2147417850:
+        comprobar(hr)
+    try:
+        crear = funcion(OLE, "CoCreateInstance", ct.c_long, PUNTERO, PUNTERO,
+                        wt.DWORD, PUNTERO, PUNTERO)
+        comprobar(crear(ct.byref(clsid), None, 1, ct.byref(iid_link), ct.byref(link)))
+        for indice, texto in ((20, ejecutable()), (9, str(PROGRAMA.parent)),
+                              (11, subprocess.list2cmdline(argumentos())), (7, NOMBRE)):
+            comprobar(metodo(link, indice, wt.LPCWSTR)(link, texto))
+        comprobar(metodo(link, 0, PUNTERO, PUNTERO)(link, ct.byref(iid_file), ct.byref(archivo)))
+        ruta.parent.mkdir(parents=True, exist_ok=True)
+        comprobar(metodo(archivo, 6, wt.LPCWSTR, wt.BOOL)(archivo, str(ruta), True))
+    finally:
+        for objeto in (archivo, link):
+            if objeto:
+                metodo(objeto, 2)(objeto)
+        if hr >= 0:
+            OLE.CoUninitialize()
+
+
+class Monitor(ct.Structure):
+    _fields_ = [("tam", wt.DWORD), ("pantalla", wt.RECT), ("area", wt.RECT),
+                ("flags", wt.DWORD)]
+
+
+def area_trabajo(x, y):
+    h = funcion(U, "MonitorFromPoint", PUNTERO, wt.POINT, wt.DWORD)(wt.POINT(x, y), 2)
+    info = Monitor()
+    info.tam = ct.sizeof(info)
+    exigir(funcion(U, "GetMonitorInfoW", wt.BOOL, PUNTERO, PUNTERO)(h, ct.byref(info)))
+    r = info.area
+    return r.left, r.top, r.right, r.bottom
+
+
+def posicionar(ventana, x, y, ancho, alto, margen=0):
+    izq, arriba, der, abajo = area_trabajo(x + ancho//2, y + alto//2)
+    x = max(izq + margen, min(x, der - ancho - margen))
+    y = max(arriba + margen, min(y, abajo - alto - margen))
+    # El signo positivo explícito conserva coordenadas negativas en monitores secundarios.
+    ventana.geometry(f"{ancho}x{alto}+{x}+{y}")
+    return x, y
+
+
+# Logo fijo de OmniControl en dos tamaños, incluido en este archivo.
+LOGOS_PNG = (
+    (  # 16 px
+        "iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAADFElEQVQ4yy3Qy29UZRjA4d/7fd+cufY2LQyjdWqL"
+        "RZBoQiRjvEwoKixM0HiLia6s0ZVG42WjcWtc4AqDRMTowo0JFrXRmgZJRKHUUDWk5WJYyIRSWqB0Omc6Z+ac87rQ"
+        "P+DZPOI2VEB5GHgV8LBGsQYaATQDQCGVgnQSoliJYwO0QfcDk+IKlUeBcSCJNUqzJawFUMhDsQ8QuLIEi9chnQLP"
+        "U+JYgDbCHge8DprEuYCbq5aN/aJvP688Ukb71qGxU7lSEyZOYvYdgvl5IZuLiCIP5TVxhcpxrHmIlXrErrKJP38f"
+        "egqKCioCAIGCL8jfy5g33xFm/4rJ5ixR9Ks1XYMv4TdLes9G1cN7ha5OJQQmpzCffC3y4wmh4ZCOW1CTgW0PIL8c"
+        "A79mcK5qTcfgKK1Wif3vKlvuRENF3vtYzBsfipmZRU6fQY58L+CETfeClwGTUTn1syGVrhpWfdg8iFa2q2KQw8cw"
+        "H30B63uIclni7k5sbx45dABm/oQG6OYHoWc9tAIMawE6PICmsgDIN5Mi6SRhO6RYyNPlJQhu1DAG3O9Toi3QZC/k"
+        "NyCtACMag+f9nwX4TcQaaAb0F9dxYvIgjz+zm9bKKu0gUisgIaixKIpRLwHVhf9wDFrejvo+rquT6dNz+I2Ab7/8"
+        "gB/GD3BXd0LC89chaovcXAKXwJre4VG5eq3ESCWms1coDcPceUlcOEdYq1Es9jGyo8zQHbfzcmWIjvkzcnziqEZn"
+        "TxrjElVruodGqfslri6r7t4ltBx6/07EZYkjpNaKeeWpHRhr8dvKp/s+48LEmEY2YUSoWpPpf5FUqiRzZ5V6aCjf"
+        "B2EC3boNdj7JYmaAuxf+kInpc4yUt3J5cZnxn05pwnNGlUvW5AaeRXWYZDKU6SmRi/9AcZNiu5U2SrJDj84sMPbb"
+        "Zb1t7aK+8NxjevCr76J6fc06Z2fFFSp7gCOAwRilvipksjC4Bc3fChHIyjX00iw5qyQzaV1cuiEJz4tU9QlxhQrA"
+        "08BboE6tU4lCoeFD1AIBsQ5SWVDRKAzFppJtjXWvwti/I9dTSS0hdJcAAAAASUVORK5CYII="
+    ),
+    (  # 32 px
+        "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAIsUlEQVRYw3WXe4xV1RXGf2ufc+5j5s4DBhlAh6Gj"
+        "ouIDBR8oDJTJ4CNt2gYbS1P/8h/bxtjWpiY1TbSvNClpUy0p0fpoDUmJiFXEKkVQMQQVBXRaFRAYFcUBmWEed+7j"
+        "nL1X/9jnzmXQnuTmnrvPuXt/e61vfd/aEs5YCqhRNRoFMYk1VwDngwj+EkARAdV0qPZdu0TT90DQLzyuX4dB94gx"
+        "VlWNgAtRZwScYOclLlgDLANMfe4z1hNA0scTGAGn/sX/v3gN+S5VvQPYq4qRaEY3wKWq7ABaEXGofnEaEQgMOAfV"
+        "GCoJOOufGQOZyH8CA9adFq3Js6SbKyIsE3grFJPD2fIaoBWogEaICKr17YUBVGIYGoVcBOdMh9kz0KktPjWDoyIf"
+        "HYOjn0G5Ck2NHkxivwxEFWgE7s815pdI2N7dA2wDLGCQNIiKYIyP2tAozDoLvr0c/UY3enEXtE5RyAAGdQonR5H/"
+        "HEKefQl5eoswcAJamtP0uDNT6YAA6A1MYfZKkOv9oEpKNiEI0lBX0R/eDI/cg37rRuiYqWQzSNVBbNHYQlUhk4PO"
+        "meiK69AVNyHjFZF9b0MQ+M/klLg0FX2BKXT2IPT4QRFQIQhhvAKtBXTdfejttyL5CKrjilNwBtSgasAJWPEgihZO"
+        "JZAvoCu6YWYXsuMVwbozQSiCAXaEk6tKBRNAqQztU3H/XA0XzYXSIBqESpCBxFeBZrMerwVKQCn22XUhlCwyGKNf"
+        "68Xlm9X8/KcehDGgblIlB6bQuRTSCIgxWAuZCPfk7+Gyi6A0rEQZUAMaQK4RFYMc+QzpO4T0DyAVhdZmCENk1II1"
+        "iDMwFMO5ncjUmSIvb4VM1i8somkKXgoBmSBIIDA8jj7wM3ThfKQ0CFHWh1lCNMohT28X89AGpO8AjBX9Npoa0XkX"
+        "orfeqnRfC6cSNBZEQjheRXtvUvbsEXl+IzS3pKQUUNXANHV2o/QQGMfouKH7cvQPdyHxuBJEoAImQmMwd/xG5Bf3"
+        "I58e9+GMIohCiBPkcD/y7GZhPBG9ZhFScpDU+GFgzgXIzq1CpQzGqCcQ280k5XIO/cEtIFnFGSAEQtREmNt/KfLo"
+        "RmT6VF/nJpVm5/x9cxO0tCIPrcU8+CDkQqg6H71iFaa1o0tuUspFMMGEipoJJStV4II5aM9Vii2jJkIT0EwOWfuE"
+        "yPp/wax2Ly7Wpow+TX6t9crYNg1Z96iwp8+LUcX5KIyDLuyFbL6uoHUAAqUKuuhSKEyBGE+4TBYGR5G//ANaCpAk"
+        "k+rZGIMYM1nqjYG4ijy7wUtaDFgDJQft50H7bIirZ0SANJyXzPXTqAGnaGCQV99C+j+BXCY1nLo3xKNFbLlKGAbp"
+        "fOJTks0j7/fBiXGfRgsaWzSbRad3QBLXXA0zYbOBQWedle7PgKb+2ndQsMkkWxQRkjjmO6tuZM6cWZQHToJTwjBI"
+        "izuA0WEYHPT+nKjXC4CmNkTTKkAxE7kUgShTF4lULyiWdZLtAoExMFpk7rmzObD7CX50922ERigPDmOMEATG57lq"
+        "/TwutWsFTKiK1lIp9RQ4B8WSD6RLc+eAtrYvNCBOHeSyPLVpOwB/+u2P2bvjcVbecgPVkSLVkVGC5ilIQytaSStB"
+        "a6o5JhPLenlLo2stHPnEjyZ4vS8CCy6HhrwHOFGtSpjP8d/9/by17z0AzuvqYOPffsfWzWuZP38ulZJCNkuYN4j1"
+        "PkcFYfCYL0P0NBKqehnd3edR1gRkJEYvm4dedw0Mj0AY1VuEMEDHxnl+6y4A4jgmjmN6l13JG6+s4/57VtG89i6J"
+        "d+7CFCJMFApDA8hAP4SZ1BM0BeAUGvPIa2/D+0chiJAYJPHtg7vrTqW1BcolCMOJKJDNsvnfO1F1ZKKIwBjiaowA"
+        "d37/u7zz+N3cPPCUJA/cK65UxXy4F06d8BtJOVA3oyh0fD5kaCoIy69CRhKUEIoJtE+DufOQbS8KY2OQy6EimEyG"
+        "Tz87ydevv46zZ03HWksQGkCwiaV56hRWrbyBnnNgx2NrObn7VYJK0UsxNSmuEcw6aC5g/v4k8s6HaDYDFd8kMVRF"
+        "r74at+Zh5fIFUByD4SHC0hjuxFGe3rQtDaRircM5R5SJOHjoI361+lFe2P0BDUNH4dghb25ab6LDuogpGobI8DBy"
+        "32rRh9YoTiBR3z0NxWjX+djVa1Xe3Iu8/Sb28+MCGX1m38dyb2mcIJvFiMFaX/StLc089sgT9O8/TNA2nbChEXX2"
+        "jJIuzF4K0gM4UTXk88j+A8ipMdHeJTBuIVYvzUULVYGOc9D5V+KuWIL56lIGDh6jJz8qXed38dxz28nm8kxpbabQ"
+        "mGfx4oWse+ZlnJHJHVGagkkAAKPqIN+A7H4DGS6hSxZ7LS8m/j9WPKhRC+OOsBziygHtn+yTc2e1smjVrzl6+BC3"
+        "rFxBqVSms2Mm2WzEls0vEzXmax2/phq0PTCFzmuBFTUAUjvn5PPI7tdF3j8oXLwA2pqRqkDZIol6IImgZYtOncnR"
+        "LRtYv/EVTv7kcXnvtT00H3+PpUuvoVwus3TxAl7ctY8jBz4kymVQ1RqALYEpdLYA30uVQWrkQBUaGpAP9iPbXxAp"
+        "WeGs2UhTAYIAkQAh8CTNCiP5DgYvuV5MGGI+fpdtjz3M8p5FdM05mz//dQPrn9pGPEE+STVI/ihh+5IA5HVgYSrA"
+        "4SSWGANxDKUitE1HL1wAXZfCtA7VTJMXrtFhkZHPMUf24t7dRVAeoWoD5l0wh/Mu/Aqb1j9P0FxAohBUEyAC3jBG"
+        "rpVwRjcoy9LDSYDveyd5vCJIEHgglZI3miD0rgf+dxJ7ic01gAkRUVylii1XybQ2oU5r+Q/TjS4HdkrY3h2kp6Je"
+        "4BFgdspSmXykS8+HE0aidVaL1O3auRQ0GDEYI2lZTpyg+0W4DXhJIZCwvZt05xZoAb4JetEED9IFVH0fUHfGL7uX"
+        "04DJmY8U5F0RswmREVVrAPc/JHf5KIFgOS4AAAAASUVORK5CYII="
+    ),
+)
+
+
+def icono_luz(verde):
+    # DIB de 32 bits para el área de notificación.
+    pixeles = bytearray()
+    rgb = (23, 209, 131) if verde else (251, 70, 88)
+    for y in reversed(range(32)):
+        for x in range(32):
+            d = hypot(x-15.5, y-15.5)
+            r,g,b = rgb if d < 10.5 else (23, 40, 62)
+            if hypot(x-12, y-11) < 3:
+                r,g,b = (255,255,255)
+            pixeles.extend((b,g,r,255 if d < 15.5 else 0))
+    cab = struct.pack("<IiiHHIIiiII", 40, 32, 64, 1, 32, 0, 4096, 0, 0, 0, 0)
+    raw = cab + bytes(pixeles) + bytes(128)
+    crear = funcion(U, "CreateIconFromResourceEx", PUNTERO, ct.c_char_p, wt.DWORD,
+                    wt.BOOL, wt.DWORD, ct.c_int, ct.c_int, wt.UINT)
+    return exigir(crear(raw, len(raw), True, 0x30000, 32, 32, 0))
+
+
+PROC = ct.WINFUNCTYPE(RESULTADO, PUNTERO, wt.UINT, WP, LP)
+
+
+class ClaseVentana(ct.Structure):
+    _fields_ = [("style", wt.UINT), ("proc", PROC), ("extra", ct.c_int),
+                ("extra2", ct.c_int), ("instancia", PUNTERO), ("icono", PUNTERO),
+                ("cursor", PUNTERO), ("fondo", PUNTERO), ("menu", wt.LPCWSTR),
+                ("nombre", wt.LPCWSTR)]
+
+
+class Notificacion(ct.Structure):
+    _fields_ = [("tam", wt.DWORD), ("hwnd", PUNTERO), ("id", wt.UINT),
+                ("flags", wt.UINT), ("evento", wt.UINT), ("icono", PUNTERO),
+                ("texto", wt.WCHAR*128), ("estado", wt.DWORD), ("mascara", wt.DWORD),
+                ("info", wt.WCHAR*256), ("version", wt.UINT), ("titulo", wt.WCHAR*64),
+                ("info_flags", wt.DWORD), ("guid", ct.c_ubyte*16), ("globo", PUNTERO)]
+
+
+class Bandeja:
+    """Tk procesa los mensajes de esta ventana nativa en su propio hilo."""
+    EVENTO = 0x8000 + 102
+    CLASE = "ArchMobaOmniControlHostTray"
+    MOSTRAR = EVENTO + 1
+
+    def __init__(self, cola):
+        self.cola = cola
+        self.lista = False
+        self.explorer = funcion(U, "RegisterWindowMessageW", wt.UINT, wt.LPCWSTR)("TaskbarCreated")
+        self.por_defecto = funcion(U, "DefWindowProcW", RESULTADO, PUNTERO, wt.UINT, WP, LP)
+        self.notificar = funcion(S, "Shell_NotifyIconW", wt.BOOL, wt.DWORD, PUNTERO)
+        self.proc = PROC(self.procesar)
+        self.instancia = funcion(K, "GetModuleHandleW", PUNTERO, wt.LPCWSTR)(None)
+        clase = ClaseVentana()
+        clase.proc, clase.instancia, clase.nombre = self.proc, self.instancia, self.CLASE
+        exigir(funcion(U, "RegisterClassW", wt.WORD, PUNTERO)(ct.byref(clase)))
+        crear = funcion(U, "CreateWindowExW", PUNTERO, wt.DWORD, wt.LPCWSTR, wt.LPCWSTR,
+                        wt.DWORD, ct.c_int, ct.c_int, ct.c_int, ct.c_int,
+                        PUNTERO, PUNTERO, PUNTERO, PUNTERO)
+        self.hwnd = exigir(crear(0, self.CLASE, NOMBRE, 0, 0, 0, 0, 0,
+                                 None, None, self.instancia, None))
+        self.iconos = (icono_luz(False), icono_luz(True))
+        self.dato = Notificacion()
+        self.dato.tam = ct.sizeof(self.dato)
+        self.dato.hwnd, self.dato.id = self.hwnd, 1
+        self.dato.flags, self.dato.evento = 7, self.EVENTO
+        self.cambiar(False, "Iniciando")
+
+    def procesar(self, hwnd, msg, w, l):
+        if msg == self.EVENTO:
+            if l in (0x0202, 0x0205, 0x007B):
+                funcion(U, "SetForegroundWindow", wt.BOOL, PUNTERO)(hwnd)
+                self.cola.put("mostrar" if l == 0x0202 else "menu")
+            return 0
+        if msg == self.MOSTRAR:
+            self.cola.put("config")
+            return 0
+        if msg == self.explorer and hasattr(self, "dato"):
+            self.lista = False
+            self.cola.put("restaurar")
+            return 0
+        if msg == 0x0010:
+            self.cola.put("salir")
+            return 0
+        return self.por_defecto(hwnd, msg, w, l)
+
+    def cambiar(self, verde, estado):
+        self.dato.icono = self.iconos[int(verde)]
+        self.dato.texto = f"{NOMBRE} · {estado}"[:126]
+        self.lista = bool(self.notificar(1 if self.lista else 0, ct.byref(self.dato)))
+
+    def cerrar(self):
+        self.notificar(2, ct.byref(self.dato))
+        funcion(U, "DestroyWindow", wt.BOOL, PUNTERO)(self.hwnd)
+        for h in self.iconos:
+            funcion(U, "DestroyIcon", wt.BOOL, PUNTERO)(h)
+        funcion(U, "UnregisterClassW", wt.BOOL, wt.LPCWSTR, PUNTERO)(self.CLASE, self.instancia)
+
+
+class Anfitrion:
+    def __init__(self, raiz):
+        self.raiz = raiz
+        raiz.withdraw()
+        self.tunel = self.api = self.cuenta = None
+        self.cerrando = self.cargando = self.fallo = False
+        self.verde = False
+        self.pausa = Event()
+        self.pulsando_modo = False
+        self.solicitud_pad = None
+        self.modo = INACTIVO
+        self.nombre_estado = "Iniciando"
+        self.aviso, self.url = tk.StringVar(), tk.StringVar()
+        self.auto = tk.BooleanVar(value=True)
+        self.arranque = tk.BooleanVar()
+        self.eventos = Queue()
+        self.bandeja = Bandeja(self.eventos)
+        self.menu = tk.Menu(raiz, tearoff=False, font=("Segoe UI", -14))
+        self.menu.add_command(label="Mostrar indicador", command=self.mostrar)
+        self.menu.add_command(label="Configuración", command=self.abrir_config)
+        self.menu.add_command(label="Minimizar a la bandeja", command=self.minimizar)
+        self.permiso_menu = None
+        self.menu.add_command(label="Pausar modo", command=self.alternar_desde_menu)
+        self.menu.add_command(label="Finalizar sesión de control", command=self.finalizar_pad,
+                              state="disabled")
+        self.menu.add_separator()
+        self.menu.add_command(label="Salir de OmniControl", command=self.cerrar)
+        self.flotante()
+        self.configuracion()
+        raiz.protocol("WM_DELETE_WINDOW", self.cerrar)
+        raiz.bind("<Alt-F4>", self.cerrar)
+        raiz.report_callback_exception = self.error_interfaz
+        self.mostrar()
+        self.procesar_eventos()
+        self.cargar_api()
+
+    def flotante(self):
+        r = self.raiz
+        r.title(NOMBRE)
+        r.overrideredirect(True)
+        r.attributes("-topmost", True)
+        transparente = "#fc00fb"
+        r.attributes("-transparentcolor", transparente)
+        self.lienzo = tk.Canvas(r, width=ANCHO, height=ALTO, bg=transparente,
+                                borderwidth=0, highlightthickness=0, cursor="fleur")
+        self.lienzo.pack()
+        self.imagenes = {}
+        self.figura = self.lienzo.create_image(0, 0, anchor="nw")
+        self.zona = None
+        self.arrastre = None
+        self.lienzo.bind("<ButtonPress-1>", self.presionar)
+        self.lienzo.bind("<B1-Motion>", self.mover)
+        self.lienzo.bind("<ButtonRelease-1>", self.soltar)
+        self.lienzo.bind("<Button-3>", self.menu_contextual)
+        self.lienzo.bind("<Leave>", lambda e: self.resaltar(None) if self.arrastre is None else None)
+        self.lienzo.bind("<Motion>", self.cursor)
+        _, arriba, derecha, _ = area_trabajo(0, 0)
+        x, y = derecha-ANCHO-28, arriba+75
+        try:
+            pos = json.loads(POSICION.read_text(encoding="utf-8"))
+            x, y = int(pos["x"]), int(pos["y"])
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+        self.xy = posicionar(r, x, y, ANCHO, ALTO)
+        self.dibujar()
+
+    def dibujar(self):
+        # El indicador se genera a tamaño real y se reutiliza al cambiar de estado.
+        en_uso = bool(self.solicitud_pad and self.solicitud_pad.aceptado.is_set()
+                      and not self.solicitud_pad.fin.is_set() and not self.pausa.is_set())
+        modo = None if self.pausa.is_set() else self.modo
+        clave = (self.verde, self.zona, modo, en_uso)
+        if clave not in self.imagenes:
+            self.imagenes[clave] = self.crear_indicador(*clave)
+        self.lienzo.itemconfigure(self.figura, image=self.imagenes[clave])
+
+    @staticmethod
+    def miniatura_modo(codigo, x, y, fondo):
+        """Coordenadas relativas al centro del espacio de 20 px bajo la luz."""
+        dx, dy = abs(x), abs(y)
+        tinta = (19, 32, 57)
+        blanco = (249, 253, 255)
+
+        def rect(a, b, w, h, radio):
+            return hypot(max(0, abs(a)-w+radio), max(0, abs(b)-h+radio)) <= radio
+
+        if codigo == INACTIVO:
+            # Menú de 3 × 3, visible también antes de conectar y al expirar la señal.
+            if rect(min(dx, abs(dx-5.8)), min(dy, abs(dy-5.8)), 2.08, 2.08, 1.02):
+                if dx < 2.5 and dy < 2.5:
+                    return (97, 241, 215)
+                return (205, 222, 255) if y < 0 else (151, 185, 247)
+            return fondo
+        if codigo == MODOS["mouse"]:
+            if rect(x, y, 5.9, 8.6, 5.5):
+                if rect(x, y+4.1, 1.03, 2.05, .9):
+                    return blanco
+                if (dx < .62 and y < -1) or abs(y+1) < .59:
+                    return tinta
+                return (190, 168, 255) if y > -1 else (161, 130, 253)
+        elif codigo == MODOS["teclado"]:
+            if rect(x, y, 9.9, 6.55, 2.1):
+                if not rect(x, y, 8.55, 5.15, 1.1):
+                    return (116, 206, 255)
+                if (abs(y+3.1) < .92 or dy < .92) and min(abs(dx-i) for i in (0, 3.25, 6.5)) < .99:
+                    return blanco
+                if abs(y-3.12) < .84 and (dx < 4.45 or abs(dx-6.55) < 1):
+                    return (151, 221, 255)
+        elif codigo == MODOS["gamepad"]:
+            if (rect(x, y+1.8, 8.45, 4.7, 4) or
+                    hypot(dx-6.6, y-3.3) <= 3.45 or
+                    (abs(dx-6.0-y*.25) < 3.33 and -3 < y < 4)):
+                if (abs(x+4.55) < .78 and abs(y+1.35) < 2.6 or
+                        abs(x+4.55) < 2.6 and abs(y+1.35) < .78):
+                    return tinta
+                if hypot(x-3.34, y+.2) < 1.17 or hypot(x-6, y+2.75) < 1.17:
+                    return tinta
+                return (255, 157, 204)
+        elif codigo == MODOS["remoto"]:
+            if (abs(y-7.55) < .78 and dx < 5.1) or (5 < y < 7.5 and dx < 1.45):
+                return (93, 233, 211)
+            if rect(x, y+1.6, 9.5, 7.05, 2.1):
+                if not rect(x, y+1.95, 7.94, 5.25, .85):
+                    return (93, 233, 211)
+                # Dos flechas en sentidos opuestos dentro del monitor.
+                a, b = (x, y+3.92) if y < -2 else (-x, -y-.1)
+                if (abs(b) < .65 and -5 < a < 4) or (1.8 < a < 5.6 and abs(b) < (5.6-a)*.61):
+                    return blanco
+        return fondo
+
+    def crear_indicador(self, verde, zona, modo, en_uso):
+        centro = ANCHO / 2
+        fondo = (17, 30, 49)
+        puntos = (110, 217, 255) if zona == "agarre" else (189, 207, 230)
+        rueda = (116, 220, 255) if zona == "config" else (247, 251, 255)
+        luz = (31, 238, 151)
+        sombra = (0, 132, 89)
+
+        def mezcla(a, b, t):
+            t = min(1, max(0, t))
+            return tuple(round(i + (j-i)*t) for i, j in zip(a, b))
+
+        def muestra(x, y):
+            dx = abs(x-centro)
+            if y < 22:
+                d = hypot(dx, y-11)
+                if not verde:
+                    # Diodo apagado: lente verde oscura sin halo ni reflejo blanco.
+                    if d < 6.4:
+                        return mezcla((35, 87, 71), (14, 47, 43), (y-5)/13 + .16*(d/6)**2)
+                    if d < 7.3:
+                        return (8, 16, 30)
+                    return fondo
+                if d < 6.4:
+                    tono = mezcla(luz, sombra, (y-10)*.08 + (d-5)*.16)
+                    brillo = max(0, 1-hypot(x-10.5, y-8.7)/2.4)
+                    return mezcla(tono, (255,255,255), brillo*.95)
+                if d < 7.3:
+                    return (8, 16, 30)
+                return mezcla(fondo, luz, .35*(10-d))
+            if y < 42:
+                dy = abs(y-32)
+                base = fondo
+                if en_uso and dx > 9 and dy < 6:
+                    return (86, 237, 199)
+                if zona == "modo" and hypot(max(0, dx-6), max(0, dy-5)) < 4.9:
+                    base = (39, 59, 88)
+                if modo is None:
+                    # Dos barras redondeadas con un reflejo cálido.
+                    if hypot(max(0, abs(dx-3.85)-.65), max(0, dy-5.65)) <= 1.6:
+                        return mezcla((255, 195, 83), (255, 113, 23), (y-25)/14)
+                    return base
+                return self.miniatura_modo(modo, x-centro, y-32, base)
+            if y < 65:
+                # Corona con ocho dientes de puntas planas y centro hueco.
+                dy = abs(y-53)
+                radio = hypot(dx, dy)
+                if radio < 3.45:
+                    return (7, 17, 32)
+                if radio < 6.95:
+                    return rueda
+                # Proyección sobre el eje del diente más cercano (cada 45°).
+                axial = max(dx, dy)
+                lateral = min(dx, dy)
+                if lateral > .41421356*axial:
+                    axial, lateral = (axial+lateral)*.70710678, (axial-lateral)*.70710678
+                ancho = 1.78 + max(0, 7.75-axial)*.72
+                if axial <= 9.45 and lateral <= ancho:
+                    if hypot(max(0, axial-8.8), max(0, lateral-1.13)) <= .65 or axial < 7.8:
+                        return rueda
+                return fondo
+            # Los tres puntos comparten toda la franja inferior para el arrastre.
+            if hypot(min(dx, abs(dx-5.5)), y-72.5) <= 1.48:
+                return puntos
+            return fondo
+
+        escala = 5
+        offsets = [(i+.5)/escala for i in range(escala)]
+        datos = bytearray(f"P6\n{ANCHO} {ALTO}\n255\n".encode("ascii"))
+        for y in range(ALTO):
+            for x in range(ANCHO):
+                # La transparencia de Windows requiere una clave de color exacta.
+                radio = hypot(max(0, abs(x+.5-centro)-(centro-10)),
+                              max(0, abs(y+.5-ALTO/2)-(ALTO/2-10)))
+                if radio > 10:
+                    datos.extend((252, 0, 251))
+                    continue
+                if radio > 9:
+                    datos.extend((66, 87, 115))
+                    continue
+                muestras = [muestra(x+i,y+j) for i in offsets for j in offsets]
+                datos.extend(round(sum(canal)/len(muestras)) for canal in zip(*muestras))
+        return tk.PhotoImage(master=self.raiz, data=bytes(datos), format="ppm")
+
+    def finalizar_pad(self):
+        if self.solicitud_pad and self.tunel:
+            self.tunel.indicador.finalizar(self.solicitud_pad)
+        self.solicitud_pad = None
+        self.dibujar()
+        self.actualizar_bandeja()
+
+    def revisar_pad(self, permiso):
+        if self.cerrando or (permiso and permiso.fin.is_set()): permiso = None
+        if self.solicitud_pad is permiso: return
+        self.solicitud_pad = permiso
+        self.dibujar()
+        self.actualizar_bandeja()
+
+    def actualizar_modo_local(self):
+        self.dibujar()
+        self.actualizar_bandeja()
+
+    def actualizar_bandeja(self):
+        texto = self.nombre_estado
+        if self.pausa.is_set(): texto += " · Modo en pausa"
+        elif self.solicitud_pad:
+            texto += " · Mando conectado" if self.solicitud_pad.modo == MODOS["gamepad"] else " · Mouse conectado"
+        self.bandeja.cambiar(self.verde, texto)
+
+    def alternar_pausa(self):
+        if self.cerrando: return
+        hilo = self.tunel
+        if hilo: hilo.indicador.alternar_pausa()
+        elif self.pausa.is_set(): self.pausa.clear()
+        else: self.pausa.set()
+        self.modo = hilo.indicador.leer() if hilo and hilo.is_alive() and not hilo.parar.is_set() else INACTIVO
+        self.actualizar_modo_local()
+
+    @staticmethod
+    def zona_flotante(e):
+        if not (0 <= e.x < ANCHO and 0 <= e.y < ALTO):
+            return None
+        if 22 <= e.y < 42:
+            return "modo"
+        return "config" if 42 <= e.y < 65 else "agarre"
+
+    def resaltar(self, zona):
+        if self.zona != zona:
+            self.zona = zona
+            self.lienzo.configure(cursor="hand2" if zona in ("config", "modo") else "fleur")
+            self.dibujar()
+
+    def cursor(self, e):
+        if self.arrastre is None:
+            self.resaltar(self.zona_flotante(e))
+
+    def presionar(self, e):
+        zona = self.zona_flotante(e)
+        self.pulsando_modo = zona == "modo"
+        if self.pulsando_modo:
+            self.arrastre = None
+            self.resaltar("modo")
+            return
+        if zona == "config":
+            self.arrastre = None
+            self.abrir_config()
+            return
+        self.resaltar("agarre")
+        self.arrastre = (e.x_root-self.raiz.winfo_rootx(), e.y_root-self.raiz.winfo_rooty())
+
+    def mover(self, e):
+        if self.arrastre is not None:
+            dx, dy = self.arrastre
+            self.xy = posicionar(self.raiz, e.x_root-dx, e.y_root-dy, ANCHO, ALTO)
+
+    def soltar(self, e):
+        if self.pulsando_modo:
+            self.pulsando_modo = False
+            self.cursor(e)
+            if self.zona_flotante(e) == "modo":
+                self.alternar_pausa()
+            return
+        if self.arrastre is not None:
+            self.arrastre = None
+            self.cursor(e)
+            with suppress(OSError):
+                escribir(POSICION, json.dumps(dict(zip(("x","y"), self.xy))).encode())
+
+    def alternar_desde_menu(self):
+        if self.permiso_menu is self.solicitud_pad:
+            self.alternar_pausa()
+
+    def menu_contextual(self, e=None):
+        if self.cerrando:
+            return
+        self.menu.entryconfigure(2, state="normal" if self.bandeja.lista else "disabled")
+        # Una petición nueva no hereda el clic destinado al menú anterior.
+        self.permiso_menu = self.solicitud_pad
+        hilo = self.tunel
+        disponible = hilo and hilo.is_alive() and not hilo.parar.is_set() and not hilo.usa_existente
+        self.menu.entryconfigure(3, label="Reanudar modo" if self.pausa.is_set() else "Pausar modo")
+        self.menu.entryconfigure(4, state="normal" if disponible and self.solicitud_pad else "disabled")
+        try:
+            self.menu.tk_popup(*self.raiz.winfo_pointerxy())
+        finally:
+            self.menu.grab_release()
+
+    def mostrar(self):
+        if self.cerrando:
+            return
+        self.xy = posicionar(self.raiz, *self.xy, ANCHO, ALTO)
+        self.raiz.deiconify()
+        self.raiz.attributes("-topmost", True)
+        self.raiz.lift()
+
+    def minimizar(self):
+        if self.bandeja.lista and not self.cerrando:
+            self.config.withdraw()
+            self.raiz.withdraw()
+
+    def procesar_eventos(self):
+        while not self.cerrando:
+            try:
+                accion = self.eventos.get_nowait()
+            except Empty:
+                break
+            if accion == "salir":
+                self.cerrar()
+                return
+            if accion == "mostrar":
+                self.mostrar()
+            elif accion == "config":
+                self.abrir_config()
+            elif accion == "menu":
+                self.menu_contextual()
+            elif accion == "restaurar":
+                self.actualizar_bandeja()
+        if not self.cerrando:
+            if not self.bandeja.lista:
+                self.actualizar_bandeja()
+                if not self.bandeja.lista and self.raiz.state() == "withdrawn":
+                    self.mostrar()
+            self.raiz.after(150 if self.bandeja.lista else 1800, self.procesar_eventos)
+
+    def ajustar_barra_titulo(self):
+        """Mantener el logo de la aplicación y solo el botón de cierre."""
+        if self.config.state() == "withdrawn":
+            return
+        # El marco de Windows es el ancestro de la ventana cliente de Tk.
+        marco = funcion(U, "GetAncestor", PUNTERO, PUNTERO, wt.UINT)(
+            self.config.winfo_id(), 2)  # GA_ROOT
+        if not marco:
+            return
+        # Una barra normal admite icono. Quitar solo minimizar y maximizar.
+        GWL_STYLE = -16
+        WS_MINIMIZEBOX, WS_MAXIMIZEBOX = 0x20000, 0x10000
+        estilo = funcion(U, "GetWindowLongW", wt.DWORD, PUNTERO, ct.c_int)(marco, GWL_STYLE)
+        nuevo = estilo & ~(WS_MINIMIZEBOX | WS_MAXIMIZEBOX)
+        if nuevo != estilo:
+            funcion(U, "SetWindowLongW", wt.DWORD, PUNTERO, ct.c_int, wt.DWORD)(
+                marco, GWL_STYLE, nuevo)
+            # Actualizar el marco sin mover, redimensionar ni activar la ventana.
+            funcion(U, "SetWindowPos", wt.BOOL, PUNTERO, PUNTERO, ct.c_int, ct.c_int,
+                    ct.c_int, ct.c_int, wt.UINT)(marco, None, 0, 0, 0, 0, 0x0037)
+
+    def abrir_config(self):
+        if self.cerrando:
+            return
+        self.mostrar()
+        w = self.config
+        if w.state() == "withdrawn":
+            x, y = self.xy
+            izq, arriba, der, abajo = area_trabajo(x+ANCHO//2, y+ALTO//2)
+            px = x + ANCHO + 10
+            if px + ANCHO_CONFIG + 12 > der:
+                px = x - ANCHO_CONFIG - 10
+            px = max(izq + 12, min(px, der - ANCHO_CONFIG - 12))
+            py = max(arriba + 12, min(y, abajo - ALTO_CONFIG - 52))
+            w.geometry(f"{ANCHO_CONFIG}x{ALTO_CONFIG}+{px}+{py}")
+        w.deiconify()
+        w.attributes("-topmost", True)
+        w.update_idletasks()
+        self.ajustar_barra_titulo()
+        w.lift()
+        w.focus_force()
+
+    def configuracion(self):
+        w = self.config = tk.Toplevel(self.raiz)
+        w.withdraw()
+        w.title("OmniControl")
+        self.logos = tuple(tk.PhotoImage(master=w, data=png, format="png") for png in LOGOS_PNG)
+        w.iconphoto(False, *self.logos)
+        w.geometry(f"{ANCHO_CONFIG}x{ALTO_CONFIG}")
+        w.resizable(False, False)
+        w.configure(bg="white")
+        w.attributes("-topmost", True)
+        w.protocol("WM_DELETE_WINDOW", w.withdraw)
+        w.bind("<Escape>", lambda e: w.withdraw())
+        w.bind("<Alt-F4>", lambda e: (w.withdraw(), "break")[1])
+        tinta, gris, azul = "#172c45", "#4e637c", "#1166c7"
+        margen = 8
+        ancho = ANCHO_CONFIG - 2 * margen
+        fuente = ("Segoe UI", -11)
+        fuerte = ("Segoe UI", -11, "bold")
+
+        def boton(padre, texto, x, y, largo, alto, comando, fondo="#eaf2ff", letra="#1452a1"):
+            b = tk.Button(padre, text=texto, bg=fondo, fg=letra, bd=0, relief="flat",
+                          activebackground="#d6e9ff", activeforeground=tinta,
+                          font=fuerte, cursor="hand2", command=comando,
+                          highlightthickness=0, padx=0, pady=0)
+            b.place(x=x, y=y, width=largo, height=alto)
+            return b
+
+        def rotulo(padre, texto, y, largo=ancho):
+            t = tk.Label(padre, text=texto, bg="white", fg=gris, bd=0, anchor="w",
+                         font=fuente, padx=0, pady=0)
+            t.place(x=0, y=y, width=largo, height=16)
+            return t
+
+        def campo(padre, y, clave=False, valor=None):
+            e = tk.Entry(padre, relief="flat", bd=0, bg="#f3f6fb", fg=tinta,
+                         show="*" if clave else "", font=("Segoe UI", -12),
+                         highlightthickness=1, highlightcolor=azul,
+                         highlightbackground="#c6d3e3", exportselection=False)
+            if valor is not None:
+                e.configure(textvariable=valor, state="readonly",
+                            readonlybackground="#f3f6fb", fg="#1452a1")
+            e.place(x=0, y=y, width=ancho, height=21)
+            return e
+
+        cuenta = tk.Frame(w, bg="white")
+        enlace = tk.Frame(w, bg="white")
+        paneles = (cuenta, enlace)
+        pestanas = []
+
+        def seleccionar(indice):
+            for i, (panel, tab) in enumerate(zip(paneles, pestanas)):
+                if i == indice:
+                    panel.place(x=margen, y=27, width=ancho, height=121)
+                    tab.configure(bg="white", fg=azul)
+                else:
+                    panel.place_forget()
+                    tab.configure(bg="#edf2f8", fg=gris)
+            linea.place(x=indice * (ANCHO_CONFIG // 2), y=23,
+                        width=ANCHO_CONFIG // 2, height=2)
+            pestanas[indice].focus_set()
+
+        for i, nombre in enumerate(("Cuenta", "Enlace")):
+            mitad = ANCHO_CONFIG // 2
+            pestanas.append(boton(w, nombre, i * mitad, 0, mitad, 25,
+                                  lambda n=i: seleccionar(n)))
+        linea = tk.Frame(w, bg=azul)
+
+        rotulo(cuenta, "Usuario", 0)
+        self.usuario = campo(cuenta, 16)
+        rotulo(cuenta, "Contraseña", 38, 115)
+        self.olvidar_btn = boton(cuenta, "Olvidar", ancho-53, 37, 53, 17,
+                                 self.olvidar, "white")
+        self.clave = campo(cuenta, 54, clave=True)
+        self.clave.bind("<Return>", lambda e: self.accion.focus_set())
+
+        def casilla(texto, y, variable, comando):
+            c = tk.Checkbutton(cuenta, text=texto, variable=variable, command=comando,
+                               font=fuente, bg="white", activebackground="white",
+                               cursor="hand2", fg=tinta, anchor="w", bd=0,
+                               highlightthickness=0, padx=0, pady=0)
+            c.place(x=0, y=y, width=ancho, height=21)
+            return c
+
+        self.auto_btn = casilla("Recordar y conectar al abrir", 77, self.auto, self.cambiar_recuerdo)
+        self.inicio_btn = casilla("Iniciar con Windows", 98, self.arranque, self.cambiar_inicio)
+        try:
+            self.arranque.set(carpeta_inicio().is_file())
+        except OSError:
+            self.inicio_btn.configure(state="disabled")
+
+        self.marca = rotulo(enlace, APP_NAME, 2)
+        self.marca.configure(font=fuerte, fg=tinta)
+        rotulo(enlace, "Enlace público", 24)
+        campo(enlace, 42, valor=self.url)
+        self.copiar_btn = boton(enlace, "Copiar enlace", 0, 68, ancho, 23, self.copiar)
+        self.copiar_btn.configure(state="disabled")
+        self.recargar = boton(enlace, "Recargar configuración", 0, 95, ancho, 23,
+                             self.cargar_api, "#f3f6fb", gris)
+        self.controles = (self.usuario, self.clave, self.auto_btn, self.recargar, self.olvidar_btn)
+
+        self.accion = boton(w, "Iniciar túnel", margen, 150, 94, 25, self.alternar, azul, "white")
+        self.insignia = tk.Label(w, fg="white", bg="#2c486a", bd=0, padx=0, pady=0,
+                                 font=("Segoe UI", -10, "bold"))
+        self.insignia.place(x=106, y=150, width=86, height=25)
+
+        # Los avisos largos se pueden recorrer sin ampliar la ventana.
+        aviso = tk.Text(w, wrap="word", bg="white", fg=tinta, font=("Segoe UI", -10),
+                        highlightthickness=0, bd=0, padx=0, pady=0, cursor="arrow",
+                        takefocus=False, state="disabled")
+        aviso.place(x=margen, y=179, width=ancho-13, height=41)
+        barra = tk.Scrollbar(w, orient="vertical", width=11, command=aviso.yview)
+
+        def desplazar(inicio, fin):
+            if float(inicio) > 0 or float(fin) < 1:
+                barra.place(x=ANCHO_CONFIG-margen-11, y=179, width=11, height=41)
+                barra.set(inicio, fin)
+            else:
+                barra.place_forget()
+
+        def actualizar_aviso(*_):
+            aviso.configure(state="normal")
+            aviso.delete("1.0", "end")
+            aviso.insert("1.0", self.aviso.get())
+            aviso.yview_moveto(0)
+            aviso.configure(state="disabled")
+
+        aviso.configure(yscrollcommand=desplazar)
+        self.aviso.trace_add("write", actualizar_aviso)
+        boton(w, "A la bandeja", margen, 223, 110, 23, self.minimizar)
+        boton(w, "Salir", 123, 223, 69, 23, self.cerrar, "#fcebed", "#a22639")
+        seleccionar(0)
+
+    def cambiar_inicio(self):
+        activar = self.arranque.get()
+        try:
+            ruta = carpeta_inicio()
+            if activar:
+                crear_acceso(ruta)
+                self.aviso.set("Inicio con Windows activado para tu usuario. Conserva el archivo en su ubicación.")
+            else:
+                ruta.unlink(missing_ok=True)
+                self.aviso.set("Inicio con Windows desactivado.")
+        except Exception:
+            self.arranque.set(not activar)
+            self.aviso.set("No se pudo modificar el acceso directo de Inicio.")
+
+    def estado(self, nombre, color="#2c486a"):
+        self.nombre_estado = nombre
+        self.verde = nombre in ("En línea", "Reutilizado")
+        self.insignia.configure(text=nombre, bg=color)
+        self.dibujar()
+        self.actualizar_bandeja()
+
+    def bloquear(self, valor):
+        for control in self.controles:
+            control.configure(state="disabled" if valor else "normal")
+
+    def cargar_api(self):
+        if self.cargando or self.tunel or self.cerrando:
+            return
+        self.cargando = True
+        self.api = self.cuenta = None
+        self.clave.delete(0, "end")
+        self.usuario.delete(0, "end")
+        self.aviso.set("Cargando configuración…")
+        self.estado("Cargando")
+        self.bloquear(True)
+        self.accion.configure(state="disabled")
+        cola = Queue()
+        Thread(target=consultar_api, args=(cola,), daemon=True).start()
+        self.raiz.after(100, self.recibir_api, cola)
+
+    def recibir_api(self, cola):
+        try:
+            config, error = cola.get_nowait()
+        except Empty:
+            self.raiz.after(100, self.recibir_api, cola)
+            return
+        self.cargando = False
+        self.bloquear(False)
+        if error or config["maintenance"]:
+            self.estado("Sin API" if error else "Mantenimiento", "#913848")
+            self.aviso.set(error or "OmniControl está en mantenimiento.")
+            return
+        self.marca.configure(text=aplicar_configuracion(config))
+        self.api = endpoint(config["api_url"])
+        self.estado("Detenido")
+        self.accion.configure(state="normal")
+        self.aviso.set("El panel Mouse se conecta con la cuenta AM Link guardada.")
+        try:
+            self.cuenta = leer_cuenta(self.api)
+            if self.cuenta:
+                usuario, clave = self.cuenta["usuario"], self.cuenta["clave"]
+                self.usuario.insert(0, usuario)
+                self.clave.insert(0, clave)
+                self.auto.set(True)
+                if self.cuenta.get("conectar"):
+                    self.iniciar(usuario, clave)
+        except ErrorEnlace as exc:
+            self.aviso.set(str(exc))
+        except Exception:
+            self.cuenta = None
+            self.aviso.set("No se pudo recuperar la cuenta de Windows. Vuelve a escribir los datos.")
+
+    def cambiar_recuerdo(self):
+        if not self.auto.get():
+            try:
+                CUENTA.unlink(missing_ok=True)
+                self.cuenta = None
+                self.aviso.set("Cuenta eliminada de este equipo. Se usará solo durante esta sesión.")
+            except OSError:
+                self.auto.set(True)
+                self.aviso.set("No se pudo retirar la cuenta guardada.")
+
+    def olvidar(self):
+        self.auto.set(False)
+        self.cambiar_recuerdo()
+        self.usuario.delete(0, "end")
+        self.clave.delete(0, "end")
+
+    def copiar(self):
+        if self.url.get():
+            self.raiz.clipboard_clear()
+            self.raiz.clipboard_append(self.url.get())
+            self.aviso.set("URL copiada al portapapeles.")
+
+    def alternar(self):
+        if self.tunel is None:
+            self.iniciar_manual()
+        else:
+            self.detener()
+
+    def iniciar_manual(self):
+        if self.tunel or self.cerrando or self.cargando or not self.api:
+            return
+        usuario, clave = self.usuario.get().strip(), self.clave.get()
+        if not usuario or len(usuario) > 90 or not clave.strip() or len(clave.encode()) > 72:
+            self.aviso.set("Ingresa un usuario y una contraseña válida de AM Link.")
+            return
+        self.iniciar(usuario, clave)
+
+    def iniciar(self, usuario, clave):
+        self.guardar = self.auto.get()
+        self.nota = ""
+        self.bloquear(True)
+        self.estado("Iniciando")
+        self.accion.configure(text="Cancelar", bg="#ab3045")
+        self.aviso.set("Comprobando la cuenta…")
+        self.tunel = Tunel(self.api, usuario, clave, self.pausa)
+        self.tunel.start()
+        self.raiz.after(120, self.actualizar)
+
+    def actualizar(self):
+        hilo = self.tunel
+        activo = hilo.is_alive()
+        while True:
+            try:
+                texto, url, estado = hilo.mensajes.get_nowait()
+            except Empty:
+                break
+            if activo and hilo.parar.is_set():
+                continue
+            confirmado = estado in ("Publicado", "En línea", "Reutilizado")
+            if confirmado and self.guardar and hilo.clave and not self.cerrando:
+                self.guardar = False
+                try:
+                    guardar_cuenta(hilo.destino, hilo.usuario, hilo.clave, True)
+                    self.cuenta = {"usuario": hilo.usuario, "clave": hilo.clave}
+                except OSError:
+                    self.nota = " No se pudo guardar la cuenta en Windows."
+            if self.url.get() != url:
+                self.url.set(url)
+            self.copiar_btn.configure(state="normal" if url else "disabled")
+            if activo:
+                conectado = estado in ("En línea", "Reutilizado")
+                self.estado(estado, "#096b54" if conectado else "#77511a")
+                if estado == "Reutilizado":
+                    self.accion.configure(text="Desconectar")
+                elif estado == "Verificando":
+                    self.accion.configure(text="Cancelar")
+                else:
+                    self.accion.configure(text="Detener túnel")
+            self.aviso.set(texto + (self.nota if confirmado else ""))
+        self.revisar_pad(hilo.permiso if activo and not hilo.parar.is_set() else None)
+        modo = hilo.indicador.leer() if activo and not hilo.parar.is_set() else INACTIVO
+        if self.modo != modo:
+            self.modo = modo
+            self.dibujar()
+        if activo:
+            self.raiz.after(120, self.actualizar)
+            return
+        self.tunel = None
+        self.revisar_pad(None)
+        self.url.set("")
+        self.copiar_btn.configure(state="disabled")
+        if self.cerrando:
+            self.raiz.destroy()
+            return
+        self.bloquear(False)
+        self.estado("Detenido")
+        self.accion.configure(text="Iniciar túnel", bg="#1166c7", state="normal")
+
+    def detener(self):
+        if not self.cerrando and self.cuenta and self.auto.get():
+            try:
+                guardar_cuenta(self.api, self.cuenta["usuario"], self.cuenta["clave"], False)
+            except OSError:
+                self.aviso.set("No se pudo guardar la pausa de la conexión.")
+        self.finalizar_pad()
+        self.tunel.parar.set()
+        self.modo = INACTIVO
+        self.estado("Cerrando")
+        self.accion.configure(state="disabled")
+        self.copiar_btn.configure(state="disabled")
+        self.url.set("")
+        if self.tunel.usa_existente:
+            self.aviso.set("Desconectando sin modificar el enlace original…")
+        elif self.tunel.proceso is None:
+            self.aviso.set("Cancelando la comprobación…")
+        else:
+            self.aviso.set("Cerrando el túnel y retirando la URL de AM Link…")
+
+    def error_interfaz(self, exc, valor, rastreo):
+        if self.cerrando:
+            self.raiz.destroy()
+            return
+        self.fallo = True
+        self.raiz.quit()
+
+    def cerrar(self, evento=None):
+        if self.cerrando:
+            return "break"
+        self.cerrando = True
+        self.fallo = False
+        if self.tunel is None:
+            self.raiz.destroy()
+        else:
+            self.detener()
+            self.raiz.after(20000, self.raiz.destroy)
+        return "break"
+
+
+# El proceso de Cloudflare pertenece a la sesión de esta interfaz. Si la
+# interfaz desaparece, Windows cierra también su proceso de túnel.
+class Limites(ct.Structure):
+    _fields_ = [
+        ("tiempo_proceso", ct.c_int64), ("tiempo_grupo", ct.c_int64),
+        ("opciones", wt.DWORD), ("minimo", WP), ("maximo", WP),
+        ("procesos", wt.DWORD), ("afinidad", WP), ("prioridad", wt.DWORD),
+        ("planificacion", wt.DWORD)
+    ]
+
+
+class LimitesGrupo(ct.Structure):
+    _fields_ = [("base", Limites), ("io", ct.c_uint64*6), ("memoria", WP*4)]
+
+
+def cerrar_handle(h):
+    if h:
+        funcion(K, "CloseHandle", wt.BOOL, PUNTERO)(h)
+
+
+def grupo_de_tuneles():
+    grupo = exigir(funcion(K, "CreateJobObjectW", PUNTERO, PUNTERO, wt.LPCWSTR)(None, None))
+    limites = LimitesGrupo()
+    limites.base.opciones = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+    configurar = funcion(K, "SetInformationJobObject", wt.BOOL, PUNTERO, ct.c_int,
+                         PUNTERO, wt.DWORD)
+    if not configurar(grupo, 9, ct.byref(limites), ct.sizeof(limites)):
+        error = ct.get_last_error()
+        cerrar_handle(grupo)
+        raise ct.WinError(error)
+    return grupo
+
+
+def asociar_proceso(pid):
+    h = exigir(funcion(K, "OpenProcess", PUNTERO, wt.DWORD, wt.BOOL, wt.DWORD)(0x101, False, pid))
+    try:
+        exigir(funcion(K, "AssignProcessToJobObject", wt.BOOL, PUNTERO, PUNTERO)(GRUPO, h))
+    finally:
+        cerrar_handle(h)
+
+
+def interfaz_principal():
+    global GRUPO
+    with suppress(Exception):
+        U.SetProcessDPIAware()
+    GRUPO = grupo_de_tuneles()
+    app = None
+    try:
+        raiz = tk.Tk()
+        app = Anfitrion(raiz)
+        raiz.mainloop()
+        return 70 if app.fallo else 0
+    except KeyboardInterrupt:
+        return 0
+    except Exception:
+        if app is not None and app.cerrando:
+            return 0
+        return 70
+    finally:
+        if app is not None:
+            if app.tunel is not None:
+                app.tunel.parar.set()
+                app.tunel.indicador.activar(None)
+                app.tunel.join(timeout=18)
+                terminar_proceso(app.tunel.proceso)
+            with suppress(Exception):
+                app.bandeja.cerrar()
+        cerrar_handle(GRUPO)
+
+
+def lanzar():
+    # Este lanzador dura solo lo que dure la sesión. Salir devuelve cero.
+    crear_mutex = funcion(K, "CreateMutexW", PUNTERO, PUNTERO, wt.BOOL, wt.LPCWSTR)
+    ct.set_last_error(0)
+    mutex = exigir(crear_mutex(None, False, "Local\\ArchMobaOmniControlAnfitrion"))
+    repetida = ct.get_last_error() == 183
+    try:
+        if repetida:
+            h = funcion(U, "FindWindowW", PUNTERO, wt.LPCWSTR, wt.LPCWSTR)(Bandeja.CLASE, NOMBRE)
+            if h:
+                funcion(U, "PostMessageW", wt.BOOL, PUNTERO, wt.UINT, WP, LP)(h, Bandeja.MOSTRAR, 0, 0)
+            return 0
+        reinicios = []
+        while True:
+            codigo = subprocess.call([ejecutable(), *argumentos(), "--interfaz"])
+            estado = codigo & 0xffffffff
+            if estado not in (70, 0xC0000005, 0xC000001D, 0xC00000FD, 0xC0000374,
+                              0xC0000409, 0xE06D7363, 0x40000015):
+                return codigo
+            ahora = monotonic()
+            reinicios = [t for t in reinicios if ahora-t < 300]
+            if len(reinicios) >= 3:
+                U.MessageBoxW(None, "OmniControl tuvo varios fallos. Se detuvo el reinicio automático.",
+                              NOMBRE, 0x10)
+                return 70
+            sleep(2 ** (len(reinicios)+1))
+            reinicios.append(monotonic())
+    finally:
+        cerrar_handle(mutex)
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(interfaz_principal() if "--interfaz" in sys.argv[1:] else lanzar())
+    except KeyboardInterrupt:
+        sys.exit(0)
+    except OSError as error:
+        U.MessageBoxW(None, f"No se pudo iniciar el anfitrión. {error}", NOMBRE, 0x10)
+        sys.exit(1)
