@@ -1,5 +1,5 @@
 import { $ } from './pulsaciones.js';
-import { csrf } from './canal.js?v=004s2';
+import { csrf } from './canal.js?v=007a';
 
 const scope = new URL('.',location.href).pathname;
 const encode = text => new TextEncoder().encode(text);

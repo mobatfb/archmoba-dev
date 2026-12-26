@@ -20,7 +20,7 @@ async function verify(key, role, data, mac) {
   }
 }
 
-const modes = {mouse:1, teclado:2, mando:3, remoto:4};
+const modes = {mouse:1, teclado:2, mando:3, remoto:4, archivos:5};
 const faults = {
   400:'Versión incompatible', 401:'Sesión vencida · Recarga la página',
   403:'Cuenta o sesión no válida', 409:'Orden vencida', 410:'Sesión finalizada',
@@ -37,13 +37,14 @@ async function post(ticket, route, body, mac, extra = {}, signal, keepalive = fa
   // El límite también cubre la espera de un proceso PHP libre y la lectura del cuerpo.
   const mouse = route === 'mouse' || route === 'mouse/abrir' || (route === 'modo' && body[0] === modes.mouse);
   const remote = route.startsWith('remoto') || (route === 'modo' && body[0] === modes.remoto);
-  const deadline = mouse || remote ? new AbortController() : null;
+  const files = route.startsWith('archivos') || (route === 'modo' && body[0] === modes.archivos);
+  const deadline = mouse || remote || files ? new AbortController() : null;
   const cancel = () => deadline.abort();
   let timer;
   if (deadline) {
     if (signal?.aborted) cancel();
     else signal?.addEventListener('abort',cancel,{once:true});
-    timer = setTimeout(cancel,read ? 10500 : 7000);
+    timer = setTimeout(cancel,route === 'archivos/datos' ? 30000 : read ? 10500 : 7000);
   }
   try {
     const response = await fetch('canal.php?ruta=' + encodeURIComponent(route), {
@@ -51,6 +52,8 @@ async function post(ticket, route, body, mac, extra = {}, signal, keepalive = fa
       headers:{'Content-Type':'application/octet-stream','X-AM-CSRF':csrf,
                'X-AM-Ticket':ticket,'X-AM-Firma':hex(mac),...extra}
     });
+    if (files && response.status === 424) throw networkError(424,'Instala cryptography en la PC');
+    if (files && response.status === 400) throw networkError(400,'Actualiza el anfitrión para usar Archivos');
     if (response.status !== (route === 'modo' ? 204 : 200)) throw networkError(response.status);
     if (read) return await read(response);
     return new Uint8Array(await response.arrayBuffer());
@@ -110,6 +113,31 @@ class Channel {
       confirmed:0, busy:0, next:0, poll:0, latency:0});
   }
   get signal() { return this.controller.signal; }
+  async fileRequest(query,signal) {
+    if (this.panel !== 'archivos' || !this.ready || this.signal.aborted) throw new Error('Archivos sin conexión');
+    const revision = this.revision, iv = new Uint8Array(12), seq = new DataView(iv.buffer);
+    seq.setUint32(0,revision);
+    seq.setBigUint64(4,BigInt(++this.fileNumber));
+    const plain = utf(JSON.stringify(query));
+    if (plain.length > 8192 - 28) throw new Error('La ruta es demasiado larga.');
+    const body = bytes(iv,new Uint8Array(await crypto.subtle.encrypt(
+      {name:'AES-GCM',iv,additionalData:utf('archivos-v1')},this.fileOut,plain)));
+    const mac = await proof(this.key,'archivos',body);
+    const abort = () => { throw new DOMException('Solicitud cancelada','AbortError'); };
+    const check = () => {
+      if (signal.aborted || this.signal.aborted || !this.ready || this.revision !== revision) abort();
+    };
+    check();
+    const reply = await post(this.link.ticket,'archivos/datos',body,mac,{},signal);
+    const data = new Uint8Array(await crypto.subtle.decrypt(
+      {name:'AES-GCM',iv,additionalData:mac},this.fileIn,reply));
+    check();
+    const n = new DataView(data.buffer).getUint32(0);
+    if (n > data.length - 4) throw new Error('Respuesta incompleta.');
+    const meta = JSON.parse(new TextDecoder().decode(data.subarray(4,4+n)));
+    if (meta.error) throw new Error(meta.error);
+    return {meta, data:data.subarray(4+n)};
+  }
   restartVideo() {
     if (!this.remote || !this.ready || this.signal.aborted) return;
     if (this.stopVideo) {
@@ -175,6 +203,13 @@ class Channel {
     const context = bytes(hello,reply.slice(0,24));
     await verify(base,'host',context,reply.subarray(24));
     this.key = await keyOf(await proof(base,'sesion',context));
+    if (this.panel === 'archivos') {
+      this.fileNumber = 0;
+      const derive = async (role,op) => crypto.subtle.importKey('raw',
+        await proof(this.key,role,Uint8Array.of(this.code)), 'AES-GCM', false, [op]);
+      this.fileOut = await derive('archivos-in','encrypt');
+      this.fileIn = await derive('archivos-out','decrypt');
+    }
     if (this.remote) {
       if (typeof createImageBitmap === 'undefined') throw new Error('Actualiza el navegador para ver la pantalla');
       const derive = async (role,op) => crypto.subtle.importKey('raw',
@@ -183,7 +218,7 @@ class Channel {
       this.inputKey = await derive('entrada-v1','encrypt');
     }
     if (this.signal.aborted) return;
-    this.clock = setInterval(() => this.pump(),16);
+    this.clock = setInterval(() => this.pump(),this.panel === 'archivos' ? 250 : 16);
     this.pump();
     this.renew = setInterval(() => {
       l.mode(this.code,++l.order,this.signal).catch(e => this.failureIfCurrent(e));
@@ -240,7 +275,7 @@ class Channel {
     // entre envíos sin mezclarlo con los clics o el desplazamiento de la rueda.
     const interval = this.remote ? Math.max(40,Math.min(220,Math.round(this.latency / 3))) : this.mouse ? Math.max(40,Math.min(400,Math.round(this.latency / 2))) : 16;
     this.next = now + interval;
-    this.poll = now + (this.ready ? (this.mouse ? 1200 : 450) : 300);
+    this.poll = now + (this.panel === 'archivos' ? 2000 : this.ready ? (this.mouse ? 1200 : 450) : 300);
     this.busy++;
     this.exchange(number,batch,body,now).catch(e => {
       if (number >= this.confirmed) this.failureIfCurrent(e);

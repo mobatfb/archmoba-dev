@@ -20,11 +20,12 @@ require __DIR__ . '/paneles/ui.php';
   <link rel="stylesheet" href="assets/cliente-003b.css?v=006b">
   <link rel="stylesheet" href="assets/remoto.css?v=004s6">
   <link rel="stylesheet" href="assets/oscuro.css?v=006a">
-  <script type="module" src="js/cliente.js?v=006b"></script>
+  <link rel="stylesheet" href="assets/archivos.css?v=007a">
+  <script type="module" src="js/cliente.js?v=007a"></script>
 </head>
 <body>
 <main id="app" aria-label="OmniControl">
-  <?php foreach (['acceso','inicio','mouse','teclado','mando','remoto','ajustes','perfiles'] as $page) {
+  <?php foreach (['acceso','inicio','mouse','teclado','mando','remoto','archivos','ajustes','perfiles'] as $page) {
       require __DIR__ . '/paneles/' . $page . '.php';
   } ?>
   <output id="screen-note" role="status" hidden>Este navegador no permite la pantalla completa.</output>

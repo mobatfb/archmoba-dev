@@ -3,7 +3,7 @@ declare(strict_types=1);
 require __DIR__ . '/php/base.php';
 
 $route = $_GET['ruta'] ?? '';
-$data = checkPost('application/octet-stream', $route === 'remoto' ? 8192 : 320);
+$data = checkPost('application/octet-stream', in_array($route, ['remoto', 'archivos/datos'], true) ? 8192 : 320);
 $url = $_SESSION['target'] ?? '';
 if (!tunnel($url) || !isset($_SESSION['ticket'])
     || !hash_equals($_SESSION['ticket'], $_SERVER['HTTP_X_AM_TICKET'] ?? '')) {
@@ -11,17 +11,27 @@ if (!tunnel($url) || !isset($_SESSION['ticket'])
 }
 // Liberar la sesión antes de esperar al túnel permite solapar los lotes.
 session_write_close();
-$allowed = ['remoto', 'remoto/abrir', 'remoto/pantalla', 'modo', 'mouse', 'teclado', 'mando', 'mouse/abrir', 'teclado/abrir', 'mando/abrir'];
+$allowed = ['archivos', 'archivos/abrir', 'archivos/datos', 'remoto', 'remoto/abrir', 'remoto/pantalla', 'modo', 'mouse', 'teclado', 'mando', 'mouse/abrir', 'teclado/abrir', 'mando/abrir'];
 if (!in_array($route, $allowed, true)) fail('Ruta inválida.', 404);
 $signature = $_SERVER['HTTP_X_AM_FIRMA'] ?? '';
 if (!preg_match('/^[a-f0-9]{64}$/D', $signature)) fail('Firma inválida.', 403);
 $headers = ['Content-Type: application/octet-stream', 'Accept: application/octet-stream', "X-AM-Firma: $signature"];
 if ($route === 'modo') {
     $order = $_SERVER['HTTP_X_AM_ORDEN'] ?? '';
-    if (strlen($data) !== 1 || ord($data) > 4 || !preg_match('/^[a-f0-9]{24}\.[1-9a-f][a-f0-9]{0,15}$/D', $order)) {
+    if (strlen($data) !== 1 || ord($data) > 5 || !preg_match('/^[a-f0-9]{24}\.[1-9a-f][a-f0-9]{0,15}$/D', $order)) {
         fail('Orden inválida.');
     }
     $headers[] = "X-AM-Orden: $order";
+} elseif ($route === 'archivos/datos') {
+    if (strlen($data) < 28) fail('Solicitud de archivo inválida.');
+    // Un bloque cifrado por petición, sin almacenar archivos en cPanel.
+    [$code, $response] = requestHttps("$url/$route", $headers, $data, 2 * 1024 * 1024, 25);
+    if ($code !== 200 || strlen($response) < 20) {
+        fail('No se pudo leer el archivo.', in_array($code, [400,403,409,410,429], true) ? $code : 502);
+    }
+    header('Content-Type: application/octet-stream');
+    echo $response;
+    exit;
 } elseif ($route === 'remoto/pantalla') {
     // La solicitud FSS añade cuatro bytes para identificar la base.
     if (!in_array(strlen($data), [13,17], true) || ord($data[12]) > 1) fail('Petición de pantalla inválida.');

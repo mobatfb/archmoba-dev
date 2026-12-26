@@ -11,7 +11,18 @@ La instalación funciona sin base de datos, Composer, Node ni servicios resident
 
 ## Uso
 
-Inicio conserva el diseño vertical. El mouse y el teclado usan el formato horizontal del mando, incluso con la rotación automática del teléfono desactivada.
+Inicio y Archivos se adaptan al espacio disponible. El botón de giro junto a Actualizar permite fijar la orientación de ambos en este navegador. También está disponible dentro de Archivos. El mouse, teclado, mando y control remoto conservan su orientación horizontal.
+
+### Archivos remotos
+
+1. Actualiza el cliente PHP y el anfitrión de Windows a la vez. Para Archivos se necesita `cryptography` en el Python del anfitrión (`py -m pip install cryptography` si aún no está instalado).
+2. En el anfitrión que publica el túnel, entra en **Configuración → Archivos → + Carpeta**. Elige una carpeta o unidad local que quieras compartir con tu cuenta. Puedes añadir varias. Se incluyen sus subcarpetas. Evita compartir unidades completas si solo necesitas una carpeta.
+3. En la web, abre **Archivos**. Toca las carpetas para entrar. Abre las acciones de un archivo con doble clic, doble toque, pulsación de 550 ms o los tres puntos. En horizontal puedes recorrer la ruta, usar la barra lateral y ordenar por nombre, modificación, tipo o tamaño. En vertical usa el desplegable y las flechas. La búsqueda filtra la carpeta cargada. Si contiene más de 256 elementos, pulsa **Ver más** para ampliar los resultados.
+4. **Visualizar** abre una ventana flotante para archivos de menos de 10 000 000 bytes. Admite imágenes, texto y código, PDF y multimedia compatibles con el navegador. En navegadores con descompresión compatible se muestra texto de DOCX, XLSX y PPTX, sin ejecutar macros. Los ZIP muestran sus entradas. El texto puede aparecer recortado. Los formatos no admitidos se pueden descargar.
+5. **Descargar** y **Propiedades** no tienen el límite de la vista previa. Los datos se transfieren cifrados en bloques de hasta 1 MiB. Los navegadores con selector de guardado pueden escribir archivos grandes directamente en disco. Los demás necesitan memoria suficiente y soporte para descargas desde URL blob. En un WebView que no admite estas descargas, usa el navegador.
+6. **Quitar** en Windows retira la ubicación. La pausa detiene las consultas y al cerrar el túnel se borra la selección. El cliente lee los archivos sin modificarlos. No sigue enlaces ni puntos de unión, omite archivos ocultos y del sistema y no descarga archivos con enlaces físicos múltiples.
+
+### Controles
 
 - **Inicio** permite actualizar el enlace con la flecha circular o F5. Si no guardaste la cuenta, vuelve a ingresar la contraseña. Toca el estado de la conexión para abrir Configuración y olvidar la cuenta.
 - **Opciones** reúne pantalla completa (F11), mostrar u ocultar nombres, tema oscuro, vibración, descargas para Android y PC y cierre de sesión. Las descargas provienen de `AMOC/OmniControl.apk` y `AMOC/AMOC_Anfitrion.py` en GitHub.
@@ -25,7 +36,7 @@ Inicio conserva el diseño vertical. El mouse y el teclado usan el formato horiz
 
 ## Control remoto de Windows
 
-1. En Windows, usa la versión de `AMOC_Anfitrion.py` que acompaña a este cliente. Para usar la captura MSS de FUTUREO, instala `py -m pip install Pillow cryptography mss` en el mismo Python del anfitrión. Si ya tienes Pillow y cryptography, basta con `py -m pip install mss`. Sin MSS la captura usa Pillow con el mismo codificador SMART. Reinicia el anfitrión. Los paneles independientes no requieren estas dependencias.
+1. En Windows, usa la versión de `AMOC_Anfitrion.py` que acompaña a este cliente. Para usar la captura MSS de FUTUREO, instala `py -m pip install Pillow cryptography mss` en el mismo Python del anfitrión. Si ya tienes Pillow y cryptography, basta con `py -m pip install mss`. Sin MSS la captura usa Pillow con el mismo codificador SMART. Reinicia el anfitrión. Mouse, teclado y mando independientes funcionan sin estas dependencias.
 2. Una vez conectado AM Link, entra en **Control remoto**. La sesión se abre directamente con la cuenta AM Link.
 3. El indicador del anfitrión y su menú contextual permiten pausar, reanudar y finalizar la sesión. Al pausar se oculta la imagen y se liberan las teclas. Al volver al menú, ocultar la página o terminar la sesión, puedes volver a conectarte desde el panel.
 4. En **Mando** se usa el perfil activo. En **Mouse**, desliza en el panel táctil o toca un punto de la pantalla. Una pulsación larga hace clic derecho. Los botones de sensibilidad van de 10 a 100 %. En **Teclado**, enfoca primero el destino en la PC, escribe hasta 2048 caracteres y pulsa **Enviar**. Ctrl+C, Ctrl+V y Ctrl+X usan el portapapeles de Windows. El volumen se controla abajo a la izquierda en los tres modos.

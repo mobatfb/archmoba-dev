@@ -1,0 +1,102 @@
+/* El giro manual pertenece solo a Inicio y Archivos. */
+.orientation { padding:0 0 3px; width:48px; height:39px; flex:none; display:grid; place-items:center }
+#inicio .bar { gap:9px }
+#inicio .status { max-width:330px }
+#inicio.portrait { height:524px }
+#inicio.portrait nav { top:82px; gap:16px 18px }
+#inicio.portrait .status { top:457px }
+#inicio.portrait .tile[data-go=archivos] { grid-column:1/-1; justify-self:center }
+#inicio:not(.portrait) { background:var(--img-logo) 22px 15px no-repeat,var(--panel) }
+#inicio:not(.portrait):before { content:""; position:absolute; inset:63px 15px 16px; border-radius:29px;
+  background:var(--dot) 0 0/16px 16px; box-shadow:var(--inner) }
+#inicio:not(.portrait) nav { top:123px; display:flex; flex-wrap:wrap; width:704px; gap:32px 16px; justify-content:center }
+.art.archivos:before,.art.archivos:after,.folder-art:before,.folder-art:after {
+  content:""; position:absolute; border-radius:14% / 20%; box-shadow:inset 1px 2px 3px #fff9,0 3px 0 #d58429,0 6px 9px #97490640 }
+.art.archivos:before,.folder-art:before { left:22%; top:19%; width:56%; height:61%;
+  background:linear-gradient(140deg,#ffc65d,#e99834); clip-path:polygon(0 0,38% 0,49% 14%,100% 14%,100% 100%,0 100%) }
+.art.archivos:after,.folder-art:after { left:22%; top:37%; width:56%; height:44%;
+  background:linear-gradient(160deg,#fff0a2,#ffbe39 80%); transform:skew(-5deg) }
+#archivos { --well:#e3eaff; --muted:#53679d; --line:#b9c6ed8c; --tint:#f4f7ff; --active:#6948d3;
+  position:absolute; left:50%; top:50%; background:var(--panel); overflow:hidden; border-radius:22px;
+  user-select:none; -webkit-user-select:none; -webkit-touch-callout:none }
+.dark #archivos { --well:#19223b; --muted:#b7c5ed; --line:#4c597f; --tint:#303c61; --active:#694ac5 }
+.files-shell { height:100%; padding:0 12px; display:flex; flex-direction:column; gap:10px }
+#archivos .bar { padding:10px 4px 0; height:auto; gap:9px; flex:none }
+#archivos .bar .status { flex:1; min-width:0; max-width:none; font-size:12px }
+#archivos .bar .orientation { width:42px }
+#archivos .back { box-shadow:var(--soft) }
+.files-tools { display:grid; align-items:center; grid-template-columns:40px 40px 40px minmax(0,1fr) 40px; gap:9px }
+.files-tools .clay,#files-close { font-size:22px; height:39px; padding:0 0 3px }
+#archivos #files-search { grid-column:1/-1; height:40px; padding:7px 13px; user-select:text; -webkit-user-select:text }
+#files-quick { font-size:14px; font-weight:600; height:40px; padding:5px 7px }
+#files-path,#files-side,.wide #files-quick { display:none }
+.wide .files-tools { grid-template-columns:42px 42px 42px minmax(0,1fr) 42px minmax(190px,24%) }
+#archivos.wide #files-search { grid-column:auto; font-size:14px }
+.wide #files-path { display:flex; align-items:center; border-radius:14px; overflow-x:auto; min-height:40px;
+  box-shadow:var(--inner); background:var(--well); padding:0 10px; white-space:nowrap; scrollbar-width:thin }
+#files-path button { padding:7px; flex:none; font-weight:600; font-size:14px }
+#files-path button:hover { color:var(--active); text-decoration:underline }
+.files-work { flex:1; min-height:0; display:flex; gap:12px }
+.files-main,.wide #files-side { border-radius:20px; background:var(--dot) 0 0/16px 16px,var(--well);
+  box-shadow:var(--inner); padding:10px; min-width:0 }
+.wide #files-side { display:block; width:clamp(160px,22%,255px); overflow:auto }
+#files-side button { display:flex; align-items:center; gap:7px; width:100%; border-radius:11px; text-align:left;
+  padding:10px 7px; font-weight:600; font-size:13px; overflow-wrap:anywhere; margin-bottom:4px }
+#files-side h3 { color:var(--muted); font-size:12px; margin:14px 8px 8px }
+.files-main { display:flex; flex-direction:column; flex:1; --cols:minmax(0,1fr) 94px 35px }
+.wide .files-main { --cols:minmax(0,1fr) 132px 14% 85px 35px }
+.files-cols,.file-row { display:grid; align-items:center; grid-template-columns:var(--cols); padding:0 6px; column-gap:5px }
+.files-cols { padding-block:0 7px }
+.files-cols button { font-size:12px; font-weight:650; color:var(--muted); text-align:left; padding:6px 4px }
+.files-cols button:last-child { text-align:right }
+.files-cols [data-order="1"]:after { content:" ↑" }
+.files-cols [data-order="-1"]:after { content:" ↓" }
+#archivos:not(.wide) [data-sort=modified],#archivos:not(.wide) [data-sort=type],#archivos:not(.wide) .detail { display:none }
+#files-list { overflow:auto; padding:4px; flex:1; min-height:0; overscroll-behavior:contain; scrollbar-width:thin }
+.file-row { background:linear-gradient(160deg,#ffffff80,transparent),var(--tint); border-radius:14px;
+  margin-bottom:9px; min-height:55px; cursor:pointer; touch-action:manipulation; color:var(--ink);
+  box-shadow:inset 0 1px 2px #fff,inset 0 -3px 1px #bdcaef,2px 4px 6px #92a6d555; font-size:14px }
+.dark .file-row { background:var(--raised); box-shadow:var(--edge-shadow) }
+.wide .file-row { min-height:43px; margin-bottom:6px; border-radius:12px }
+.file-row:focus-visible { outline:2px solid #846ce2 }
+.file-row:hover,#files-side button:hover { background:var(--tint) }
+#files-list .file-row.chosen,#files-side button.current { background:linear-gradient(150deg,#8e74ef,var(--active));
+  color:white; box-shadow:inset 0 1px 2px #fff7,inset 0 -3px 1px #4b29ae,2px 3px 6px #6146bf50 }
+.file-name { display:flex; align-items:center; min-width:0; gap:6px; font-weight:600 }
+.file-name span,.file-row .detail { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.file-row .detail,.file-size { font-size:12px; opacity:.9; font-variant-numeric:tabular-nums }
+.file-size { text-align:right }
+.file-row button { font-size:21px; padding:0; font-weight:600; height:40px; width:100% }
+.file-icon { font-style:normal; flex:none; width:31px; height:30px; display:grid; place-items:center;
+  position:relative; border-radius:7px; font-size:10px; font-weight:800; color:white }
+.file-icon:not(.folder-art) { background:linear-gradient(155deg,#ffffff52,transparent 65%),var(--hue,#6386d6);
+  box-shadow:inset 1px 1px 1px #ffffff9c,inset 0 -3px 1px #0001,1px 2px 4px #263f9c26 }
+.folder-art { transform:scale(1.46,1.15) }
+#archivos footer { display:flex; align-items:center; justify-content:space-between; min-height:32px; gap:10px; padding:0 7px 10px;
+  font-size:13px; color:var(--muted) }
+#files-more { padding:7px 12px 10px; flex:none }
+#files-list .files-empty { margin:8% auto; max-width:350px; text-align:center; padding:16px; color:var(--muted); font-size:14px }
+#files-shade { position:absolute; inset:0; background:#0a123c73; display:grid; place-items:center; padding:14px;
+  grid-template:minmax(0,1fr)/minmax(0,1fr); z-index:5 }
+#files-shade section { width:min(390px,100%); max-height:100%; padding:16px; display:flex; flex-direction:column;
+  background:var(--panel); border-radius:24px; min-height:0 }
+#files-shade section.viewing { height:100%; width:min(100%,1200px) }
+#files-shade header { display:flex; align-items:center; gap:12px; margin-bottom:10px }
+#files-title { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1 }
+#files-close { width:40px }
+#files-content { display:flex; flex-direction:column; overflow:auto; padding:10px; gap:13px; min-height:0; flex:1 1 auto }
+#files-content button { min-height:43px; flex:none }
+#files-content :is(p,dt) { color:var(--muted); font-size:13px }
+#files-content dd { font-weight:600; margin:2px 0 12px; overflow-wrap:anywhere }
+#files-content :is(pre,dd) { user-select:text; -webkit-user-select:text }
+#files-content pre { margin:0; padding:15px; background:var(--tint); border-radius:15px; font-size:14px; white-space:pre-wrap; overflow-wrap:anywhere }
+#files-content :is(img,video,iframe,audio) { width:100%; border:0; object-fit:contain; border-radius:13px; min-height:0; margin:auto }
+#files-content :is(img,video,iframe) { height:100%; flex:1 }
+#files-content progress { width:100%; min-height:12px }
+@media (prefers-reduced-motion:no-preference) { #files-shade section { animation:show-files .14s ease-out } }
+@keyframes show-files { from { transform:scale(.97); opacity:.6 } }
+#files-content a { text-align:center; overflow-wrap:anywhere }
+#files-side button span { min-width:0 }
+#files-list .file-name span { direction:ltr; unicode-bidi:isolate }
+#archivos:not(.wide) .file-row { grid-template-columns:minmax(0,1fr) 76px 31px }
+#archivos:not(.wide) .files-cols { grid-template-columns:minmax(0,1fr) 76px 31px }

@@ -18,6 +18,7 @@ y usa la misma autenticación AM Link que los demás paneles. El botón FSS alte
 STREAM Equilibrado (480x270, 15 FPS, JPEG 50) y el canal JPEG original (960x600, 8 FPS).
 El control se cierra al salir del panel o detener el túnel.
 El icono pausa el control. El menú contextual permite terminar la sesión.
+Archivos usa cryptography y da acceso de lectura solo a las carpetas elegidas en Configuración.
 La pestaña Enlace muestra la URL al generarse. La luz verde requiere tanto
 la confirmación de AM Link como la respuesta del anfitrión por el enlace.
 """
@@ -26,6 +27,7 @@ if sys.platform != "win32":
     raise SystemExit("Esta edición del anfitrión requiere Windows 10 u 11.")
 
 import struct
+import stat
 import io
 from collections import Counter
 from typing import Any
@@ -202,6 +204,7 @@ MODOS = {
     "teclado": bytes([0x02]),
     "gamepad": bytes([0x03]),
     "remoto": bytes([0x04]),
+    "archivos": bytes([0x05]),
 }
 
 
@@ -550,6 +553,160 @@ class Escritorio:
         return imagen
 
 
+# Archivos v1. Solo lectura dentro de las ubicaciones elegidas en este anfitrión.
+ABRIR_ARCHIVOS, RUTA_ARCHIVOS, DATOS_ARCHIVOS = "/archivos/abrir", "/archivos", "/archivos/datos"
+LIMITE_VISTA = 10_000_000
+BLOQUE_ARCHIVO = 1024 * 1024
+CAB_ARCHIVO = struct.Struct("!IQ")  # revisión y contador de la sesión
+
+
+def ruta_compartida(nombre):
+    """Solo volúmenes locales fijos o extraíbles. Excluir UNC y rutas de dispositivo."""
+    ruta = Path(nombre)
+    if not ruta.is_absolute() or not re.fullmatch(r"[A-Za-z]:", ruta.drive):
+        raise ValueError
+    if funcion(K, "GetDriveTypeW", wt.UINT, wt.LPCWSTR)(ruta.anchor) not in (2, 3):
+        raise ValueError
+    real = ruta.resolve(strict=True)
+    if real != ruta or not real.is_dir():
+        raise ValueError
+    return real
+
+
+def segmento_valido(nombre):
+    return (isinstance(nombre, str) and 0 < len(nombre) <= 255
+            and not nombre.endswith((" ", ".")) and not re.search(r'[\\/:*?"<>|\x00-\x1f]', nombre)
+            and not (os.path.isreserved(nombre) if hasattr(os.path, "isreserved") else Path(nombre).is_reserved()))
+
+
+@contextmanager
+def ubicacion_archivo(raiz, partes):
+    # Fijar los directorios mientras se enumeran o se abre un archivo.
+    # OPEN_REPARSE_POINT evita seguir un enlace. Sin FILE_SHARE_DELETE no se
+    # puede sustituir el directorio por otro durante la lectura.
+    if not isinstance(partes, list) or len(partes) > 128 or not all(map(segmento_valido, partes)):
+        raise ValueError
+    abrir = funcion(K, "CreateFileW", PUNTERO, wt.LPCWSTR, wt.DWORD, wt.DWORD,
+                    PUNTERO, wt.DWORD, wt.DWORD, PUNTERO)
+    fijos = []
+    try:
+        ruta = Path(raiz.anchor)
+        if funcion(K, "GetDriveTypeW", wt.UINT, wt.LPCWSTR)(ruta.anchor) not in (2, 3):
+            raise ValueError
+        for nombre in (*raiz.parts[1:], *partes):
+            ruta /= nombre
+            h = abrir(str(ruta), 0x80, 3, None, 3, 0x02200000, None)
+            if h == PUNTERO(-1).value:
+                raise OSError
+            fijos.append(h)
+            estado = ruta.lstat()
+            if estado.st_file_attributes & 0x400 or not stat.S_ISDIR(estado.st_mode):
+                raise ValueError
+        if ruta.resolve(strict=True) != ruta or not ruta.is_relative_to(raiz):
+            raise ValueError
+        yield ruta
+    finally:
+        for h in reversed(fijos):
+            cerrar_handle(h)
+
+
+def version_archivo(info):
+    return f"{info.st_size}:{info.st_mtime_ns}"
+
+
+def ficha_archivo(entrada):
+    if not segmento_valido(entrada.name):
+        return None
+    info = entrada.stat(follow_symlinks=False)
+    if info.st_file_attributes & (0x400 | 0x02 | 0x04):
+        return None
+    carpeta = stat.S_ISDIR(info.st_mode)
+    if not carpeta and not stat.S_ISREG(info.st_mode):
+        return None
+    return dict(name=entrada.name, dir=carpeta, size=0 if carpeta else info.st_size,
+                modified=int(info.st_mtime * 1000), stamp=version_archivo(info))
+
+
+class Archivos:
+    def __init__(self, llave):
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+        from cryptography.exceptions import InvalidTag
+        self.entrada = AESGCM(prueba_pad(llave, b"archivos-in", MODOS["archivos"]))
+        self.salida = AESGCM(prueba_pad(llave, b"archivos-out", MODOS["archivos"]))
+        self.error = InvalidTag
+        self.numero = 0
+        self.lock = Lock()
+
+    def atender(self, datos, firma, carpetas):
+        iv = datos[:CAB_ARCHIVO.size]
+        try:
+            q = json.loads(self.entrada.decrypt(iv, datos[len(iv):], b"archivos-v1").decode())
+            if not isinstance(q, dict):
+                raise ValueError
+            meta, contenido = self.consultar(q, carpetas)
+        except self.error:
+            return 403, b""
+        except (OSError, ValueError, TypeError, OverflowError, RuntimeError, RecursionError):
+            meta, contenido = {"error": "Ubicación no disponible. Actualiza la carpeta."}, b""
+        cab = json.dumps(meta, separators=(",", ":")).encode()
+        cuerpo = struct.pack("!I", len(cab)) + cab + contenido
+        return 200, self.salida.encrypt(iv, cuerpo, firma)
+
+    def consultar(self, q, carpetas):
+        op = q.get("op")
+        if op == "roots":
+            items = []
+            for ident, ruta in carpetas:
+                disco = len(ruta.parts) == 1
+                item = dict(root=ident, name=ruta.name or f"Disco ({ruta.drive})", dir=True, drive=disco)
+                if disco:
+                    with suppress(OSError):
+                        uso = shutil.disk_usage(ruta)
+                        item.update(total=uso.total, free=uso.free)
+                items.append(item)
+            return {"items": items}, b""
+        raiz = dict(carpetas).get(q.get("root"))
+        partes, inicio = q.get("path"), q.get("offset", 0)
+        if not raiz or type(inicio) is not int or inicio < 0 or inicio > sys.maxsize:
+            raise ValueError
+        if op == "list":
+            with ubicacion_archivo(raiz, partes) as ruta, os.scandir(ruta) as entradas:
+                items, siguiente = [], None
+                for i, entrada in enumerate(entradas):
+                    if i < inicio:
+                        continue
+                    if len(items) >= 256:
+                        siguiente = i
+                        break
+                    with suppress(OSError, ValueError, OverflowError):
+                        item = ficha_archivo(entrada)
+                        if item:
+                            items.append(item)
+                return {"items": items, "next": siguiente}, b""
+        if op not in ("preview", "download") or not segmento_valido(q.get("name")):
+            raise ValueError
+        with ubicacion_archivo(raiz, partes) as ruta:
+            nombre = ruta / q["name"]
+            info = nombre.lstat()
+            if (info.st_file_attributes & (0x400 | 0x02 | 0x04) or not stat.S_ISREG(info.st_mode)
+                    or info.st_nlink != 1 or nombre.resolve(strict=True) != nombre):
+                raise ValueError
+            with nombre.open("rb") as archivo:
+                real = os.fstat(archivo.fileno())
+                if (not os.path.samestat(info, real) or real.st_nlink != 1
+                        or not stat.S_ISREG(real.st_mode) or inicio > real.st_size
+                        or not hmac.compare_digest(version_archivo(real), q.get("stamp", ""))):
+                    raise ValueError
+                if op == "preview" and real.st_size >= LIMITE_VISTA:
+                    return {"error": "Solo se pueden visualizar archivos menores de 10 MB."}, b""
+                archivo.seek(inicio)
+                contenido = archivo.read(min(BLOQUE_ARCHIVO, real.st_size - inicio))
+                if (len(contenido) != min(BLOQUE_ARCHIVO, real.st_size - inicio)
+                        or version_archivo(os.fstat(archivo.fileno())) != version_archivo(real)):
+                    raise ValueError
+                return {"offset": inicio, "size": real.st_size}, contenido
+
+
 class PermisoPad:
     """Sesión del panel autenticada con la cuenta AM Link."""
     def __init__(self, cliente, llave, modo):
@@ -559,6 +716,8 @@ class PermisoPad:
         self.aceptado, self.fin = Event(), Event()
         if modo == MODOS["remoto"]:
             self.escritorio = Escritorio(llave)
+        elif modo == MODOS["archivos"]:
+            self.archivos = Archivos(llave)
         self.aceptado.set()
         self.revision = 0
         self.peticion = self.aplicada = 0
@@ -662,6 +821,7 @@ class IndicadorModo:
     def __init__(self, pausa):
         self.pausa, self.lock = pausa, Lock()
         self.ordenes, self.inicios = {}, {}
+        self.carpetas = ()
         self.permiso = self.llave = self.actual = None
         self.codigo, self.vence = INACTIVO, 0
 
@@ -723,6 +883,42 @@ class IndicadorModo:
             if self.permiso:
                 self.permiso.liberar()
 
+    def compartir(self, carpetas):
+        with self.lock:
+            self.carpetas = tuple(carpetas)
+            if self.permiso and self.permiso.modo == MODOS["archivos"]:
+                self.permiso.liberar()
+
+    def archivos(self, datos, firma):
+        if len(datos) < CAB_ARCHIVO.size + 16:
+            return 400, b""
+        revision, numero = CAB_ARCHIVO.unpack_from(datos)
+
+        def vigente(p):
+            ahora = monotonic()
+            return (p and self.permiso is p and p.modo == self.codigo == MODOS["archivos"]
+                    and self.actual == p.cliente and p.revision == revision and p.aceptado.is_set()
+                    and not self.pausa.is_set() and ahora < self.vence and p.vigente(ahora))
+
+        with self.lock:
+            p = self.permiso
+            if not vigente(p):
+                return 410, b""
+            if not hmac.compare_digest(firma, prueba_pad(p.llave, b"archivos", datos)):
+                return 403, b""
+            if numero <= p.archivos.numero:
+                return 409, b""
+            p.archivos.numero = numero
+            carpetas = self.carpetas
+        # La lectura no debe bloquear las pausas ni los sondeos de la sesión.
+        with p.archivos.lock:
+            with self.lock:
+                if not vigente(p):
+                    return 410, b""
+            resultado = p.archivos.atender(datos, firma, carpetas)
+            with self.lock:
+                return resultado if vigente(p) else (410, b"")
+
     def solicitar_pantalla(self, datos, firma):
         if len(datos) not in (PETICION_VIDEO.size, PETICION_SMART.size):
             return 400, None
@@ -767,6 +963,8 @@ class IndicadorModo:
                 llave = llave_teclado(llave)
             elif llave and modo == MODOS["remoto"]:
                 llave = prueba_pad(llave, b"remoto-v1", modo)
+            elif llave and modo == MODOS["archivos"]:
+                llave = prueba_pad(llave, b"archivos-v1", modo)
             if not llave or not hmac.compare_digest(firma, prueba_pad(llave, b"inicio", datos)):
                 return 403, b""
             if (self.actual != cliente or self.codigo != modo or monotonic() >= self.vence
@@ -795,7 +993,10 @@ class IndicadorModo:
                 self._cerrar_pad()
                 return 410, b""
             try:
-                if modo == MODOS["remoto"]:
+                if modo == MODOS["archivos"]:
+                    if datos != SONDEO: return 400, b""
+                    acciones = ()
+                elif modo == MODOS["remoto"]:
                     acciones = acciones_remoto(p.escritorio.abrir_entrada(numero, lote, datos))
                 elif modo == MODOS["teclado"]:
                     acciones = acciones_teclado(datos)
@@ -978,7 +1179,8 @@ class EstadoLocal(BaseHTTPRequestHandler):
 
     def do_POST(self):
         if self.path not in ("/modo", ABRIR_PAD, RUTA_PAD, ABRIR_MANDO, RUTA_MANDO,
-                             ABRIR_TECLADO, RUTA_TECLADO, ABRIR_REMOTO, RUTA_REMOTO, PANTALLA):
+                             ABRIR_TECLADO, RUTA_TECLADO, ABRIR_REMOTO, RUTA_REMOTO, PANTALLA,
+                             ABRIR_ARCHIVOS, RUTA_ARCHIVOS, DATOS_ARCHIVOS):
             return self.responder(404, cerrar=True)
         largos = self.headers.get_all("Content-Length", [])
         if (len(largos) != 1 or not re.fullmatch(r"[0-9]{1,4}", largos[0])
@@ -986,7 +1188,7 @@ class EstadoLocal(BaseHTTPRequestHandler):
                 or self.headers.get_content_type() != "application/octet-stream"):
             return self.responder(400, cerrar=True)
         largo = int(largos[0])
-        limite = MAX_REMOTO if self.path == RUTA_REMOTO else MAX_ACCIONES * MOVIMIENTO.size
+        limite = MAX_REMOTO if self.path in (RUTA_REMOTO, DATOS_ARCHIVOS) else MAX_ACCIONES * MOVIMIENTO.size
         if not 1 <= largo <= limite:
             return self.responder(400, cerrar=True)
         datos = self.rfile.read(largo)
@@ -1003,7 +1205,11 @@ class EstadoLocal(BaseHTTPRequestHandler):
             return self.responder(estado)
         if self.path == PANTALLA:
             return self.transmitir(datos, bytes.fromhex(firma))
-        if self.path in (ABRIR_REMOTO, RUTA_REMOTO):
+        if self.path == DATOS_ARCHIVOS:
+            return self.responder(*indicador.archivos(datos, bytes.fromhex(firma)))
+        if self.path in (ABRIR_ARCHIVOS, RUTA_ARCHIVOS):
+            modo = MODOS["archivos"]
+        elif self.path in (ABRIR_REMOTO, RUTA_REMOTO):
             modo = MODOS["remoto"]
         elif self.path in (ABRIR_TECLADO, RUTA_TECLADO):
             modo = MODOS["teclado"]
@@ -1011,7 +1217,7 @@ class EstadoLocal(BaseHTTPRequestHandler):
             modo = MODOS["gamepad"]
         else:
             modo = MODOS["mouse"]
-        if self.path in (ABRIR_PAD, ABRIR_MANDO, ABRIR_TECLADO, ABRIR_REMOTO):
+        if self.path in (ABRIR_PAD, ABRIR_MANDO, ABRIR_TECLADO, ABRIR_REMOTO, ABRIR_ARCHIVOS):
             resultado = indicador.abrir_pad(datos, bytes.fromhex(firma), modo)
         else:
             resultado = indicador.lote_pad(self.headers.get("X-AM-Lote", ""), datos,
@@ -2092,6 +2298,9 @@ class Anfitrion:
                 if hypot(x-3.34, y+.2) < 1.17 or hypot(x-6, y+2.75) < 1.17:
                     return tinta
                 return (255, 157, 204)
+        elif codigo == MODOS["archivos"]:
+            if rect(x, y-1.2, 9, 5.8, 1.5): return (255, 211, 93)
+            if rect(x+4.6, y+5.1, 4.1, 2.1, 1.3): return (255, 164, 65)
         elif codigo == MODOS["remoto"]:
             if (abs(y-7.55) < .78 and dx < 5.1) or (5 < y < 7.5 and dx < 1.45):
                 return (93, 233, 211)
@@ -2212,7 +2421,8 @@ class Anfitrion:
         elif self.solicitud_pad and self.solicitud_pad.modo == MODOS["remoto"]:
             texto += " · Pantalla compartida" if self.solicitud_pad.aceptado.is_set() else " · Solicitud de control"
         elif self.solicitud_pad:
-            panel = {MODOS["gamepad"]: "Mando", MODOS["teclado"]: "Teclado"}.get(
+            panel = {MODOS["gamepad"]: "Mando", MODOS["teclado"]: "Teclado",
+                     MODOS["archivos"]: "Archivos"}.get(
                 self.solicitud_pad.modo, "Mouse")
             texto += f" · {panel} conectado"
         self.bandeja.cambiar(self.verde, texto)
@@ -2420,7 +2630,8 @@ class Anfitrion:
 
         cuenta = tk.Frame(w, bg="white")
         enlace = tk.Frame(w, bg="white")
-        paneles = (cuenta, enlace)
+        archivos = tk.Frame(w, bg="white")
+        paneles = (cuenta, enlace, archivos)
         pestanas = []
 
         def seleccionar(indice):
@@ -2431,15 +2642,61 @@ class Anfitrion:
                 else:
                     panel.place_forget()
                     tab.configure(bg="#edf2f8", fg=gris)
-            linea.place(x=indice * (ANCHO_CONFIG // 2), y=23,
-                        width=ANCHO_CONFIG // 2, height=2)
+            linea.place(x=indice * (ANCHO_CONFIG // len(paneles)), y=23,
+                        width=ANCHO_CONFIG // len(paneles), height=2)
             pestanas[indice].focus_set()
 
-        for i, nombre in enumerate(("Cuenta", "Enlace")):
-            mitad = ANCHO_CONFIG // 2
+        for i, nombre in enumerate(("Cuenta", "Enlace", "Archivos")):
+            mitad = ANCHO_CONFIG // len(paneles)
             pestanas.append(boton(w, nombre, i * mitad, 0, mitad, 25,
                                   lambda n=i: seleccionar(n)))
         linea = tk.Frame(w, bg=azul)
+
+        # No guardar las rutas en disco ni transferirlas a otra cuenta.
+        self.carpetas = []
+        rotulo(archivos, "Compartir en solo lectura", 0)
+        self.lista_archivos = tk.Listbox(archivos, font=fuente, bg="#f3f6fb", fg=tinta,
+                                         bd=0, exportselection=False, activestyle="none")
+        self.lista_archivos.place(x=0, y=18, width=ancho, height=54)
+        barra_ruta = tk.Scrollbar(archivos, orient="horizontal", command=self.lista_archivos.xview)
+        barra_ruta.place(x=0, y=72, width=ancho, height=13)
+        self.lista_archivos.configure(xscrollcommand=barra_ruta.set)
+
+        def actualizar_carpetas():
+            self.lista_archivos.delete(0, "end")
+            for _, ruta in self.carpetas:
+                self.lista_archivos.insert("end", str(ruta))
+            if self.tunel:
+                self.tunel.indicador.compartir(self.carpetas)
+
+        def agregar():
+            from tkinter import filedialog, messagebox
+            nombre = filedialog.askdirectory(parent=w, title="Compartir carpeta con AM Link (solo lectura)",
+                                             mustexist=True)
+            if not nombre:
+                return
+            try:
+                ruta = ruta_compartida(nombre)
+            except (ValueError, OSError, RuntimeError):
+                messagebox.showerror("Archivos", "Selecciona una carpeta o unidad local sin enlaces.", parent=w)
+                return
+            if any(ruta == otra for _, otra in self.carpetas):
+                return
+            if len(self.carpetas) >= 32:
+                messagebox.showinfo("Archivos", "Ya compartes 32 ubicaciones.", parent=w)
+                return
+            self.carpetas.append((secrets.token_hex(12), ruta))
+            actualizar_carpetas()
+            self.lista_archivos.see("end")
+
+        def quitar():
+            indice = self.lista_archivos.curselection()
+            if indice:
+                self.carpetas.pop(indice[0])
+                actualizar_carpetas()
+
+        boton(archivos, "+ Carpeta", 0, 90, 93, 25, agregar, azul, "white")
+        boton(archivos, "Quitar", 98, 90, ancho-98, 25, quitar, "#fcebed", "#a22639")
 
         rotulo(cuenta, "Usuario", 0)
         self.usuario = campo(cuenta, 16)
@@ -2623,6 +2880,7 @@ class Anfitrion:
         self.accion.configure(text="Cancelar", bg="#ab3045")
         self.aviso.set("Comprobando la cuenta…")
         self.tunel = Tunel(self.api, usuario, clave, self.pausa)
+        self.tunel.indicador.compartir(self.carpetas)
         self.tunel.start()
         self.raiz.after(120, self.actualizar)
 
@@ -2666,6 +2924,8 @@ class Anfitrion:
             self.raiz.after(120, self.actualizar)
             return
         self.tunel = None
+        self.carpetas.clear()
+        self.lista_archivos.delete(0, "end")
         self.revisar_pad(None)
         self.url.set("")
         self.copiar_btn.configure(state="disabled")

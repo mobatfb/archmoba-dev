@@ -1,13 +1,29 @@
 import { $, releaseKeys } from './pulsaciones.js';
-import { Link } from './canal.js?v=004s2';
-import { settings } from './cuenta.js?v=006b';
+import { Link } from './canal.js?v=007a';
+import { settings } from './cuenta.js?v=007a';
 import { keyboard } from './teclado.js?v=004r1';
 import { mouse } from './mouse.js?v=006a';
 import { profiles } from './perfiles.js';
 import { gamepad } from './mando.js?v=004r1';
 import { remotePanel } from './remoto.js?v=006a';
 
+import { explorer } from './archivos.js?v=007a';
+
 const app = $('#app');
+const files = explorer();
+const orientationKey = 'amoc.orientacion.' + new URL('.',location.href).pathname;
+let wide;
+try {
+  const saved = localStorage.getItem(orientationKey);
+  if (saved !== null) wide = saved === 'horizontal';
+} catch {}
+const horizontal = () => wide ?? (app.clientWidth > app.clientHeight);
+const flips = document.querySelectorAll('.orientation');
+for (const button of flips) button.addEventListener('click',() => {
+  wide = !horizontal();
+  try { localStorage.setItem(orientationKey,wide ? 'horizontal' : 'vertical'); } catch {}
+  resize();
+});
 let panel = 'cargando', link;
 const menuButton = $('#menu-button'), options = $('#options');
 function showOptions(open) {
@@ -33,13 +49,14 @@ const keys = keyboard(send);
 const editor = profiles(() => go('mando'));
 const control = gamepad(send,editor);
 const remote = remotePanel(send,editor,() => link?.active?.restartVideo());
-const interactive = () => ['mouse','teclado','mando','remoto'].includes(panel);
+const interactive = () => ['mouse','teclado','mando','remoto','archivos'].includes(panel);
 function status(element,text,style = '') {
   element.textContent = text;
   element.className = 'status ' + style;
   element.title = text;
 }
 function header(text,style) {
+  if (panel === 'archivos') files.session(style === 'ready' ? link?.active : null,text);
   if (panel === 'remoto' && style !== 'ready') remote.clear(text);
   if (interactive()) status($('#' + panel + ' .status'),text,style);
 }
@@ -87,10 +104,28 @@ document.addEventListener('webkitfullscreenchange',updateFullscreen);
 
 function resize() {
   const el = $('#' + panel);
-  if (!el.classList.contains('board')) return;
+  const custom = panel === 'inicio' || panel === 'archivos';
+  if (!custom && !el.classList.contains('board')) return;
   const w = app.clientWidth, h = app.clientHeight;
-  const vertical = panel === 'inicio';
+  if (!w || !h) return;
+  const vertical = custom && !horizontal();
   const rotate = !vertical && w < h;
+  if (custom) {
+    const hint = vertical ? 'Cambiar a horizontal' : 'Cambiar a vertical';
+    for (const button of flips) {
+      button.title = hint;
+      button.setAttribute('aria-label',hint);
+    }
+    if (panel === 'archivos') {
+      const width = rotate ? h : w, height = rotate ? w : h;
+      const scale = Math.min(1,width/(vertical ? 320 : 730),height/(vertical ? 400 : 320));
+      el.classList.toggle('wide',!vertical);
+      el.style.width = (vertical ? Math.min(520,width/scale) : width/scale) + 'px';
+      el.style.height = height/scale + 'px';
+      el.style.transform = 'translate(-50%,-50%) ' + (rotate ? 'rotate(90deg) ' : '') + 'scale(' + scale + ')';
+      return;
+    }
+  }
   el.classList.toggle('rotated',rotate);
   el.classList.toggle('portrait',vertical);
   if (panel === 'teclado') keys.resize(false);
@@ -113,6 +148,7 @@ function go(next) {
   if (next === panel) return;
   showOptions(false);
   release();
+  if (panel === 'archivos') files.session(null,'');
   $('#' + panel).hidden = true;
   panel = next;
   const page = $('#' + panel);
@@ -171,6 +207,11 @@ window.addEventListener('keydown',e => {
     showOptions(false);
     return;
   }
+  if (panel === 'archivos' && e.key === 'F5' && !e.ctrlKey && !e.metaKey) {
+    e.preventDefault();
+    if (!e.repeat) $('#files-reload').click();
+    return;
+  }
   if (e.key === 'F5' && !e.ctrlKey && !e.metaKey) { e.preventDefault(); if (!e.repeat) account.refresh(); }
   else if (e.key === 'F11') { e.preventDefault(); if (!e.repeat) toggleFullscreen(); }
   else if (panel === 'mouse') pad.key(e);
@@ -183,7 +224,10 @@ function suspend() {
 }
 window.addEventListener('blur',release);
 window.addEventListener('pagehide',suspend);
-document.addEventListener('visibilitychange',() => { if (document.hidden) suspend(); });
+document.addEventListener('visibilitychange',() => {
+  if (document.hidden) suspend();
+  else if (panel === 'archivos' && link && !link.active) start();
+});
 new ResizeObserver(() => { release(); resize(); }).observe(app);
 updateFullscreen();
 account.start();

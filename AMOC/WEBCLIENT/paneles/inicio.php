@@ -4,12 +4,15 @@
     <h1 tabindex="-1">OmniControl</h1>
     <button class="status" data-go="ajustes">Conectar AM Link</button>
     <button class="refresh lift" id="refrescar" title="Actualizar enlace (F5)" aria-label="Actualizar enlace"></button>
+    <button class="clay orientation" type="button" title="Cambiar orientación" aria-label="Cambiar orientación">
+      <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="4" width="10" height="16" rx="2" transform="rotate(-40 12 12)"/><path d="M14 2a9 9 0 0 1 8 8l-3-2m-9 14a9 9 0 0 1-8-8l3 2"/></svg>
+    </button>
     <button id="menu-button" class="clay" type="button" aria-label="Opciones" aria-haspopup="dialog" aria-controls="options" aria-expanded="false">
       <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
     </button>
   </header>
   <nav aria-label="Paneles">
-    <?php foreach (['mouse'=>'Mouse','teclado'=>'Teclado','mando'=>'Gamepad','remoto'=>'Control remoto'] as $id => $label): ?>
+    <?php foreach (['mouse'=>'Mouse','teclado'=>'Teclado','mando'=>'Gamepad','remoto'=>'Control remoto','archivos'=>'Archivos'] as $id => $label): ?>
       <button class="tile lift" data-go="<?= $id ?>" aria-label="<?= $label ?>" title="<?= $label ?>">
         <i class="art <?= $id ?>"></i><span><?= $label ?></span>
       </button>
