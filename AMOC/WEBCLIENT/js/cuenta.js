@@ -61,7 +61,6 @@ export function settings({connect,disconnect,signIn,signedIn,notify}) {
   function showNames(visible) {
     $('#inicio').classList.toggle('labels',visible);
     names.setAttribute('aria-pressed',String(visible));
-    names.querySelector('span').textContent = visible ? 'Ocultar nombres' : 'Mostrar nombres';
   }
   try { showNames(localStorage.getItem(nameKey) === '1'); } catch { showNames(false); }
   names.onclick = () => {

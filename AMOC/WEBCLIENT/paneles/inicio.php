@@ -33,13 +33,9 @@
           <span>Vuelve a la vista normal.</span>
         </small>
       </button>
-      <button id="names" class="clay" type="button" aria-pressed="false">
+      <button id="names" class="clay preference" type="button" aria-pressed="false">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7V4h14v3M12 4v16M8 20h8"/></svg>
         <span>Mostrar nombres</span>
-        <small>
-          <span>Verás el nombre debajo de cada icono.</span>
-          <span>Deja solo los iconos del menú.</span>
-        </small>
       </button>
       <button class="clay preference" type="button" id="dark-mode" aria-pressed="false">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 13A9 9 0 0 1 11 3a9 9 0 1 0 10 10Z"/></svg>
