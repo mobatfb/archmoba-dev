@@ -48,6 +48,7 @@ async function account(op, data = {}) {
     if (!res.ok || result.error) {
       const error = new Error(result.error || 'No se pudo consultar AM Link.');
       error.status = res.status;
+      error.code = result.code;
       throw error;
     }
     return result;
@@ -57,6 +58,43 @@ async function account(op, data = {}) {
 export function settings({connect,disconnect,signIn,signedIn,notify}) {
   const user = $('#user'), pass = $('#pass'), auto = $('#remember'), url = $('#url');
   let config, busy = false;
+  const lockKey = 'amoc.login.bloqueo.' + scope;
+  let localLock = {failures:0,until:0}, lockTimer;
+  function readLock() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(lockKey));
+      if (saved && Number.isInteger(saved.failures) && Number.isFinite(saved.until))
+        localLock = saved;
+    } catch {}
+    return localLock;
+  }
+  function writeLock(value) {
+    localLock = value;
+    try { localStorage.setItem(lockKey,JSON.stringify(value)); } catch {}
+  }
+  function remaining() {
+    const state = readLock();
+    if (state.until && state.until <= Date.now()) {
+      writeLock({failures:0,until:0});
+      return 0;
+    }
+    return Math.max(0,state.until-Date.now());
+  }
+  function updateLock() {
+    clearTimeout(lockTimer);
+    const ms = remaining();
+    if (ms) {
+      const secs = Math.ceil(ms/1000);
+      $('#login-error').textContent = 'Acceso bloqueado. Intenta nuevamente en ' +
+        Math.floor(secs/60) + ':' + String(secs%60).padStart(2,'0') + '.';
+      $('#login-button').disabled = true;
+      lockTimer = setTimeout(updateLock,Math.min(1000,ms));
+    } else if (!busy) {
+      $('#login-button').disabled = false;
+      if ($('#login-error').textContent.startsWith('Acceso bloqueado.')) $('#login-error').textContent = '';
+    }
+  }
+  window.addEventListener('storage',e => { if (e.key === lockKey || e.key === null) updateLock(); });
   const names = $('#names'), nameKey = 'amoc.nombres.' + scope;
   function showNames(visible) {
     $('#inicio').classList.toggle('labels',visible);
@@ -101,6 +139,7 @@ export function settings({connect,disconnect,signIn,signedIn,notify}) {
     } finally {
       $('#login-button').textContent = 'Continuar';
       lock(false);
+      updateLock();
     }
   }
   async function loadConfig() {
@@ -125,7 +164,31 @@ export function settings({connect,disconnect,signIn,signedIn,notify}) {
     target('');
     tell('Consultando el enlace…');
     await disconnect();
-    const info = await account('consultar',{username,password,app:config.app});
+    if (remaining()) {
+      signIn();
+      updateLock();
+      return;
+    }
+    let info;
+    try {
+      info = await account('consultar',{username,password,app:config.app});
+    } catch (error) {
+      if (error.code === 'invalid_credentials') {
+        const state = readLock();
+        if (!remaining()) {
+          state.failures = Math.min((state.failures || 0)+1,3);
+          if (state.failures >= 3) state.until = Date.now()+5*60*1000;
+          writeLock(state);
+        }
+        if (remaining()) {
+          signIn();
+          updateLock();
+          return;
+        }
+      }
+      throw error;
+    }
+    writeLock({failures:0,until:0});
     let warning = '';
     if (save) {
       try { await remember(config,username,password); }
@@ -139,6 +202,7 @@ export function settings({connect,disconnect,signIn,signedIn,notify}) {
     signedIn();
   }
   async function reload() {
+    if (remaining()) { signIn(); updateLock(); return; }
     const row = await vault('get').catch(() => null);
     if (!row) {
       signIn();
@@ -165,6 +229,7 @@ export function settings({connect,disconnect,signIn,signedIn,notify}) {
   }
   $('#login').onsubmit = e => {
     e.preventDefault();
+    if (remaining()) { updateLock(); return; }
     run(async () => {
       if (!config) await loadConfig();
       await query({username:user.value.trim(),password:pass.value},auto.checked);

@@ -21,7 +21,7 @@ $config = configuration();
 if (($data['app'] ?? '') !== $config['app']) fail('La configuración cambió. Recarga la API.', 409);
 $payload = json_encode(['app_name' => $config['app'], 'username' => trim($user), 'password' => $pass]);
 [$code, $body] = requestHttps($config['api'], ['Content-Type: application/json', 'Accept: application/json'], $payload);
-if (in_array($code, [401, 403, 422], true)) fail('Revisa el usuario y la contraseña de AM Link.', 403);
+if (in_array($code, [401, 403, 422], true)) reply(['error' => 'Revisa el usuario y la contraseña de AM Link.', 'code' => 'invalid_credentials'], 403);
 if ($code === 429) fail('Demasiados intentos. Espera un momento.', 429);
 if ($code !== 200) fail('No se obtuvo conexión con AM Link.', 502);
 $answer = json_decode($body, true, 16);

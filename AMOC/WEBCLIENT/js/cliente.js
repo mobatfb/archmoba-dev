@@ -1,6 +1,6 @@
 import { $, releaseKeys } from './pulsaciones.js';
 import { Link } from './canal.js?v=007a';
-import { settings } from './cuenta.js?v=007a';
+import { settings } from './cuenta.js?v=007c';
 import { keyboard } from './teclado.js?v=004r1';
 import { mouse } from './mouse.js?v=006a';
 import { profiles } from './perfiles.js';
