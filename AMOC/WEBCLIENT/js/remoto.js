@@ -17,7 +17,7 @@ export function remotePanel(send,profiles,switchStream) {
   });
   const panel = $('#remoto'), toggle = $('#remote-mode'), screen = $('#remote-screen');
   const canvas = screen.querySelector('canvas'), wait = $('#remote-wait');
-  const zoomControls = $('#remote-zoom'), zoomOut = $('#remote-zoom-out'), zoomIn = $('#remote-zoom-in');
+  const zoomOut = $('#remote-zoom-out'), zoomIn = $('#remote-zoom-in');
   const field = $('#remote-text'), submit = $('#remote-send');
   const ctx = canvas.getContext('2d',{alpha:false});
   const control = gamepad(send,profiles,panel), touch = mouse(send,panel,$('#remote-pad'));
@@ -35,11 +35,14 @@ export function remotePanel(send,profiles,switchStream) {
     control.reset();
     cancelImageDrag();
   }
+  function updateZoomButtons() {
+    zoomOut.disabled = canvas.hidden || zoom === 1;
+    zoomIn.disabled = canvas.hidden || zoom === 4;
+  }
   function setZoom(value) {
     cancelImageDrag();
     zoom = Math.max(1,Math.min(4,value));
-    zoomOut.disabled = zoom === 1;
-    zoomIn.disabled = zoom === 4;
+    updateZoomButtons();
     screen.classList.toggle('zoomed',zoom > 1);
     if (zoom === 1) focusX = focusY = .5;
     resize();
@@ -154,7 +157,6 @@ export function remotePanel(send,profiles,switchStream) {
   });
   function clear(message = '') {
     cancelImageDrag();
-    zoomControls.hidden = true;
     if (!canvas.hidden) {
       canvas.hidden = true;
       ctx.clearRect(0,0,canvas.width,canvas.height);
@@ -162,6 +164,7 @@ export function remotePanel(send,profiles,switchStream) {
     }
     wait.hidden = false;
     wait.querySelector('p').textContent = message;
+    updateZoomButtons();
     enableSend();
   }
   function resize() {
@@ -188,7 +191,7 @@ export function remotePanel(send,profiles,switchStream) {
       canvas.height = image.height;
       canvas.hidden = false;
       wait.hidden = true;
-      zoomControls.hidden = false;
+      updateZoomButtons();
       screen.classList.add('live');
       resize();
       enableSend();
