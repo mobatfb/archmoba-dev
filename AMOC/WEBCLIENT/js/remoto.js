@@ -17,17 +17,35 @@ export function remotePanel(send,profiles,switchStream) {
   });
   const panel = $('#remoto'), toggle = $('#remote-mode'), screen = $('#remote-screen');
   const canvas = screen.querySelector('canvas'), wait = $('#remote-wait');
+  const zoomControls = $('#remote-zoom'), zoomOut = $('#remote-zoom-out'), zoomIn = $('#remote-zoom-in');
   const field = $('#remote-text'), submit = $('#remote-send');
   const ctx = canvas.getContext('2d',{alpha:false});
   const control = gamepad(send,profiles,panel), touch = mouse(send,panel,$('#remote-pad'));
   const modes = ['mouse','teclado','mando'];
   let index = 0, point, sending = false;
+  let zoom = 1, focusX = .5, focusY = .5, imageWidth = 0, imageHeight = 0;
+  function cancelImageDrag() {
+    const id = point?.id;
+    point = null;
+    screen.classList.remove('dragging');
+    if (id !== undefined && canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id);
+  }
   function reset() {
     touch.reset();
     control.reset();
-    if (point && canvas.hasPointerCapture(point.id)) canvas.releasePointerCapture(point.id);
-    point = null;
+    cancelImageDrag();
   }
+  function setZoom(value) {
+    cancelImageDrag();
+    zoom = Math.max(1,Math.min(4,value));
+    zoomOut.disabled = zoom === 1;
+    zoomIn.disabled = zoom === 4;
+    screen.classList.toggle('zoomed',zoom > 1);
+    if (zoom === 1) focusX = focusY = .5;
+    resize();
+  }
+  zoomOut.addEventListener('click',() => setZoom(zoom-.5));
+  zoomIn.addEventListener('click',() => setZoom(zoom+.5));
   function mode(i) {
     index = i;
     const current = modes[index];
@@ -38,6 +56,7 @@ export function remotePanel(send,profiles,switchStream) {
   function defaults() {
     setSmart(false);
     mode(0);
+    setZoom(1);
   }
   defaults();
   toggle.addEventListener('click',() => {
@@ -62,26 +81,45 @@ export function remotePanel(send,profiles,switchStream) {
     view.setUint16(3,Math.round(y*65535));
     send(frame);
   }
+  // Convertir el arrastre del navegador en coordenadas del panel, también rotado.
+  function pan(dx,dy) {
+    const rect = screen.getBoundingClientRect();
+    if (!rect.width || !rect.height || !imageWidth || !imageHeight) return;
+    const rotated = panel.classList.contains('rotated');
+    const localX = rotated ? dy * screen.clientWidth/rect.height : dx * screen.clientWidth/rect.width;
+    const localY = rotated ? -dx * screen.clientHeight/rect.width : dy * screen.clientHeight/rect.height;
+    focusX -= localX/imageWidth;
+    focusY -= localY/imageHeight;
+    resize();
+  }
   canvas.addEventListener('pointerdown',e => {
-    if (panel.dataset.mode !== 'mouse' || point || ![0,2].includes(e.button)) return;
+    const mouseMode = panel.dataset.mode === 'mouse';
+    const panning = zoom > 1 && e.button === 0;
+    if (point || (!panning && (!mouseMode || ![0,2].includes(e.button)))) return;
     e.preventDefault();
     canvas.setPointerCapture(e.pointerId);
-    point = {id:e.pointerId,x:e.clientX,y:e.clientY,start:performance.now(),right:e.button === 2};
+    point = {id:e.pointerId,x:e.clientX,y:e.clientY,start:performance.now(),right:e.button === 2,panning,
+             lastX:e.clientX,lastY:e.clientY};
   });
   canvas.addEventListener('pointermove',e => {
     if (point?.id !== e.pointerId) return;
     if (!point.moved && Math.hypot(e.clientX-point.x,e.clientY-point.y) < 5) return;
     point.moved = true;
-    aim(e);
+    if (point.panning) {
+      screen.classList.add('dragging');
+      pan(e.clientX-point.lastX,e.clientY-point.lastY);
+      point.lastX = e.clientX;
+      point.lastY = e.clientY;
+    } else aim(e);
   });
   for (const type of ['pointerup','pointercancel','lostpointercapture']) {
     canvas.addEventListener(type,e => {
       if (point?.id !== e.pointerId) return;
-      if (type === 'pointerup') {
+      if (type === 'pointerup' && panel.dataset.mode === 'mouse' && !(point.panning && point.moved)) {
         const right = point.right || performance.now() - point.start >= 550;
         aim(e,point.moved ? 0 : right ? 2 : 1);
       }
-      point = null;
+      cancelImageDrag();
     });
   }
   for (const button of panel.querySelectorAll('[data-key]')) {
@@ -115,6 +153,8 @@ export function remotePanel(send,profiles,switchStream) {
     if (!send(frame,finish)) finish(false);
   });
   function clear(message = '') {
+    cancelImageDrag();
+    zoomControls.hidden = true;
     if (!canvas.hidden) {
       canvas.hidden = true;
       ctx.clearRect(0,0,canvas.width,canvas.height);
@@ -126,9 +166,21 @@ export function remotePanel(send,profiles,switchStream) {
   }
   function resize() {
     if (canvas.hidden) return;
-    const factor = Math.min(screen.clientWidth/canvas.width,screen.clientHeight/canvas.height);
-    canvas.style.width = canvas.width*factor + 'px';
-    canvas.style.height = canvas.height*factor + 'px';
+    const width = screen.clientWidth, height = screen.clientHeight;
+    if (!width || !height || !canvas.width || !canvas.height) return;
+    const factor = Math.min(width/canvas.width,height/canvas.height)*zoom;
+    imageWidth = canvas.width*factor;
+    imageHeight = canvas.height*factor;
+    function clampFocus(value,viewport,size) {
+      const edge = Math.min(.5,viewport/(2*size));
+      return Math.min(1-edge,Math.max(edge,value));
+    }
+    focusX = clampFocus(focusX,width,imageWidth);
+    focusY = clampFocus(focusY,height,imageHeight);
+    canvas.style.width = imageWidth + 'px';
+    canvas.style.height = imageHeight + 'px';
+    canvas.style.left = width/2 + (.5-focusX)*imageWidth + 'px';
+    canvas.style.top = height/2 + (.5-focusY)*imageHeight + 'px';
   }
   function draw(image) {
     if (canvas.hidden || image.width !== canvas.width || image.height !== canvas.height) {
@@ -136,6 +188,7 @@ export function remotePanel(send,profiles,switchStream) {
       canvas.height = image.height;
       canvas.hidden = false;
       wait.hidden = true;
+      zoomControls.hidden = false;
       screen.classList.add('live');
       resize();
       enableSend();

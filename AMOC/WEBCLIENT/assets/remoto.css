@@ -37,6 +37,14 @@
 #remote-screen.live { background:#090c15 }
 #remote-screen canvas { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); display:block; width:auto; height:auto; user-select:none; touch-action:none }
 #remoto[data-mode="mouse"] canvas { cursor:crosshair }
+#remoto #remote-screen.zoomed canvas { cursor:grab }
+#remoto #remote-screen.dragging canvas { cursor:grabbing }
+#remote-zoom { position:absolute; right:10px; bottom:10px; z-index:2; display:flex; align-items:center; gap:7px }
+#remote-zoom .clay { display:grid; place-items:center; width:39px; height:39px; padding:0 0 3px;
+  border-radius:13px; color:#414c92; font-size:25px; font-weight:750; line-height:1;
+  background:linear-gradient(165deg,#fff,#e4ebff);
+  box-shadow:inset 1px 2px 3px #fff,inset 0 -3px 1px #bac7f0,2px 3px 7px #11183d77 }
+#remote-zoom .clay:disabled { opacity:.6; box-shadow:inset 1px 1px 2px #fff9,2px 3px 7px #11183d55 }
 #remote-wait { display:grid; justify-items:center; gap:12px; padding:12px; font-size:16px; line-height:1.45; text-align:center; font-weight:600 }
 #remote-wait svg { width:48px; color:#b0c6ff }
 .remote-cross,.remote-diamond { width:154px; height:154px; position:relative; touch-action:none }

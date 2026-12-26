@@ -1984,7 +1984,6 @@ class Anfitrion:
         self.pausa = Event()
         self.pulsando_modo = False
         self.solicitud_pad = None
-        self.aviso_remoto = None
         self.modo = INACTIVO
         self.nombre_estado = "Iniciando"
         self.aviso, self.url = tk.StringVar(), tk.StringVar()
@@ -2189,64 +2188,9 @@ class Anfitrion:
                 datos.extend(round(sum(canal)/len(muestras)) for canal in zip(*muestras))
         return tk.PhotoImage(master=self.raiz, data=bytes(datos), format="ppm")
 
-    def cerrar_aviso_remoto(self):
-        if self.aviso_remoto is not None:
-            self.aviso_remoto.destroy()
-            self.aviso_remoto = None
-
-    def mostrar_aviso_remoto(self, p):
-        self.cerrar_aviso_remoto()
-        if not p or p.modo != MODOS["remoto"] or p.fin.is_set():
-            return
-        indicador = self.tunel.indicador
-        ventana = self.aviso_remoto = tk.Toplevel(self.raiz, bg="#edf0ff")
-        ventana.withdraw()
-        ventana.title("OmniControl · Control remoto")
-        ventana.resizable(False, False)
-        ventana.attributes("-topmost", True)
-
-        def terminar():
-            indicador.finalizar(p)
-            if p is self.solicitud_pad:
-                self.revisar_pad(None)
-
-        def boton(padre, texto, color, accion):
-            b = tk.Button(padre, text=texto, command=accion, font=("Segoe UI", -13, "bold"),
-                          bg=color, fg="white", relief="flat", cursor="hand2", padx=11, pady=4)
-            b.pack(side="left", padx=4)
-            return b
-
-        ventana.protocol("WM_DELETE_WINDOW", terminar)
-        ventana.bind("<Escape>", lambda e: terminar())
-        fila = tk.Frame(ventana, bg="#edf0ff")
-        ventana.overrideredirect(True)
-        fila.pack(padx=6, pady=5)
-        self.etiqueta_remota = tk.Label(fila, font=("Segoe UI", -13, "bold"), bg="#edf0ff")
-        self.etiqueta_remota.pack(side="left", padx=6)
-        self.pausa_remota = boton(fila, "Pausar", "#6547cc",
-                                  lambda: self.alternar_pausa() if self.solicitud_pad is p else None)
-        boton(fila, "Detener", "#ac365c", terminar)
-        self.rotulo_remoto()
-        ventana.update_idletasks()
-        x = max(0, (ventana.winfo_screenwidth() - ventana.winfo_reqwidth()) // 2)
-        y = 6
-        ventana.geometry(f"+{x}+{y}")
-        ventana.deiconify()
-        ventana.lift()
-
-    def rotulo_remoto(self):
-        p = self.solicitud_pad
-        if self.aviso_remoto is None or not p or not p.aceptado.is_set():
-            return
-        pausado = self.pausa.is_set()
-        self.etiqueta_remota.configure(text="● Remoto en pausa" if pausado else "● Pantalla compartida",
-                                       fg="#885421" if pausado else "#a31d4c")
-        self.pausa_remota.configure(text="Reanudar" if pausado else "Pausar")
-
     def finalizar_pad(self):
         if self.solicitud_pad and self.tunel:
             self.tunel.indicador.finalizar(self.solicitud_pad)
-        self.cerrar_aviso_remoto()
         self.solicitud_pad = None
         self.dibujar()
         self.actualizar_bandeja()
@@ -2255,12 +2199,10 @@ class Anfitrion:
         if self.cerrando or (permiso and permiso.fin.is_set()): permiso = None
         if self.solicitud_pad is permiso: return
         self.solicitud_pad = permiso
-        self.mostrar_aviso_remoto(permiso)
         self.dibujar()
         self.actualizar_bandeja()
 
     def actualizar_modo_local(self):
-        self.rotulo_remoto()
         self.dibujar()
         self.actualizar_bandeja()
 

@@ -5,7 +5,7 @@ import { keyboard } from './teclado.js?v=004r1';
 import { mouse } from './mouse.js?v=004r1';
 import { profiles } from './perfiles.js';
 import { gamepad } from './mando.js?v=004r1';
-import { remotePanel } from './remoto.js?v=004s3';
+import { remotePanel } from './remoto.js?v=004s4';
 
 const app = $('#app');
 let panel = 'inicio', link;

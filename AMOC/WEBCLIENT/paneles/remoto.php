@@ -60,6 +60,10 @@
     </div>
     <div id="remote-screen">
       <canvas aria-label="Pantalla principal del equipo" hidden></canvas>
+      <div id="remote-zoom" aria-label="Zoom de la pantalla" hidden>
+        <button type="button" class="clay" id="remote-zoom-out" aria-label="Alejar" title="Alejar" disabled>−</button>
+        <button type="button" class="clay" id="remote-zoom-in" aria-label="Acercar" title="Acercar">+</button>
+      </div>
       <div id="remote-wait">
         <svg viewBox="0 0 48 48" aria-hidden="true"><rect x="4" y="7" width="40" height="28" rx="5"/><path d="M16 42h16m-8-7v7"/></svg>
         <p role="status">Conectar AM Link</p>

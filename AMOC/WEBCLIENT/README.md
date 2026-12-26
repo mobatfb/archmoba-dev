@@ -24,12 +24,12 @@ Inicio conserva el diseño vertical. El mouse y el teclado usan el formato horiz
 
 1. En Windows, usa la versión de `AMOC_Anfitrion.py` que acompaña a este cliente. Para usar la captura MSS de FUTUREO, instala `py -m pip install Pillow cryptography mss` en el mismo Python del anfitrión. Si ya tienes Pillow y cryptography, basta con `py -m pip install mss`. Sin MSS la captura usa Pillow con el mismo codificador SMART. Reinicia el anfitrión. Los paneles independientes no requieren estas dependencias.
 2. Una vez conectado AM Link, entra en **Control remoto**. La sesión se abre directamente con la cuenta AM Link.
-3. La barra de la PC permite pausar, reanudar y detener la sesión. Al pausar se oculta la imagen y se liberan las teclas. Al volver al menú, ocultar la página o terminar la sesión, puedes volver a conectarte desde el panel.
+3. El indicador del anfitrión y su menú contextual permiten pausar, reanudar y finalizar la sesión. Al pausar se oculta la imagen y se liberan las teclas. Al volver al menú, ocultar la página o terminar la sesión, puedes volver a conectarte desde el panel.
 4. En **Mando** se usa el perfil activo. En **Mouse**, desliza en el panel táctil o toca un punto de la pantalla. Una pulsación larga hace clic derecho. Los botones de sensibilidad van de 10 a 100 %. En **Teclado**, enfoca primero el destino en la PC, escribe hasta 2048 caracteres y pulsa **Enviar**. Ctrl+C, Ctrl+V y Ctrl+X usan el portapapeles de Windows. El volumen se controla abajo a la izquierda en los tres modos.
 
 ### Botón FSS
 
-El botón **FSS** junto a **Modo** cambia la transmisión sin cerrar la sesión activa. Al entrar en Control remoto se abre Mouse con FSS desactivado (botón gris). Ambos modos muestran el monitor principal con el puntero, sin audio, y conservan las proporciones de la imagen.
+El botón **FSS** junto a **Modo** cambia la transmisión sin cerrar la sesión activa. Al entrar en Control remoto se abre Mouse con FSS desactivado (botón gris). Los botones + y − de la pantalla ofrecen zoom de 1× a 4×. Arrastra la imagen ampliada para recorrerla. En modo Mouse el toque sigue apuntando a la posición correspondiente del escritorio. Ambos modos muestran el monitor principal con el puntero, sin audio, y conservan las proporciones de la imagen.
 
 | Botón | Transmisión | Tamaño máximo | FPS objetivo | Calidad JPEG |
 | --- | --- | --- | --- | --- |
@@ -44,10 +44,10 @@ Actualiza juntos el anfitrión y la carpeta web, incluido `js/smart.js`. AMOC tr
 
 ### Comprobación después de actualizar
 
-- Abre Control remoto y comprueba que se conecte directamente y aparezca la barra de control en la PC.
+- Abre Control remoto y comprueba que se conecte directamente y el indicador del anfitrión muestre la sesión.
 - Comprueba que el botón FSS esté gris y se muestre el modo Mouse al entrar. Pulsa **FSS** para activar SMART Equilibrado (verde) y vuelve a pulsarlo para regresar a JPEG original sin interrumpir la sesión.
 - Abre el Bloc de notas, toca el área de edición en modo Mouse y envía texto con tildes desde Teclado. Prueba las flechas y el cambio de modo. Comprueba que el movimiento coincida con la imagen al girar el teléfono.
-- Mantén una dirección del mando mientras pausas desde la PC. Comprueba que se suelte, desaparezca la imagen y no se aplique ninguna acción durante la pausa. Reanuda y pulsa **Detener**. Comprueba que la sesión se cierre.
+- Mantén una dirección del mando mientras pausas desde la PC. Comprueba que se suelte, desaparezca la imagen y no se aplique ninguna acción durante la pausa. Reanuda y selecciona **Finalizar sesión de control** en el menú contextual del indicador. Comprueba que la sesión se cierre.
 
 ## Privacidad y mantenimiento
 
