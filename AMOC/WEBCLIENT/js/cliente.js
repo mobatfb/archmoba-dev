@@ -4,7 +4,7 @@ import { settings } from './cuenta.js';
 import { keyboard } from './teclado.js?v=003';
 import { mouse } from './mouse.js?v=003';
 import { profiles } from './perfiles.js';
-import { gamepad } from './mando.js?v=003';
+import { gamepad } from './mando.js?v=003c';
 
 const app = $('#app');
 let panel = 'inicio', link;
@@ -28,6 +28,40 @@ function release() {
   keys.reset();
   control.reset();
 }
+// La pantalla completa pertenece al documento y se conserva al cambiar de panel.
+const expand = $('#expand');
+const inFullscreen = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+let noteTimer;
+function updateFullscreen() {
+  const active = inFullscreen();
+  const label = active ? 'Salir de pantalla completa' : 'Pantalla completa';
+  expand.title = label + ' (F11)';
+  expand.setAttribute('aria-label',label);
+  expand.setAttribute('aria-pressed',String(active));
+  expand.querySelector('path').setAttribute('d',active ?
+    'M11 5v6H5M23 11h-6V5M5 17h6v6M17 23h6v-6' : 'M5 11V5h6M17 5h6v6M5 17v6h6M17 23h6v-6');
+  resize();
+}
+async function toggleFullscreen() {
+  release();
+  const root = document.documentElement;
+  const leave = inFullscreen();
+  const change = leave ? document.exitFullscreen || document.webkitExitFullscreen
+                       : root.requestFullscreen || root.webkitRequestFullscreen;
+  try {
+    if (!change) throw new Error();
+    await change.call(leave ? document : root);
+  } catch {
+    const note = $('#screen-note');
+    note.hidden = false;
+    clearTimeout(noteTimer);
+    noteTimer = setTimeout(() => { note.hidden = true; },3000);
+  }
+}
+expand.addEventListener('click',toggleFullscreen);
+document.addEventListener('fullscreenchange',updateFullscreen);
+document.addEventListener('webkitfullscreenchange',updateFullscreen);
+
 function resize() {
   const el = $('#' + panel);
   if (!el.classList.contains('board')) return;
@@ -38,7 +72,7 @@ function resize() {
   el.classList.toggle('portrait',vertical);
   if (panel === 'teclado') keys.resize(false);
   const scale = Math.min((rotate ? h : w)/el.offsetWidth,(rotate ? w : h)/el.offsetHeight,
-                          document.fullscreenElement || rotate ? Infinity : 1.5);
+                          inFullscreen() || rotate ? Infinity : 1.5);
   el.style.setProperty('--scale',scale);
 }
 function start() {
@@ -50,7 +84,6 @@ function start() {
 function go(next) {
   if (next === panel) return;
   release();
-  if (panel === 'mando' && document.fullscreenElement) document.exitFullscreen().catch(() => {});
   $('#' + panel).hidden = true;
   panel = next;
   const page = $('#' + panel);
@@ -92,7 +125,7 @@ app.addEventListener('click',e => {
 app.addEventListener('contextmenu',e => { if (e.target.closest('.board')) e.preventDefault(); });
 window.addEventListener('keydown',e => {
   if (e.key === 'F5' && !e.ctrlKey && !e.metaKey) { e.preventDefault(); if (!e.repeat) account.refresh(); }
-  else if (panel === 'mando' && e.key === 'F11') { e.preventDefault(); if (!e.repeat) control.fullscreen(); }
+  else if (e.key === 'F11') { e.preventDefault(); if (!e.repeat) toggleFullscreen(); }
   else if (panel === 'mouse') pad.key(e);
   // Esc nunca navega. Solo el botón Esc del panel manda esa tecla a Windows.
 });
@@ -105,5 +138,5 @@ window.addEventListener('blur',release);
 window.addEventListener('pagehide',suspend);
 document.addEventListener('visibilitychange',() => { if (document.hidden) suspend(); });
 new ResizeObserver(() => { release(); resize(); }).observe(app);
-resize();
+updateFullscreen();
 account.start();

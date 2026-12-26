@@ -2,11 +2,6 @@
 <section id="mando" class="panel board" aria-label="Mando" hidden>
   <?php headPanel('Mando'); ?>
   <button id="profile-button" class="clay small" data-go="perfiles"><span>Perfiles</span><b>⌄</b></button>
-  <button id="expand" class="clay small" title="Pantalla completa (F11)" aria-label="Pantalla completa">
-    <svg viewBox="0 0 28 28" width="28" height="28" aria-hidden="true">
-      <path d="M5 11V5h6M17 5h6v6M5 17v6h6M17 23h6v-6"/>
-    </svg>
-  </button>
   <?php
     foreach ([
     ['L1', 45, 82, 'violeta', 0, 78, 61, 5],

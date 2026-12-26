@@ -57,6 +57,9 @@ svg { fill:none; stroke:currentColor; stroke-width:2.2; stroke-linecap:round; st
 .refresh,.gear { position:relative; width:48px; height:39px; --travel:4px; flex:none }
 .refresh { --sheet:var(--img-refrescar); box-shadow:2px 4px 8px #6d81bb80,-3px -4px 8px white; border-radius:17px }
 .gear { --sheet:var(--img-tuerca) }
+#expand { flex:none; width:48px; height:39px; padding:0 0 3px; display:grid; place-items:center }
+#screen-note { position:absolute; bottom:12px; max-width:94%; padding:9px 15px; color:white;
+  background:#48448e; border-radius:16px; text-align:center; pointer-events:none }
 #inicio nav { position:absolute; top:82px; left:48px; display:grid; grid-template-columns:repeat(3,224px); gap:15px 16px }
 .tile { position:relative; width:224px; height:101px; --sheet:var(--img-tecla); --travel:4px; border-radius:30px }
 .art { display:block; width:144px; height:88px; background:no-repeat center/contain }
@@ -102,14 +105,12 @@ svg { fill:none; stroke:currentColor; stroke-width:2.2; stroke-linecap:round; st
 .key.blue svg,.key.violet svg { filter:drop-shadow(0 1px 0 #443f9caa) }
 /* Mando */
 #mando { background-image:var(--img-mando) }
-#mando .bar { padding-right:90px }
-#mando .status { max-width:324px }
+#mando .status { max-width:380px }
 .game-key { --pos:0 var(--row); border-radius:22px }
 #mando .small { position:absolute; top:9px; height:37px; padding:0 12px 3px; font-size:13px; display:flex; align-items:center; justify-content:space-between }
 #profile-button { left:172px; width:202px }
 #profile-button span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
 #profile-button b { font-size:20px; margin:-6px 0 0 5px }
-#expand { left:730px; width:48px; justify-content:center!important; padding-inline:9px!important }
 .start-label,.select-label { position:absolute; top:229px; width:74px; left:312px; text-align:center; font-size:12px; font-weight:bold; color:#5261a0 }
 .start-label { left:414px }
 .stick { position:absolute; top:253px; width:156px; height:156px; cursor:grab; border-radius:50% }

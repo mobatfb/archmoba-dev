@@ -98,19 +98,5 @@ export function gamepad(send,profiles) {
     fingers.clear();
     update();
   }
-  const expand = $('#expand');
-  async function fullscreen() {
-    reset();
-    try {
-      if (document.fullscreenElement) await document.exitFullscreen();
-      else await document.documentElement.requestFullscreen();
-    } catch { panel.querySelector('.status').textContent = 'Pantalla completa no disponible'; }
-  }
-  expand.onclick = fullscreen;
-  document.addEventListener('fullscreenchange',() => {
-    expand.setAttribute('aria-pressed',String(!!document.fullscreenElement));
-    expand.querySelector('path').setAttribute('d', document.fullscreenElement ?
-      'M11 5v6H5M23 11h-6V5M5 17h6v6M17 23v-6h6' : 'M5 11V5h6M17 5h6v6M5 17v6h6M17 23h6v-6');
-  });
-  return {reset,fullscreen};
+  return {reset};
 }
