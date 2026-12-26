@@ -72,7 +72,8 @@ export function explorer() {
     side.replaceChildren();
     quick.replaceChildren();
     for (const f of [{name:'Este equipo',root:'',drive:true},...roots]) {
-      if (f === roots[0]) side.append(node('h3','Acceso rápido'));
+      if (f === roots.find(item => !item.drive)) side.append(node('h3','Acceso rápido'));
+      if (f === roots.find(item => item.drive)) side.append(node('h3','Unidades'));
       const link = button('',() => go(f.root ? [f.root] : []));
       link.append(icon(f),node('span',f.name));
       if (f.root === (path[0] || '')) link.className = 'current';
@@ -156,7 +157,7 @@ export function explorer() {
     for (const f of visible) part.append(row(f));
     list.replaceChildren(part);
     if (!visible.length) message(q ? 'Sin resultados en los elementos cargados.' : here().length ?
-      'Esta carpeta está vacía.' : 'En la PC, abre Configuración → Archivos y elige + Carpeta para compartir una carpeta o unidad.');
+      'Esta carpeta está vacía.' : 'No se encontraron ubicaciones accesibles en el equipo.');
     $('more').hidden = next == null;
     $('count').textContent = visible.length + (visible.length===1 ? ' elemento' : ' elementos') + (next == null ? '' : ' · Hay más');
   }

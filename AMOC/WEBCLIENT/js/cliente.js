@@ -7,7 +7,7 @@ import { profiles } from './perfiles.js';
 import { gamepad } from './mando.js?v=004r1';
 import { remotePanel } from './remoto.js?v=006a';
 
-import { explorer } from './archivos.js?v=007a';
+import { explorer } from './archivos.js?v=007b';
 
 const app = $('#app');
 const files = explorer();

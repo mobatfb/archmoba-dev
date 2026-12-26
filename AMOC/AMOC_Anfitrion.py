@@ -18,7 +18,7 @@ y usa la misma autenticación AM Link que los demás paneles. El botón FSS alte
 STREAM Equilibrado (480x270, 15 FPS, JPEG 50) y el canal JPEG original (960x600, 8 FPS).
 El control se cierra al salir del panel o detener el túnel.
 El icono pausa el control. El menú contextual permite terminar la sesión.
-Archivos usa cryptography y da acceso de lectura solo a las carpetas elegidas en Configuración.
+Archivos usa cryptography y muestra ubicaciones y unidades locales accesibles.
 La pestaña Enlace muestra la URL al generarse. La luz verde requiere tanto
 la confirmación de AM Link como la respuesta del anfitrión por el enlace.
 """
@@ -573,6 +573,43 @@ def ruta_compartida(nombre):
     return real
 
 
+def ubicaciones_disponibles():
+    """Accesos del usuario y unidades locales detectadas, con identificadores estables."""
+    home = Path.home()
+    # Windows puede redirigir Escritorio y Documentos a OneDrive u otra ruta.
+    def carpeta_usuario(codigo, alternativa):
+        salida = ct.create_unicode_buffer(32768)
+        try:
+            metodo = funcion(S, "SHGetFolderPathW", ct.c_long, wt.HWND, ct.c_int,
+                             PUNTERO, wt.DWORD, wt.LPWSTR)
+            if metodo(None, codigo, None, 0, salida) == 0 and salida.value:
+                return Path(salida.value)
+        except (OSError, ValueError):
+            pass
+        return alternativa
+
+    candidatos = [("home", "Inicio", home),
+                  ("desktop", "Escritorio", carpeta_usuario(0x10, home / "Desktop")),
+                  ("downloads", "Descargas", home / "Downloads"),
+                  ("documents", "Documentos", carpeta_usuario(0x05, home / "Documents")),
+                  ("pictures", "Imágenes", carpeta_usuario(0x27, home / "Pictures")),
+                  ("music", "Música", carpeta_usuario(0x0d, home / "Music")),
+                  ("videos", "Videos", carpeta_usuario(0x0e, home / "Videos"))]
+    mask = funcion(K, "GetLogicalDrives", wt.DWORD)()
+    for n in range(26):
+        if mask & (1 << n):
+            letra = chr(65 + n)
+            candidatos.append(("drive-" + letra, "Disco (" + letra + ":)", Path(letra + ":\\")))
+    ubicaciones = []
+    for ident, nombre, ruta in candidatos:
+        try:
+            real = ruta_compartida(str(ruta))
+            ubicaciones.append((ident, real, nombre, ident.startswith("drive-")))
+        except (OSError, ValueError, RuntimeError):
+            continue
+    return tuple(ubicaciones)
+
+
 def segmento_valido(nombre):
     return (isinstance(nombre, str) and 0 < len(nombre) <= 255
             and not nombre.endswith((" ", ".")) and not re.search(r'[\\/:*?"<>|\x00-\x1f]', nombre)
@@ -656,16 +693,15 @@ class Archivos:
         op = q.get("op")
         if op == "roots":
             items = []
-            for ident, ruta in carpetas:
-                disco = len(ruta.parts) == 1
-                item = dict(root=ident, name=ruta.name or f"Disco ({ruta.drive})", dir=True, drive=disco)
+            for ident, ruta, nombre, disco in carpetas:
+                item = dict(root=ident, name=nombre, dir=True, drive=disco)
                 if disco:
                     with suppress(OSError):
                         uso = shutil.disk_usage(ruta)
                         item.update(total=uso.total, free=uso.free)
                 items.append(item)
             return {"items": items}, b""
-        raiz = dict(carpetas).get(q.get("root"))
+        raiz = next((ruta for ident, ruta, _, _ in carpetas if ident == q.get("root")), None)
         partes, inicio = q.get("path"), q.get("offset", 0)
         if not raiz or type(inicio) is not int or inicio < 0 or inicio > sys.maxsize:
             raise ValueError
@@ -821,7 +857,6 @@ class IndicadorModo:
     def __init__(self, pausa):
         self.pausa, self.lock = pausa, Lock()
         self.ordenes, self.inicios = {}, {}
-        self.carpetas = ()
         self.permiso = self.llave = self.actual = None
         self.codigo, self.vence = INACTIVO, 0
 
@@ -883,12 +918,6 @@ class IndicadorModo:
             if self.permiso:
                 self.permiso.liberar()
 
-    def compartir(self, carpetas):
-        with self.lock:
-            self.carpetas = tuple(carpetas)
-            if self.permiso and self.permiso.modo == MODOS["archivos"]:
-                self.permiso.liberar()
-
     def archivos(self, datos, firma):
         if len(datos) < CAB_ARCHIVO.size + 16:
             return 400, b""
@@ -909,7 +938,7 @@ class IndicadorModo:
             if numero <= p.archivos.numero:
                 return 409, b""
             p.archivos.numero = numero
-            carpetas = self.carpetas
+        carpetas = ubicaciones_disponibles()
         # La lectura no debe bloquear las pausas ni los sondeos de la sesión.
         with p.archivos.lock:
             with self.lock:
@@ -2630,8 +2659,7 @@ class Anfitrion:
 
         cuenta = tk.Frame(w, bg="white")
         enlace = tk.Frame(w, bg="white")
-        archivos = tk.Frame(w, bg="white")
-        paneles = (cuenta, enlace, archivos)
+        paneles = (cuenta, enlace)
         pestanas = []
 
         def seleccionar(indice):
@@ -2646,57 +2674,11 @@ class Anfitrion:
                         width=ANCHO_CONFIG // len(paneles), height=2)
             pestanas[indice].focus_set()
 
-        for i, nombre in enumerate(("Cuenta", "Enlace", "Archivos")):
+        for i, nombre in enumerate(("Cuenta", "Enlace")):
             mitad = ANCHO_CONFIG // len(paneles)
             pestanas.append(boton(w, nombre, i * mitad, 0, mitad, 25,
                                   lambda n=i: seleccionar(n)))
         linea = tk.Frame(w, bg=azul)
-
-        # No guardar las rutas en disco ni transferirlas a otra cuenta.
-        self.carpetas = []
-        rotulo(archivos, "Compartir en solo lectura", 0)
-        self.lista_archivos = tk.Listbox(archivos, font=fuente, bg="#f3f6fb", fg=tinta,
-                                         bd=0, exportselection=False, activestyle="none")
-        self.lista_archivos.place(x=0, y=18, width=ancho, height=54)
-        barra_ruta = tk.Scrollbar(archivos, orient="horizontal", command=self.lista_archivos.xview)
-        barra_ruta.place(x=0, y=72, width=ancho, height=13)
-        self.lista_archivos.configure(xscrollcommand=barra_ruta.set)
-
-        def actualizar_carpetas():
-            self.lista_archivos.delete(0, "end")
-            for _, ruta in self.carpetas:
-                self.lista_archivos.insert("end", str(ruta))
-            if self.tunel:
-                self.tunel.indicador.compartir(self.carpetas)
-
-        def agregar():
-            from tkinter import filedialog, messagebox
-            nombre = filedialog.askdirectory(parent=w, title="Compartir carpeta con AM Link (solo lectura)",
-                                             mustexist=True)
-            if not nombre:
-                return
-            try:
-                ruta = ruta_compartida(nombre)
-            except (ValueError, OSError, RuntimeError):
-                messagebox.showerror("Archivos", "Selecciona una carpeta o unidad local sin enlaces.", parent=w)
-                return
-            if any(ruta == otra for _, otra in self.carpetas):
-                return
-            if len(self.carpetas) >= 32:
-                messagebox.showinfo("Archivos", "Ya compartes 32 ubicaciones.", parent=w)
-                return
-            self.carpetas.append((secrets.token_hex(12), ruta))
-            actualizar_carpetas()
-            self.lista_archivos.see("end")
-
-        def quitar():
-            indice = self.lista_archivos.curselection()
-            if indice:
-                self.carpetas.pop(indice[0])
-                actualizar_carpetas()
-
-        boton(archivos, "+ Carpeta", 0, 90, 93, 25, agregar, azul, "white")
-        boton(archivos, "Quitar", 98, 90, ancho-98, 25, quitar, "#fcebed", "#a22639")
 
         rotulo(cuenta, "Usuario", 0)
         self.usuario = campo(cuenta, 16)
@@ -2880,7 +2862,6 @@ class Anfitrion:
         self.accion.configure(text="Cancelar", bg="#ab3045")
         self.aviso.set("Comprobando la cuenta…")
         self.tunel = Tunel(self.api, usuario, clave, self.pausa)
-        self.tunel.indicador.compartir(self.carpetas)
         self.tunel.start()
         self.raiz.after(120, self.actualizar)
 
@@ -2924,8 +2905,6 @@ class Anfitrion:
             self.raiz.after(120, self.actualizar)
             return
         self.tunel = None
-        self.carpetas.clear()
-        self.lista_archivos.delete(0, "end")
         self.revisar_pad(None)
         self.url.set("")
         self.copiar_btn.configure(state="disabled")
