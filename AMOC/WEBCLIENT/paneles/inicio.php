@@ -4,6 +4,7 @@
     <h1 tabindex="-1">OmniControl</h1>
     <button class="status" data-go="ajustes">Conectar AM Link</button>
     <button class="refresh lift" id="refrescar" title="Actualizar enlace (F5)" aria-label="Actualizar enlace"></button>
+    <?php fullscreenButton(true); ?>
     <button class="gear lift" data-go="ajustes" title="Configuración" aria-label="Configuración"></button>
   </header>
   <nav aria-label="Paneles">

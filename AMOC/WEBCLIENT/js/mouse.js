@@ -1,4 +1,4 @@
-import { $, command, padButtons } from './pulsaciones.js';
+import { $, command, padButtons, localPoint } from './pulsaciones.js';
 
 export function mouse(send) {
   const panel = $('#mouse'), pad = $('#pad'), dot = $('#pad i');
@@ -15,9 +15,7 @@ export function mouse(send) {
     send(frame);
   };
   function position(e) {
-    const r = pad.getBoundingClientRect();
-    const x = Math.round((e.clientX-r.left)*pad.offsetWidth/r.width);
-    const y = Math.round((e.clientY-r.top)*pad.offsetHeight/r.height);
+    const [x,y] = localPoint(pad,e).map(Math.round);
     dot.style.left = x + 'px';
     dot.style.top = y + 'px';
     return {x,y};
