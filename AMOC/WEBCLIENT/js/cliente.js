@@ -1,10 +1,10 @@
 import { $, releaseKeys } from './pulsaciones.js';
 import { Link } from './canal.js';
 import { settings } from './cuenta.js';
-import { keyboard } from './teclado.js';
-import { mouse } from './mouse.js';
+import { keyboard } from './teclado.js?v=003';
+import { mouse } from './mouse.js?v=003';
 import { profiles } from './perfiles.js';
-import { gamepad } from './mando.js';
+import { gamepad } from './mando.js?v=003';
 
 const app = $('#app');
 let panel = 'inicio', link;
@@ -32,11 +32,11 @@ function resize() {
   const el = $('#' + panel);
   if (!el.classList.contains('board')) return;
   const w = app.clientWidth, h = app.clientHeight;
-  const vertical = w < h && w < 900;
-  const rotate = vertical && panel === 'mando';
+  const vertical = panel === 'inicio';
+  const rotate = !vertical && w < h;
   el.classList.toggle('rotated',rotate);
-  el.classList.toggle('portrait',vertical && !rotate);
-  if (panel === 'teclado') keys.resize(vertical);
+  el.classList.toggle('portrait',vertical);
+  if (panel === 'teclado') keys.resize(false);
   const scale = Math.min((rotate ? h : w)/el.offsetWidth,(rotate ? w : h)/el.offsetHeight,
                           document.fullscreenElement || rotate ? Infinity : 1.5);
   el.style.setProperty('--scale',scale);

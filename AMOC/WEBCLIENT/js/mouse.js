@@ -16,8 +16,12 @@ export function mouse(send) {
   };
   function position(e) {
     const r = pad.getBoundingClientRect();
-    const x = Math.round((e.clientX-r.left)*pad.offsetWidth/r.width);
-    const y = Math.round((e.clientY-r.top)*pad.offsetHeight/r.height);
+    const u = (e.clientX-r.left) / r.width;
+    const v = (e.clientY-r.top) / r.height;
+    // Deshacer el giro de 90° antes de calcular el movimiento relativo.
+    const rotated = panel.classList.contains('rotated');
+    const x = Math.round((rotated ? v : u) * pad.offsetWidth);
+    const y = Math.round((rotated ? 1-u : v) * pad.offsetHeight);
     dot.style.left = x + 'px';
     dot.style.top = y + 'px';
     return {x,y};

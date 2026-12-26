@@ -3,13 +3,15 @@
 ## Instalación en cPanel
 
 1. Usa un dominio o subdominio con certificado SSL y PHP 8.1 o posterior. Activa cURL y las sesiones de PHP.
-2. Sube [001_AMOC_WEBCLIENT_cPanel.zip](./001_AMOC_WEBCLIENT_cPanel.zip) al directorio de ese sitio o a una carpeta vacía como `public_html/amoc/`. Extrae allí y retira el ZIP del hosting. El archivo `index.php` ya va en la raíz del paquete.
+2. Sube [003_AMOC_WEBCLIENT_cPanel.zip](./003_AMOC_WEBCLIENT_cPanel.zip) al directorio de ese sitio o a una carpeta vacía como `public_html/amoc/`. Extrae allí y retira el ZIP del hosting. El archivo `index.php` ya va en la raíz del paquete.
 3. Abre la carpeta con HTTPS desde un navegador actualizado. En el PC inicia `AMOC_Anfitrion.py` y publica su enlace de AM Link.
 4. Pulsa el engranaje, escribe la misma cuenta y pulsa **Consultar enlace**. Vuelve con la flecha y abre un panel. **Conectado** indica que el anfitrión confirmó la sesión del control.
 
 La instalación funciona sin base de datos, Composer, Node ni servicios residentes en cPanel. El hosting necesita salida HTTPS hacia `raw.githubusercontent.com`, `api.github.com`, `api.isupol.edu.ec` y el subdominio de `trycloudflare.com` devuelto por AM Link. La latencia y los límites de solicitudes del hosting influyen especialmente en el mando.
 
 ## Uso
+
+Inicio conserva el diseño vertical. El mouse y el teclado usan el formato horizontal del mando, incluso con la rotación automática del teléfono desactivada.
 
 - **Inicio** permite actualizar el enlace con la flecha circular o F5. Si no guardaste la cuenta, vuelve a ingresar la contraseña. La opción de mostrar los nombres está en Configuración.
 - **Mouse** admite desplazamiento relativo, toque para clic izquierdo, pulsación de 550 ms para clic derecho, rueda y volumen. También acepta flechas, espacio, Intro, tecla de menú, Re Pág, Av Pág, +, − y M.
