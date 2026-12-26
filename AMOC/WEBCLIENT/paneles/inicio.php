@@ -1,5 +1,5 @@
 <?php if (!defined('AMOC_WEB')) { http_response_code(404); exit; } ?>
-<section id="inicio" class="panel board" aria-label="Inicio">
+<section id="inicio" class="panel board portrait" aria-label="Inicio">
   <header class="bar">
     <h1 tabindex="-1">OmniControl</h1>
     <button class="status" data-go="ajustes">Conectar AM Link</button>

@@ -183,6 +183,22 @@ footer.row button { flex:none; padding-inline:20px }
 .portrait .status { font-size:12px; white-space:normal; max-width:175px; line-height:1.25 }
 .portrait .back,.portrait .pad-key,.portrait .tile,.portrait .gear { box-shadow:var(--soft) }
 #inicio.portrait { height:430px; background:var(--img-logo) 19px 15px no-repeat,var(--panel) }
+/* Ajuste inicial sin esperar a cliente.js. Los navegadores antiguos usan
+   escalas conservadoras y resize() ajusta la medida exacta al iniciar. */
+@media (min-width:600px) and (min-height:645px) { #inicio.portrait { --scale:1.5 } }
+@media (max-width:399px), (max-height:429px) { #inicio.portrait { --scale:.8 } }
+@media (max-width:319px), (max-height:343px) { #inicio.portrait { --scale:.6 } }
+@media (max-width:239px), (max-height:257px) { #inicio.portrait { --scale:.45 } }
+@supports (transform:scale(tan(atan2(1px,1px)))) {
+  #inicio.portrait {
+    --inicio-ancho:calc(100vw - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px));
+    --inicio-alto:calc(100vh - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px));
+    --scale:min(1.5,tan(atan2(var(--inicio-ancho),400px)),tan(atan2(var(--inicio-alto),430px)));
+  }
+  @supports (height:100dvh) {
+    #inicio.portrait { --inicio-alto:calc(100dvh - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px)) }
+  }
+}
 #inicio.portrait .bar { padding:0 16px 0 61px }
 #inicio.portrait .refresh { margin-left:auto }
 #inicio.portrait .status { position:absolute; top:367px; left:24px; max-width:none; width:352px; text-align:center; font-size:15px }
