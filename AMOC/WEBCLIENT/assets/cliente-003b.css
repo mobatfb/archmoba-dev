@@ -54,14 +54,17 @@ svg { fill:none; stroke:currentColor; stroke-width:2.2; stroke-linecap:round; st
 #inicio .bar { height:60px; padding:0 24px 0 68px; gap:12px }
 #inicio h1 { font-size:20px }
 #inicio .status { font-weight:500; max-width:435px }
-#inicio .download-host { position:absolute; right:24px; bottom:8px; z-index:1; color:#4c5899;
-  font-size:12px; font-weight:650; line-height:1.25; text-decoration:none; white-space:nowrap }
-#inicio .download-host:hover { text-decoration:underline }
-#inicio .download-host:focus-visible { outline:2px solid #7560df; outline-offset:3px; border-radius:3px }
-.refresh,.gear { position:relative; width:48px; height:39px; --travel:4px; flex:none }
+.refresh { position:relative; width:48px; height:39px; --travel:4px; flex:none }
 .refresh { --sheet:var(--img-refrescar); box-shadow:2px 4px 8px #6d81bb80,-3px -4px 8px white; border-radius:17px }
-.gear { --sheet:var(--img-tuerca) }
-#expand { flex:none; width:48px; height:39px; padding:0 0 3px; display:grid; place-items:center }
+#menu-button { flex:none; width:48px; height:39px; padding:0 0 3px; display:grid; place-items:center }
+#options { position:absolute; z-index:3; right:16px; top:58px; display:grid; gap:11px;
+  width:262px; padding:17px; border:1px solid white; border-radius:24px; background:var(--panel);
+  box-shadow:0 14px 30px #3d467854,0 2px 6px #6d81bb55,inset 2px 3px 6px white }
+#options .clay { display:flex; align-items:center; gap:11px; min-height:46px; text-align:left;
+  text-decoration:none; padding:9px 12px 12px }
+#options svg { width:22px; height:22px; flex:none }
+#options a:focus-visible { outline:3px solid #7560df; outline-offset:2px }
+#options a:active { transform:translateY(3px) }
 #screen-note { position:absolute; bottom:12px; max-width:94%; padding:9px 15px; color:white;
   background:#48448e; border-radius:16px; text-align:center; pointer-events:none }
 #inicio nav { position:absolute; top:82px; left:48px; display:grid; grid-template-columns:repeat(3,224px); gap:15px 16px }
@@ -155,7 +158,20 @@ select { cursor:pointer }
 .check input { width:18px; height:18px; flex:none }
 .row { display:flex; align-items:center; gap:12px }
 .row button { flex:1; padding-inline:10px }
-#login-button { flex:1.5 }
+/* Acceso */
+#cargando { width:44px; height:44px; border-radius:50%; border:5px solid #c6d2fa;
+  border-top-color:#714def; animation:amoc-spin .8s linear infinite }
+@keyframes amoc-spin { to { transform:rotate(360deg) } }
+#acceso { width:min(380px,95%); padding:14px }
+#brand { padding:9px 8px 18px; display:flex; align-items:center; justify-content:center;
+  gap:10px; font-size:20px; white-space:normal; overflow-wrap:anywhere }
+#brand:before { content:""; background:var(--img-logo) center/contain no-repeat; width:35px; height:35px; flex:none }
+#login { display:grid; grid-template-columns:minmax(0,1fr); gap:16px; padding:24px }
+#login input:not([type=checkbox]) { min-height:46px; margin-top:2px }
+#login-error { color:#9d355a; font-weight:600 }
+#login-error:empty { display:none }
+#login-button { min-height:48px; font-size:16px }
+@media (max-height:360px) { #acceso { overflow:auto } #login { flex:none } }
 .result { display:grid; gap:10px; margin-top:22px; text-align:center }
 #url { text-align:center; font-size:14px }
 .toolbar select { flex:2 }
@@ -169,7 +185,6 @@ footer.row { margin-top:20px; justify-content:space-between }
 footer.row button { flex:none; padding-inline:20px }
 @media(max-width:720px) {
   .columns { grid-template-columns:1fr }
-  #login { order:-1 }
   .form-panel { padding:0 8px 8px }
   .form-body { padding:16px }
   .columns article,.columns form { padding:15px }
@@ -185,7 +200,7 @@ footer.row button { flex:none; padding-inline:20px }
   box-shadow:var(--inner); border:1px solid white; border-radius:28px }
 .portrait .bar { position:relative; padding:0 15px; height:60px; gap:9px }
 .portrait .status { font-size:12px; white-space:normal; max-width:175px; line-height:1.25 }
-.portrait .back,.portrait .pad-key,.portrait .tile,.portrait .gear { box-shadow:var(--soft) }
+.portrait .back,.portrait .pad-key,.portrait .tile { box-shadow:var(--soft) }
 #inicio.portrait { height:430px; background:var(--img-logo) 19px 15px no-repeat,var(--panel) }
 /* Ajuste inicial sin esperar a cliente.js. Los navegadores antiguos usan
    escalas conservadoras y resize() ajusta la medida exacta al iniciar. */

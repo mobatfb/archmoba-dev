@@ -28,33 +28,46 @@ async function remember(config,username,password) {
   const data = await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:binding(config)},key,encode(password));
   await vault('put',{key,iv,data,username});
 }
-async function retrieve(config) {
-  const row = await vault('get');
+async function retrieve(config,row) {
+  if (!row) row = await vault('get');
   if (!row) return null;
   const password = await crypto.subtle.decrypt({name:'AES-GCM',iv:row.iv,additionalData:binding(config)},row.key,row.data);
   return {username:row.username,password:new TextDecoder().decode(password)};
 }
 
 async function account(op, data = {}) {
-  const res = await fetch('cuenta.php',{
-    method:'POST',redirect:'error',mode:'same-origin',cache:'no-store',
-    headers:{'Content-Type':'application/json','X-AM-CSRF':csrf},
-    body:JSON.stringify({op,...data})
-  });
-  const result = await res.json();
-  if (!res.ok || result.error) throw new Error(result.error || 'No se pudo consultar AM Link.');
-  return result;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(),20000);
+  try {
+    const res = await fetch('cuenta.php',{
+      method:'POST',redirect:'error',mode:'same-origin',cache:'no-store',signal:controller.signal,
+      headers:{'Content-Type':'application/json','X-AM-CSRF':csrf},
+      body:JSON.stringify({op,...data})
+    });
+    const result = await res.json();
+    if (!res.ok || result.error) {
+      const error = new Error(result.error || 'No se pudo consultar AM Link.');
+      error.status = res.status;
+      throw error;
+    }
+    return result;
+  } finally { clearTimeout(timer); }
 }
 
-export function settings({connect,disconnect,configure,notify}) {
+export function settings({connect,disconnect,signIn,signedIn,notify}) {
   const user = $('#user'), pass = $('#pass'), auto = $('#remember'), url = $('#url');
   let config, busy = false;
   const names = $('#names'), nameKey = 'amoc.nombres.' + scope;
-  try { names.checked = localStorage.getItem(nameKey) === '1'; } catch {}
-  $('#inicio').classList.toggle('labels',names.checked);
-  names.onchange = () => {
-    $('#inicio').classList.toggle('labels',names.checked);
-    try { localStorage.setItem(nameKey, names.checked ? '1' : '0'); } catch {}
+  function showNames(visible) {
+    $('#inicio').classList.toggle('labels',visible);
+    names.setAttribute('aria-pressed',String(visible));
+    names.querySelector('span').textContent = visible ? 'Ocultar nombres' : 'Mostrar nombres';
+  }
+  try { showNames(localStorage.getItem(nameKey) === '1'); } catch { showNames(false); }
+  names.onclick = () => {
+    const visible = !$('#inicio').classList.contains('labels');
+    showNames(visible);
+    try { localStorage.setItem(nameKey,visible ? '1' : '0'); } catch {}
   };
 
   function tell(text,style = '') {
@@ -70,13 +83,26 @@ export function settings({connect,disconnect,configure,notify}) {
     busy = state;
     fields.forEach(id => { $(id).disabled = state; });
   }
-  async function run(job) {
+  const errorBox = $('#login-error');
+  async function run(job,login = false) {
     if (busy) return;
     lock(true);
+    errorBox.textContent = '';
+    if (login) $('#login-button').textContent = 'Conectando…';
     try { await job(); }
     catch (error) {
-      tell(error instanceof TypeError || error instanceof SyntaxError ? 'No se obtuvo conexión con el servidor.' : error.message,'error');
-    } finally { lock(false); }
+      if (error.status === 409) config = null;
+      const message = error instanceof TypeError || error instanceof SyntaxError || error.name === 'AbortError'
+        ? 'No se obtuvo conexión con el servidor.' : error.message;
+      tell(message,'error');
+      if (login || error.status === 403) {
+        errorBox.textContent = message;
+        signIn();
+      }
+    } finally {
+      $('#login-button').textContent = 'Continuar';
+      lock(false);
+    }
   }
   async function loadConfig() {
     if (!globalThis.crypto?.subtle) throw new Error('Abre la página con HTTPS en un navegador actualizado.');
@@ -111,63 +137,73 @@ export function settings({connect,disconnect,configure,notify}) {
       await connect(info,password);
       tell('Enlace obtenido · ' + username + warning,'ready');
     } else tell('Aún no hay enlace. Inicia el anfitrión y actualiza.' + warning);
+    signedIn();
   }
   async function reload() {
-    await disconnect();
-    target('');
-    tell('Cargando AM Link…');
+    const row = await vault('get').catch(() => null);
+    if (!row) {
+      signIn();
+      return;
+    }
+    user.value = row.username;
+    auto.checked = true;
     await loadConfig();
-    let saved;
-    try { saved = await retrieve(config); }
-    catch { tell('Ingresa tu cuenta. No se pudo leer el acceso guardado.'); return; }
-    if (saved) {
-      user.value = saved.username;
-      auto.checked = true;
-      await query(saved,false);
-    } else tell('Conectar AM Link');
+    const saved = await retrieve(config,row).catch(() => null);
+    if (!saved) throw new Error('No se pudo leer el acceso guardado. Ingresa la contraseña.');
+    await query(saved,false);
   }
   function refresh() {
     return run(async () => {
-      if (!config) await loadConfig();
-      const username = user.value.trim();
-      let password = pass.value;
-      if (!password && auto.checked) {
-        const saved = await retrieve(config).catch(() => null);
-        if (saved?.username === username) password = saved.password;
-      }
-      if (!username || !password) {
-        configure();
-        tell('Ingresa tu usuario y contraseña de AM Link.');
+      const saved = auto.checked && config ? await retrieve(config).catch(() => null) : null;
+      if (!saved || saved.username !== user.value.trim()) {
+        await disconnect();
+        target('');
+        signIn();
         return;
       }
-      await query({username,password},auto.checked);
+      await query(saved,false);
     });
   }
-  $('#login').onsubmit = e => { e.preventDefault(); refresh(); };
-  $('#refrescar').onclick = refresh;
-  $('#reload').onclick = () => run(reload);
-  auto.onchange = async () => {
-    if (auto.checked) { $('#message').textContent = 'Consulta el enlace para guardar la cuenta en este navegador.'; return; }
-    try { await vault('delete'); $('#message').textContent = 'Acceso automático desactivado.'; }
-    catch { auto.checked = true; $('#message').textContent = 'No se pudo borrar la cuenta local.'; }
+  $('#login').onsubmit = e => {
+    e.preventDefault();
+    run(async () => {
+      if (!config) await loadConfig();
+      await query({username:user.value.trim(),password:pass.value},auto.checked);
+    },true);
   };
-  user.addEventListener('input',() => {
-    if (url.value) { disconnect(); target(''); pass.value = ''; tell('Conectar AM Link'); }
-  });
+  $('#refrescar').onclick = refresh;
+  $('#reload').onclick = () => run(async () => {
+    await disconnect();
+    target('');
+    config = null;
+    await reload();
+  },true);
+  auto.onchange = () => {
+    if (auto.checked) return;
+    run(async () => {
+      try { await vault('delete'); }
+      catch {
+        auto.checked = true;
+        errorBox.textContent = 'No se pudo borrar la cuenta local.';
+      }
+    });
+  };
   $('#forget').onclick = () => run(async () => {
     const closing = disconnect();
     target('');
     user.value = pass.value = '';
     auto.checked = false;
+    config = null;
+    signIn();
     const removed = await vault('delete').then(() => true,() => false);
     await closing;
     await account('salir');
     if (!removed) throw new Error('Sesión cerrada. Comprueba los datos guardados en tu navegador.');
     tell('Cuenta olvidada');
-  });
+  },true);
   $('#copy').onclick = async () => {
     try { await navigator.clipboard.writeText(url.value); $('#message').textContent = 'URL copiada.'; }
     catch { url.select(); $('#message').textContent = 'Copia el enlace seleccionado.'; }
   };
-  return {start:() => run(reload),refresh};
+  return {start:() => run(reload,true),refresh};
 }

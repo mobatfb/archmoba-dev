@@ -1,6 +1,6 @@
 import { $, releaseKeys } from './pulsaciones.js';
 import { Link } from './canal.js?v=004s2';
-import { settings } from './cuenta.js?v=004s2';
+import { settings } from './cuenta.js?v=005a';
 import { keyboard } from './teclado.js?v=004r1';
 import { mouse } from './mouse.js?v=004r1';
 import { profiles } from './perfiles.js';
@@ -8,7 +8,18 @@ import { gamepad } from './mando.js?v=004r1';
 import { remotePanel } from './remoto.js?v=004s5';
 
 const app = $('#app');
-let panel = 'inicio', link;
+let panel = 'cargando', link;
+const menuButton = $('#menu-button'), options = $('#options');
+function showOptions(open) {
+  options.hidden = !open;
+  menuButton.setAttribute('aria-expanded',String(open));
+}
+menuButton.addEventListener('click',() => showOptions(options.hidden));
+function closeOutside(event) {
+  if (!options.hidden && !event.target.closest('#options,#menu-button')) showOptions(false);
+}
+document.addEventListener('pointerdown',closeOutside);
+document.addEventListener('focusin',closeOutside);
 const send = (frame,ack) => link?.send(frame,ack) || false;
 const pad = mouse(send);
 const keys = keyboard(send);
@@ -39,6 +50,7 @@ let noteTimer;
 function updateFullscreen() {
   const active = inFullscreen();
   const label = active ? 'Salir de pantalla completa' : 'Pantalla completa';
+  expand.querySelector('span').textContent = label;
   expand.title = label + ' (F11)';
   expand.setAttribute('aria-label',label);
   expand.setAttribute('aria-pressed',String(active));
@@ -92,6 +104,7 @@ function start() {
 }
 function go(next) {
   if (next === panel) return;
+  showOptions(false);
   release();
   $('#' + panel).hidden = true;
   panel = next;
@@ -118,7 +131,10 @@ const account = settings({
     header('Conectar AM Link');
     await previous?.close();
   },
-  configure:() => go('ajustes'),
+  signIn:() => go('acceso'),
+  signedIn() {
+    if (panel === 'acceso' || panel === 'cargando') go('inicio');
+  },
   notify(text,style) {
     status($('#inicio .status'),text,style);
     if (interactive() && !link) header(text,style);
@@ -142,6 +158,12 @@ app.addEventListener('click',e => {
 });
 app.addEventListener('contextmenu',e => { if (e.target.closest('.board') && !e.target.closest('textarea')) e.preventDefault(); });
 window.addEventListener('keydown',e => {
+  if (panel === 'cargando' || panel === 'acceso') return;
+  if (e.key === 'Escape' && !options.hidden) {
+    showOptions(false);
+    menuButton.focus();
+    return;
+  }
   if (e.key === 'F5' && !e.ctrlKey && !e.metaKey) { e.preventDefault(); if (!e.repeat) account.refresh(); }
   else if (e.key === 'F11') { e.preventDefault(); if (!e.repeat) toggleFullscreen(); }
   else if (panel === 'mouse') pad.key(e);

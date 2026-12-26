@@ -8,13 +8,25 @@ if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
     fail('Se requiere GET.', 405);
 }
 
-$url = 'https://raw.githubusercontent.com/mobatfb/archmoba-dev/main/AMOC/AMOC_Anfitrion.py';
-[$code, $python] = requestHttps($url, ['Accept: application/octet-stream'], null, 8388608, 20);
-if ($code !== 200 || $python === '') {
-    fail('No se pudo descargar el anfitrión desde GitHub. Inténtalo de nuevo.', 502);
+$archivo = $_GET['archivo'] ?? 'anfitrion';
+if ($archivo === 'apk') {
+    $nombre = 'OmniControl.apk';
+    $tipo = 'application/vnd.android.package-archive';
+} elseif ($archivo === 'anfitrion') {
+    $nombre = 'AMOC_Anfitrion.py';
+    $tipo = 'application/octet-stream';
+} else {
+    fail('Archivo no disponible.', 404);
 }
 
-header('Content-Type: application/octet-stream');
-header('Content-Disposition: attachment; filename="AMOC_Anfitrion.py"');
-header('Content-Length: ' . strlen($python));
-echo $python;
+$url = 'https://raw.githubusercontent.com/mobatfb/archmoba-dev/main/AMOC/' . $nombre;
+[$code, $contenido] = requestHttps($url, ['Accept: application/octet-stream'], null,
+    $archivo === 'apk' ? 32 * 1024 * 1024 : 8388608, $archivo === 'apk' ? 45 : 20);
+if ($code !== 200 || $contenido === '') {
+    fail('No se pudo descargar el archivo desde GitHub. Inténtalo de nuevo.', 502);
+}
+
+header('Content-Type: ' . $tipo);
+header('Content-Disposition: attachment; filename="' . $nombre . '"');
+header('Content-Length: ' . strlen($contenido));
+echo $contenido;

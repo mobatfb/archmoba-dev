@@ -1,15 +1,30 @@
 <?php if (!defined('AMOC_WEB')) { http_response_code(404); exit; } ?>
-<section id="inicio" class="panel board portrait" aria-label="Inicio">
+<section id="inicio" class="panel board portrait" aria-label="Inicio" hidden>
   <header class="bar">
     <h1 tabindex="-1">OmniControl</h1>
     <button class="status" data-go="ajustes">Conectar AM Link</button>
     <button class="refresh lift" id="refrescar" title="Actualizar enlace (F5)" aria-label="Actualizar enlace"></button>
-    <button id="expand" class="clay" type="button" aria-pressed="false" title="Pantalla completa (F11)" aria-label="Pantalla completa">
-      <svg viewBox="0 0 28 28" width="28" height="28" aria-hidden="true">
-        <path d="M5 11V5h6M17 5h6v6M5 17v6h6M17 23h6v-6"/>
-      </svg>
+    <button id="menu-button" class="clay" type="button" aria-label="Opciones" aria-controls="options" aria-expanded="false">
+      <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
     </button>
-    <button class="gear lift" data-go="ajustes" title="Configuración" aria-label="Configuración"></button>
+    <div id="options" role="group" aria-label="Opciones" hidden>
+      <a class="clay" href="descargar.php?archivo=apk" download="OmniControl.apk">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="3"/><path d="M12 6v9m-4-4 4 4 4-4M11 19h2"/></svg>
+        Descargar APK
+      </a>
+      <a class="clay" href="descargar.php" download="AMOC_Anfitrion.py">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="3"/><path d="M12 6v8m-3-3 3 3 3-3M12 17v4m-5 0h10"/></svg>
+        Descargar anfitrión.py
+      </a>
+      <button id="expand" class="clay" type="button" aria-pressed="false">
+        <svg viewBox="0 0 28 28" aria-hidden="true"><path d="M5 11V5h6M17 5h6v6M5 17v6h6M17 23h6v-6"/></svg>
+        <span>Pantalla completa</span>
+      </button>
+      <button id="names" class="clay" type="button" aria-pressed="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7V4h14v3M12 4v16M8 20h8"/></svg>
+        <span>Mostrar nombres</span>
+      </button>
+    </div>
   </header>
   <nav aria-label="Paneles">
     <?php foreach (['mouse'=>'Mouse','teclado'=>'Teclado','mando'=>'Gamepad','remoto'=>'Control remoto'] as $id => $label): ?>
@@ -18,5 +33,4 @@
       </button>
     <?php endforeach ?>
   </nav>
-  <a class="download-host" href="descargar.php" download="AMOC_Anfitrion.py">Descargar anfitrión</a>
 </section>
