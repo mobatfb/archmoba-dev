@@ -22,16 +22,30 @@ Inicio conserva el diseño vertical. El mouse y el teclado usan el formato horiz
 
 ## Control remoto de Windows
 
-1. En Windows, usa la versión de `AMOC_Anfitrion.py` que acompaña a este cliente. Instala las dos dependencias del modo remoto en el mismo Python del anfitrión con `py -m pip install Pillow cryptography`. Reinicia el anfitrión. Los paneles independientes no requieren estas dependencias.
+1. En Windows, usa la versión de `AMOC_Anfitrion.py` que acompaña a este cliente. Para usar la captura MSS de FUTUREO, instala `py -m pip install Pillow cryptography mss` en el mismo Python del anfitrión. Si ya tienes Pillow y cryptography, basta con `py -m pip install mss`. Sin MSS la captura usa Pillow con el mismo codificador SMART. Reinicia el anfitrión. Los paneles independientes no requieren estas dependencias.
 2. Una vez conectado AM Link, entra en **Control remoto**. Comprueba que el código del navegador coincida con el de Windows y pulsa **Compartir y permitir** en la PC. Si no reconoces la solicitud, pulsa **Rechazar**. La solicitud vence al minuto.
 3. La barra de la PC permite pausar, reanudar y detener la sesión. Al pausar se oculta la imagen y se liberan las teclas. Al volver al menú, ocultar la página o terminar la sesión, una nueva conexión requiere otro permiso.
 4. En **Mando** se usa el perfil activo. En **Mouse**, desliza en el panel táctil o toca un punto de la pantalla. Una pulsación larga hace clic derecho. Los botones de sensibilidad van de 10 a 100 %. En **Teclado**, enfoca primero el destino en la PC, escribe hasta 2048 caracteres y pulsa **Enviar**. Ctrl+C, Ctrl+V y Ctrl+X usan el portapapeles de Windows. El volumen se controla abajo a la izquierda en los tres modos.
 
-Se transmite el monitor principal con el puntero, sin audio, hasta 960 × 600 y 8 imágenes por segundo. Las imágenes y los eventos de este modo se cifran con AES-GCM y claves separadas por sesión. No se guardan capturas en disco. La velocidad depende del equipo, el enlace y el hosting. PHP libera la sesión antes de transmitir. Si el intermediario retiene la salida, el navegador cambia a peticiones de una sola imagen. Los escritorios seguros y algunas ventanas con permisos elevados pueden bloquear la captura o las entradas.
+### Botón FSS
+
+El botón **FSS** junto a **Modo** cambia la transmisión sin cerrar la sesión ni repetir el permiso. Al cargar la página se activa FSS. Ambos modos muestran el monitor principal con el puntero, sin audio, y conservan las proporciones de la imagen.
+
+| Botón | Transmisión | Tamaño máximo | FPS objetivo | Calidad JPEG |
+| --- | --- | --- | --- | --- |
+| Verde | FUTUREO SMART STREAM · Equilibrado | 480 × 270 | 15 | 50 |
+| Gris | JPEG original | 960 × 600 | 8 | 64 |
+
+Equilibrado es el único perfil de FSS. El modo original muestra más detalle y omite los JPEG repetidos dentro de la ráfaga.
+
+Con FSS, el anfitrión genera paquetes FS30 con una imagen base y hasta 256 colores. Renueva la base cada 3 segundos, al cambiar de dimensiones, al reanudar o si el navegador pierde la referencia. Entre bases, compara mosaicos de 16 × 16 y elige el paquete más pequeño entre píxeles RGB, índices de paleta y región JPEG. Si no hay ahorro, manda una base nueva. Si la captura coincide con la base, solo manda la cabecera. Cada cambio se aplica directamente sobre la base, sin depender de que hayan llegado los cambios anteriores.
+
+Actualiza juntos el anfitrión y la carpeta web, incluido `js/smart.js`. AMOC transporta los paquetes por el canal HTTPS autenticado del cliente web. Las imágenes y los eventos de este modo se cifran con AES-GCM y claves separadas por sesión. No se guardan capturas en disco. La velocidad depende del equipo, el enlace y el hosting. PHP libera la sesión antes de transmitir. Si el intermediario retiene la salida, el navegador cambia a peticiones de un paquete por vez y, en FSS, conserva la referencia de la base. En ese caso la latencia limita los FPS. Los escritorios seguros y algunas ventanas con permisos elevados pueden bloquear la captura o las entradas.
 
 ### Comprobación después de actualizar
 
 - Rechaza una conexión y comprueba que no se vea el escritorio. Inicia otra, verifica el código y acepta.
+- Pulsa **FSS** y comprueba que el botón cambie a gris y el vídeo siga en JPEG original. Vuelve a pulsarlo para regresar a verde sin otra solicitud de permiso.
 - Abre el Bloc de notas, toca el área de edición en modo Mouse y envía texto con tildes desde Teclado. Prueba las flechas y el cambio de modo. Comprueba que el movimiento coincida con la imagen al girar el teléfono.
 - Mantén una dirección del mando mientras pausas desde la PC. Comprueba que se suelte, desaparezca la imagen y no se aplique ninguna acción durante la pausa. Reanuda y pulsa **Detener**. Comprueba que sea necesario volver a autorizar.
 

@@ -14,7 +14,8 @@ El mismo túnel ofrece GET /, POST /modo y POST /mouse/abrir y /mouse por HTTP p
 El mando usa /mando/abrir y /mando con una sesión propia y teclas de juego.
 El teclado usa /teclado/abrir y /teclado para texto, atajos y volumen.
 Los paneles se autentican con AM Link. Remoto requiere Pillow, cryptography
-y la autorización visible de cada sesión en este equipo.
+y la autorización visible de cada sesión en este equipo. El botón FSS alterna entre FUTUREO SMART
+STREAM Equilibrado (480x270, 15 FPS, JPEG 50) y el canal JPEG original (960x600, 8 FPS).
 El control se cierra al salir del panel o detener el túnel.
 El icono pausa el control. El menú contextual permite terminar la sesión.
 La pestaña Enlace muestra la URL al generarse. La luz verde requiere tanto
@@ -25,6 +26,9 @@ if sys.platform != "win32":
     raise SystemExit("Esta edición del anfitrión requiere Windows 10 u 11.")
 
 import struct
+import io
+from collections import Counter
+from typing import Any
 import hashlib
 import hmac
 import json
@@ -37,7 +41,7 @@ import subprocess
 from contextlib import contextmanager, suppress
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from time import monotonic
+from time import monotonic, time
 from http.client import HTTPException
 from queue import Empty, Queue
 import re
@@ -273,7 +277,8 @@ def firma_modo(llave, orden, codigo):
 ABRIR_REMOTO, RUTA_REMOTO, PANTALLA = "/remoto/abrir", "/remoto", "/remoto/pantalla"
 TEXTO, PUNTO = 0x1A, 0x1B
 TRAMA_PUNTO = struct.Struct("!BHHB")
-PETICION_VIDEO = struct.Struct("!QIB")  # número, revisión, ráfaga
+PETICION_VIDEO = struct.Struct("!QIB")  # JPEG original: número, revisión, ráfaga
+PETICION_SMART = struct.Struct("!QIBI")  # FSS añade el número de base recibida
 MAX_REMOTO = 8192  # incluye la etiqueta de cifrado
 
 
@@ -310,6 +315,166 @@ def acciones_remoto(datos):
     return tramas
 
 
+# FUTUREO SMART STREAM v3 de MULTIMANDO 2.4.8. Solo el perfil Equilibrado.
+SMART_SIZE, SMART_FPS, SMART_QUALITY = (480, 270), 15, 50
+MAX_JPEG_BYTES = 180_000
+MAX_SEND_AGE_MS = 450
+MAGIC_V3 = b"FS30"
+HEADER_V3 = struct.Struct("!4sBBHHIIQHHH")  # 32 bytes
+RECT = struct.Struct("!HHHH")
+K_FULL, K_RGB, K_PALETTE, K_REGION, K_HOLD = range(5)
+SMART_FLAG = 2  # identificador de SMART en FS30
+BASE_INTERVAL = 3.0
+TILE = 16
+MAX_PIXEL_TILES = 80
+MAX_PIXEL_RECORDS = 7000
+MAX_V3_PACKET = MAX_JPEG_BYTES + HEADER_V3.size + 2 + 256 * 3
+SMART_BURST = int(BASE_INTERVAL * SMART_FPS)
+
+
+def jpeg_encode(image: Any, quality: int) -> bytes:
+    """JPEG con reduccion progresiva si el frame excede el limite v2.2."""
+    for q in (quality, max(30, quality - 12), 25):
+        stream = io.BytesIO()
+        image.save(stream, format="JPEG", quality=q, optimize=False)
+        jpeg = stream.getvalue()
+        if len(jpeg) <= MAX_JPEG_BYTES:
+            return jpeg
+    return b""
+
+
+def keyframe_palette(image: Any) -> tuple[tuple[bytes, ...], dict[bytes, int]]:
+    """Seleccionar los 256 colores RGB exactos mas frecuentes de la captura."""
+    # getdata es un iterador Pillow: solo se materializan colores distintos.
+    colors = Counter(image.getdata()).most_common(256)
+    palette = tuple(bytes(rgb) for rgb, _frequency in colors)
+    return palette, {rgb: index for index, rgb in enumerate(palette)}
+
+
+def full_body(jpeg: bytes, palette: tuple[bytes, ...]) -> bytes:
+    return struct.pack("!H", len(palette)) + b"".join(palette) + jpeg
+
+
+def _pixel_records(image: Any, baseline: Any, bbox: tuple,
+                   limit: int = MAX_PIXEL_RECORDS) -> list[tuple[int, bytes]] | None:
+    """Recorrer solo mosaicos cambiados para no examinar toda la pantalla en Python."""
+    from PIL import ImageChops
+
+    left, top, right, bottom = bbox
+    width = image.width
+    records: list[tuple[int, bytes]] = []
+    tiles: list[tuple[int, int, int, int]] = []
+    diff = ImageChops.difference(image, baseline)
+    for y0 in range(top // TILE * TILE, bottom, TILE):
+        for x0 in range(left // TILE * TILE, right, TILE):
+            tile = (x0, y0, min(x0 + TILE, image.width), min(y0 + TILE, image.height))
+            if diff.crop(tile).getbbox() is None:
+                continue
+            tiles.append(tile)
+            if len(tiles) > MAX_PIXEL_TILES:
+                return None
+    for x0, y0, x1, y1 in tiles:
+        rect = (x0, y0, x1, y1)
+        current = image.crop(rect).tobytes()
+        old = baseline.crop(rect).tobytes()
+        row_pixels = x1 - x0
+        for offset in range(0, len(current), 3):
+            rgb = current[offset:offset + 3]
+            if rgb == old[offset:offset + 3]:
+                continue
+            cell = offset // 3
+            position = (y0 + cell // row_pixels) * width + (x0 + cell % row_pixels)
+            records.append((position, rgb))
+            if len(records) > limit:
+                return None
+    return records
+
+
+def _position(position: int, length: int) -> bytes:
+    return position.to_bytes(length, "big")
+
+
+def encode_delta(image: Any, baseline: Any, palette_map: dict[bytes, int],
+                 jpeg: bytes, quality: int) -> tuple[int, bytes, int]:
+    """Seleccionar paquete diferencial. El caller decide rebase en FULL.
+
+    Devuelve: (tipo, payload, count). FULL retorna body vacio como
+    indicador para que el caller construya el nuevo keyframe/paleta.
+    """
+    from PIL import ImageChops
+
+    bbox = ImageChops.difference(image, baseline).getbbox()
+    if bbox is None:
+        return K_HOLD, b"", 0
+
+    alternatives: list[tuple[int, bytes, int]] = []
+    size_position = 2 if image.width * image.height <= 65535 else 3
+    records = _pixel_records(image, baseline, bbox)
+    if records is not None:
+        rgb = b"".join(_position(pos, size_position) + color
+                       for pos, color in records)
+        alternatives.append((K_RGB, rgb, len(records)))
+        if palette_map and all(color in palette_map for _, color in records):
+            packed = b"".join(
+                _position(pos, size_position) + bytes((palette_map[color],))
+                for pos, color in records)
+            alternatives.append((K_PALETTE, packed, len(records)))
+
+    # Region JPEG: un rectangulo con la envolvente de todos los cambios.
+    x0, y0, x1, y1 = bbox
+    if x1 > x0 and y1 > y0:
+        region = jpeg_encode(image.crop(bbox), quality)
+        if region:
+            alternatives.append((
+                K_REGION, RECT.pack(x0, y0, x1 - x0, y1 - y0) + region, 1))
+
+    if not alternatives:
+        return K_FULL, b"", 0
+
+    best = min(alternatives, key=lambda item: len(item[1]))
+    # Preferir keyframe si un delta NO ahorra bytes, incluyendo cabeceras.
+    full_wire = HEADER_V3.size + 2 + len(jpeg)
+    if HEADER_V3.size + len(best[1]) >= full_wire:
+        return K_FULL, b"", 0
+    return best
+
+
+class SmartStream:
+    """Cada delta FS30 es independiente de los demás y se aplica a la última base."""
+    def __init__(self):
+        self.seq = self.base_seq = 0
+        self.base_image = None
+        self.palette_map = {}
+        self.base_time = 0.0
+
+    def encode(self, image, started, stamp, viewer_base=None):
+        jpeg = jpeg_encode(image, SMART_QUALITY)
+        if not jpeg:
+            raise ValueError("Imagen fuera de límite")
+        rebase = (self.base_image is None or image.size != self.base_image.size
+                  or started - self.base_time >= BASE_INTERVAL
+                  or (viewer_base is not None and viewer_base != self.base_seq))
+        kind = K_FULL
+        if not rebase:
+            kind, body, count = encode_delta(
+                image, self.base_image, self.palette_map, jpeg, SMART_QUALITY)
+        self.seq = (self.seq + 1) & 0xffffffff or 1
+        if kind == K_FULL:
+            palette, self.palette_map = keyframe_palette(image)
+            body, count = full_body(jpeg, palette), len(palette)
+            self.base_image = image.copy()
+            self.base_time, self.base_seq = started, self.seq
+        elapsed = int((monotonic() - started) * 1000)
+        if kind != K_FULL and elapsed > MAX_SEND_AGE_MS:
+            return None
+        header = HEADER_V3.pack(MAGIC_V3, kind, SMART_FLAG, image.width, image.height,
+                                self.seq, self.base_seq, stamp, min(elapsed, 65535),
+                                SMART_FPS, count)
+        if len(header) + len(body) > MAX_V3_PACKET:
+            raise ValueError("Paquete SMART fuera de límite")
+        return header + body
+
+
 class Escritorio:
     """Un par de claves por apertura. El IV no se reutiliza entre solicitudes."""
     def __init__(self, llave):
@@ -321,6 +486,8 @@ class Escritorio:
         self.entrada = AESGCM(prueba_pad(llave, b"entrada-v1", MODOS["remoto"]))
         self.numero = 0
         self.siguiente = 0.0
+        self.captura_lock = Lock()
+        self.smart = SmartStream()
 
     def abrir_entrada(self, numero, lote, datos):
         try:
@@ -330,7 +497,6 @@ class Escritorio:
 
     def capturar(self):
         # El monitor primario es también el área de referencia de MOUSEEVENTF_ABSOLUTE.
-        from io import BytesIO
         with self.grab(all_screens=False) as imagen:
             punto = wt.POINT()
             visible = U.GetCursorPos(ct.byref(punto))
@@ -341,9 +507,47 @@ class Escritorio:
                 flecha = [(x+dx, y+dy) for dx, dy in
                           ((0,0), (0,17), (4,13), (8,20), (11,18), (8,11), (14,11))]
                 self.draw(imagen).polygon(flecha, fill="white", outline="black")
-            with BytesIO() as salida:
+            with io.BytesIO() as salida:
                 imagen.save(salida, format="JPEG", quality=64)
                 return salida.getvalue()
+
+
+    @contextmanager
+    def fuente(self):
+        # MSS mantiene sus recursos en el hilo de la petición. La captura con
+        # Pillow sirve a instalaciones anteriores con la misma codificación SMART.
+        try:
+            import mss
+        except ImportError:
+            yield None
+            return
+        with mss.mss() as grabber:
+            monitor = next((m for m in grabber.monitors[1:]
+                            if m["left"] == 0 and m["top"] == 0), None)
+            if not monitor:
+                raise OSError("No se encontró la pantalla principal")
+            yield grabber, dict(monitor)
+
+    def capturar_smart(self, fuente):
+        from PIL import Image
+        if fuente is None:
+            imagen = self.grab(all_screens=False)
+        else:
+            grabber, monitor = fuente
+            shot = grabber.grab(monitor)
+            imagen = Image.frombytes("RGB", shot.size, shot.bgra, "raw", "BGRX")
+        if imagen.mode != "RGB":
+            imagen = imagen.convert("RGB")
+        punto = wt.POINT()
+        visible = U.GetCursorPos(ct.byref(punto))
+        ancho, alto = imagen.size
+        imagen.thumbnail(SMART_SIZE, getattr(Image, "Resampling", Image).BILINEAR)
+        if visible and 0 <= punto.x < ancho and 0 <= punto.y < alto:
+            x, y = punto.x * imagen.width // ancho, punto.y * imagen.height // alto
+            flecha = [(x+dx, y+dy) for dx, dy in
+                      ((0,0), (0,11), (3,8), (5,13), (7,12), (5,7), (9,7))]
+            self.draw(imagen).polygon(flecha, fill="white", outline="black")
+        return imagen
 
 
 class PermisoPad:
@@ -363,6 +567,8 @@ class PermisoPad:
         self.total = 0
 
     def liberar(self):
+        if self.modo == MODOS["remoto"]:
+            self.escritorio.smart = SmartStream()
         if self.mascara and not aplicar_mando(self, 0):
             if not aplicar_mando(self, 0):
                 self.fin.set()
@@ -529,9 +735,10 @@ class IndicadorModo:
             return True
 
     def solicitar_pantalla(self, datos, firma):
-        if len(datos) != PETICION_VIDEO.size:
+        if len(datos) not in (PETICION_VIDEO.size, PETICION_SMART.size):
             return 400, None
-        numero, revision, rafaga = PETICION_VIDEO.unpack(datos)
+        smart = len(datos) == PETICION_SMART.size
+        numero, revision, rafaga = PETICION_VIDEO.unpack_from(datos)
         with self.lock:
             p = self.permiso
             if not p or p.modo != MODOS["remoto"]:
@@ -545,7 +752,9 @@ class IndicadorModo:
             if monotonic() < p.escritorio.siguiente:
                 return 429, None
             p.escritorio.numero = numero
-            p.escritorio.siguiente = monotonic() + .10
+            p.escritorio.siguiente = monotonic() + (1 / SMART_FPS if smart else .10)
+            if not smart and p.escritorio.smart.base_image is not None:
+                p.escritorio.smart = SmartStream()
             return 200, p
 
     def _visible(self, p, revision):
@@ -671,11 +880,8 @@ class EstadoLocal(BaseHTTPRequestHandler):
         if contenido:
             self.wfile.write(contenido)
 
-    def transmitir(self, datos, firma):
+    def transmitir_jpeg(self, datos, p):
         indicador = self.server.indicador
-        estado, p = indicador.solicitar_pantalla(datos, firma)
-        if estado != 200:
-            return self.responder(estado)
         numero, revision, rafaga = PETICION_VIDEO.unpack(datos)
         # La conexión delimitada por cierre permite entregar cada imagen al generarla.
         self.close_connection = True
@@ -699,7 +905,8 @@ class EstadoLocal(BaseHTTPRequestHandler):
             except (OSError, ValueError, RuntimeError, MemoryError):
                 if not indice:
                     self.responder(503)
-                indicador.finalizar(p)
+                if activo():
+                    indicador.finalizar(p)
                 return
             if not activo():
                 if not indice:
@@ -718,6 +925,69 @@ class EstadoLocal(BaseHTTPRequestHandler):
                 return
             if not rafaga or indice == 23 or p.fin.wait(max(0, siguiente - monotonic())):
                 return
+
+    def transmitir(self, datos, firma):
+        indicador = self.server.indicador
+        estado, p = indicador.solicitar_pantalla(datos, firma)
+        if estado != 200:
+            return self.responder(estado)
+        if len(datos) == PETICION_VIDEO.size:
+            return self.transmitir_jpeg(datos, p)
+        numero, revision, rafaga, base_cliente = PETICION_SMART.unpack(datos)
+        self.close_connection = True
+        escritorio = p.escritorio
+        motor = escritorio.smart
+
+        def activo():
+            return not self.server.parar.is_set() and indicador.sigue_visible(p, revision, numero)
+
+        # Cada registro transporta un paquete FS30 cifrado. Conservar la base
+        # entre peticiones permite usar deltas incluso con búfer en el hosting.
+        enviados = 0
+        limite = SMART_BURST if rafaga else 1
+        inicio = siguiente = monotonic()
+        try:
+            with escritorio.fuente() as fuente:
+                for _ in range(limite):
+                    if not activo() or monotonic() - inicio >= BASE_INTERVAL:
+                        break
+                    with escritorio.captura_lock:
+                        if not activo():
+                            break
+                        ahora = monotonic()
+                        marca = int(time() * 1000)
+                        with escritorio.capturar_smart(fuente) as imagen:
+                            paquete = motor.encode(imagen, ahora, marca, base_cliente if not enviados else None)
+                    siguiente = max(siguiente + 1 / SMART_FPS, monotonic())
+                    if paquete is None:
+                        continue
+                    iv = datos[:8] + enviados.to_bytes(4, "big")
+                    bloque = escritorio.video.encrypt(iv, paquete, datos)
+                    if not activo():
+                        break
+                    if not enviados:
+                        self.send_response(200)
+                        self.send_header("Cache-Control", "private, no-store, no-transform")
+                        self.send_header("Content-Type", "application/octet-stream")
+                        self.send_header("Connection", "close")
+                        self.end_headers()
+                    try:
+                        self.wfile.write(struct.pack("!I", len(bloque)) + bloque)
+                        self.wfile.flush()
+                    except OSError:
+                        return
+                    enviados += 1
+                    if enviados == limite or p.fin.wait(max(0, siguiente - monotonic())):
+                        break
+        except Exception:
+            # La captura puede interrumpirse al cambiar de escritorio o monitor.
+            if activo():
+                indicador.finalizar(p)
+            if not enviados:
+                self.responder(503)
+            return
+        if not enviados:
+            self.responder(409)
 
     def do_POST(self):
         if self.path not in ("/modo", ABRIR_PAD, RUTA_PAD, ABRIR_MANDO, RUTA_MANDO,

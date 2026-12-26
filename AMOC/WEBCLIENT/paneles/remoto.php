@@ -1,6 +1,10 @@
 <?php if (!defined('AMOC_WEB')) { http_response_code(404); exit; } ?>
 <section id="remoto" class="panel board" aria-label="Control remoto" hidden>
   <?php headPanel('Control remoto'); ?>
+  <button type="button" id="remote-fss" class="clay" aria-pressed="true" aria-label="FUTUREO SMART STREAM"
+          title="FSS Equilibrado activo · Cambiar a JPEG original">
+    <span aria-hidden="true"></span>FSS
+  </button>
   <button id="remote-mode" class="clay primary" title="Cambiar entre mando, mouse y teclado">
     <span>Modo · Mando</span>
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11a9 9 0 0 1 15-6l3 3m0-6v6h-6M21 13a9 9 0 0 1-15 6l-3-3m0 6v-6h6"/></svg>

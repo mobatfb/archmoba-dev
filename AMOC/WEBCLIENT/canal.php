@@ -23,7 +23,8 @@ if ($route === 'modo') {
     }
     $headers[] = "X-AM-Orden: $order";
 } elseif ($route === 'remoto/pantalla') {
-    if (strlen($data) !== 13 || ord($data[12]) > 1) fail('Petición de pantalla inválida.');
+    // La solicitud FSS añade cuatro bytes para identificar la base.
+    if (!in_array(strlen($data), [13,17], true) || ord($data[12]) > 1) fail('Petición de pantalla inválida.');
     // La sesión ya está liberada. Los eventos no esperan a que termine la ráfaga.
     @ini_set('zlib.output_compression', '0');
     while (ob_get_level() && @ob_end_clean()) {}
@@ -40,7 +41,12 @@ if ($route === 'modo') {
         flush();
         return strlen($chunk);
     };
-    [$code] = requestHttps("$url/$route", $headers, $data, 24 * (524288 + 4), 8, $stream);
+    // Una ráfaga SMART de 3 s a 15 FPS. Por paquete se incluyen longitud,
+    // etiqueta AES-GCM, cabecera FS30, paleta y JPEG máximo.
+    $maxBytes = strlen($data) === 17
+        ? 45 * (4 + 16 + 32 + 2 + 256 * 3 + 180000)
+        : 24 * (524288 + 4);
+    [$code] = requestHttps("$url/$route", $headers, $data, $maxBytes, 8, $stream);
     if (!$started) {
         fail('No se pudo recibir la pantalla.', in_array($code, [400,403,409,410,429,503], true) ? $code : 502);
     }

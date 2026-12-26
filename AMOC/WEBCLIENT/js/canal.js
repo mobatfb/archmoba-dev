@@ -1,5 +1,5 @@
 // Contrato binario v1 de AMOC_Anfitrion. Todas las cifras multibyte van en orden de red.
-import { video } from './pantalla.js?v=004r1';
+import { video } from './pantalla.js?v=004s1';
 export const csrf = document.querySelector('meta[name="am-csrf"]').content;
 const utf = text => new TextEncoder().encode(text);
 const bytes = (...arrays) => {
@@ -110,6 +110,15 @@ class Channel {
       confirmed:0, busy:0, next:0, poll:0, latency:0});
   }
   get signal() { return this.controller.signal; }
+  restartVideo() {
+    if (!this.remote || !this.ready || this.signal.aborted) return;
+    if (this.stopVideo) {
+      this.link.release();
+      this.stopVideo();
+    }
+    // La autenticación, los lotes y el contador de vídeo siguen en la misma sesión.
+    this.stopVideo = video(this,post,proof);
+  }
   discard() {
     this.stopVideo?.();
     this.stopVideo = null;
@@ -262,7 +271,7 @@ class Channel {
       this.sequence = applied;
       this.discard();
       this.ready = state === 241;
-      if (this.remote && this.ready) this.stopVideo = video(this,post,proof);
+      this.restartVideo();
     }
     while (this.pending.length && this.pending[0].id <= applied) this.pending.shift().ack?.(true);
     const now = performance.now();

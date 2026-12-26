@@ -1,6 +1,14 @@
 /* La anchura del monitor aprovecha el espacio entre las dos empuñaduras. */
 #remoto { width:var(--ancho-remoto,920px) }
-#remoto .bar { padding-right:210px }
+#remoto .bar { padding-right:302px }
+#remote-fss { position:absolute; right:206px; top:7px; width:82px; height:41px; padding:0 0 4px;
+  display:flex; align-items:center; justify-content:center; gap:8px; color:#505c79; font-weight:800;
+  background:linear-gradient(165deg,#fff,#dce3f1 72%,#c7cee1);
+  box-shadow:inset 1px 2px 3px white,inset 0 -4px 1px #acb7d0,3px 5px 8px #8294cb73,-3px -4px 8px #fff }
+#remote-fss span { width:10px; height:10px; border-radius:50%; border:2px solid currentColor }
+#remote-fss[aria-pressed="true"] { background:linear-gradient(165deg,#8bf5c0,#30d697 48%,#10b37d);
+  color:#073f34; box-shadow:inset 1px 2px 3px #e9fff3,inset 0 -4px 1px #078b66,3px 5px 8px #28977a55,-3px -4px 8px #fff }
+#remote-fss[aria-pressed="true"] span { background:currentColor; box-shadow:0 0 0 2px #c9ffe477 }
 #remote-mode { position:absolute; top:7px; right:21px; width:174px; height:41px; padding:0 12px 4px;
   display:flex; gap:9px; align-items:center; justify-content:center }
 #remote-mode svg { width:18px; height:18px }

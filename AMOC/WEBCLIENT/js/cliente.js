@@ -1,11 +1,11 @@
 import { $, releaseKeys } from './pulsaciones.js';
-import { Link } from './canal.js?v=004r1';
-import { settings } from './cuenta.js?v=004r1';
+import { Link } from './canal.js?v=004s1';
+import { settings } from './cuenta.js?v=004s1';
 import { keyboard } from './teclado.js?v=004r1';
 import { mouse } from './mouse.js?v=004r1';
 import { profiles } from './perfiles.js';
 import { gamepad } from './mando.js?v=004r1';
-import { remotePanel } from './remoto.js?v=004r1';
+import { remotePanel } from './remoto.js?v=004s1';
 
 const app = $('#app');
 let panel = 'inicio', link;
@@ -14,7 +14,7 @@ const pad = mouse(send);
 const keys = keyboard(send);
 const editor = profiles(() => go('mando'));
 const control = gamepad(send,editor);
-const remote = remotePanel(send,editor);
+const remote = remotePanel(send,editor,() => link?.active?.restartVideo());
 const interactive = () => ['mouse','teclado','mando','remoto'].includes(panel);
 function status(element,text,style = '') {
   element.textContent = text;

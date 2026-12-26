@@ -3,7 +3,15 @@ import { gamepad } from './mando.js?v=004r1';
 import { mouse } from './mouse.js?v=004r1';
 import { alphabet } from './teclado.js?v=004r1';
 
-export function remotePanel(send,profiles) {
+export function remotePanel(send,profiles,switchStream) {
+  const fss = $('#remote-fss');
+  const smart = () => fss.getAttribute('aria-pressed') === 'true';
+  fss.addEventListener('click',() => {
+    fss.setAttribute('aria-pressed',String(!smart()));
+    fss.title = smart() ? 'FSS Equilibrado activo · Cambiar a JPEG original'
+                        : 'JPEG original activo · Activar FSS Equilibrado';
+    switchStream();
+  });
   const panel = $('#remoto'), toggle = $('#remote-mode'), screen = $('#remote-screen');
   const canvas = screen.querySelector('canvas'), wait = $('#remote-wait');
   const field = $('#remote-text'), submit = $('#remote-send');
@@ -127,5 +135,5 @@ export function remotePanel(send,profiles) {
     }
     ctx.drawImage(image,0,0);
   }
-  return {reset,resize,draw,clear};
+  return {reset,resize,draw,clear,smart};
 }
