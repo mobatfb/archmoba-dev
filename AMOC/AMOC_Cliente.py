@@ -1505,7 +1505,7 @@ class PanelTeclado(PanelConectado):
         "#+=": ("@#€%&*+-=/", "áéíóúü¿?¡!", "⇧()[]{}:⌫"),
         "123": ("789÷", "456×", "123−", "0.⌫+"),
     }
-    SUPERIOR = ("Esc", "bajar", "silencio", "subir", "ABC", "#+=", "123")
+    SUPERIOR = ("Esc", "bajar", "subir", "silencio", "ABC", "#+=", "123")
     INFERIOR = ("Ctrl", "⊞", "Alt", ",", "Espacio", ".", "←", "↑", "↓", "→", "↵")
     MODIFICADORES = {"Ctrl": CTRL, "Alt": ALT}
     REPETIBLES = ("⌫", "Espacio", "←", "↑", "↓", "→", "bajar", "subir")
@@ -2545,9 +2545,7 @@ class Aplicacion:
         ventana.protocol("WM_DELETE_WINDOW", self.cerrar)
         self.revisar_envios()
         self.abrir("main")
-        ventana.bind("<Escape>", self.volver)
         ventana.bind("<F5>", self.refrescar_enlace)
-        ventana.bind("<Alt-Left>", self.volver)
         self.cargar_api()
 
     def refrescar_enlace(self, evento=None):
@@ -2794,11 +2792,7 @@ class Aplicacion:
                 self.historial.append(self.actual)
             self.mostrar(clave)
 
-    def volver(self, evento=None):
-        if (evento is not None and evento.keysym == "Escape" and self.actual == "gamepad"
-                and self.paneles["gamepad"].completa):
-            self.paneles["gamepad"]._pantalla(False)
-            return "break"
+    def volver(self):
         if self.historial:
             self.mostrar(self.historial.pop())
         return "break"
