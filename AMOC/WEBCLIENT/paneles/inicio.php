@@ -10,19 +10,29 @@
     <div id="options" role="group" aria-label="Opciones" hidden>
       <a class="clay" href="descargar.php?archivo=apk" download="OmniControl.apk">
         <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="3"/><path d="M12 6v9m-4-4 4 4 4-4M11 19h2"/></svg>
-        Descargar APK
+        <span>Descargar para Android</span>
+        <small>Instala la app en tu celular.</small>
       </a>
       <a class="clay" href="descargar.php" download="AMOC_Anfitrion.py">
         <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="3"/><path d="M12 6v8m-3-3 3 3 3-3M12 17v4m-5 0h10"/></svg>
-        Descargar anfitrión.py
+        <span>Descargar para PC</span>
+        <small>Controla tu computadora desde el celular.</small>
       </a>
-      <button id="expand" class="clay" type="button" aria-pressed="false">
+      <button id="expand" aria-describedby="expand-hint" class="clay" type="button" aria-pressed="false">
         <svg viewBox="0 0 28 28" aria-hidden="true"><path d="M5 11V5h6M17 5h6v6M5 17v6h6M17 23h6v-6"/></svg>
         <span>Pantalla completa</span>
+        <small id="expand-hint">
+          <span>Usa toda la pantalla para los controles.</span>
+          <span>Vuelve a la vista normal.</span>
+        </small>
       </button>
       <button id="names" class="clay" type="button" aria-pressed="false">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7V4h14v3M12 4v16M8 20h8"/></svg>
         <span>Mostrar nombres</span>
+        <small>
+          <span>Verás el nombre debajo de cada icono.</span>
+          <span>Deja solo los iconos del menú.</span>
+        </small>
       </button>
     </div>
   </header>

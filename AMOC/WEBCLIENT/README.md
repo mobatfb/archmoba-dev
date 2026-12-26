@@ -14,7 +14,7 @@ La instalación funciona sin base de datos, Composer, Node ni servicios resident
 Inicio conserva el diseño vertical. El mouse y el teclado usan el formato horizontal del mando, incluso con la rotación automática del teléfono desactivada.
 
 - **Inicio** permite actualizar el enlace con la flecha circular o F5. Si no guardaste la cuenta, vuelve a ingresar la contraseña. Toca el estado de la conexión para abrir Configuración y olvidar la cuenta.
-- El menú de tres líneas incluye **Descargar APK**, **Descargar anfitrión.py**, **Pantalla completa** (F11) y **Mostrar nombres** / **Ocultar nombres**. Las descargas provienen de `AMOC/OmniControl.apk` y `AMOC/AMOC_Anfitrion.py` en GitHub.
+- El menú de tres líneas incluye **Descargar para Android**, **Descargar para PC**, **Pantalla completa** (F11) y **Mostrar nombres** / **Ocultar nombres**. Las descargas provienen de `AMOC/OmniControl.apk` y `AMOC/AMOC_Anfitrion.py` en GitHub.
 - **Mouse** admite desplazamiento relativo, toque para clic izquierdo, pulsación de 550 ms para clic derecho, rueda y volumen. También acepta flechas, espacio, Intro, tecla de menú, Re Pág, Av Pág, +, − y M.
 - **Teclado** envía solo los botones del panel. Usa ABC o Mayús para alternar entre mayúsculas y minúsculas, #+= para símbolos y 123 para el panel numérico. Ctrl y Alt se aplican a la siguiente tecla. Esc actúa en el PC y la flecha del encabezado vuelve al menú.
 - **Mando** admite varias pulsaciones simultáneas, diagonales, dos palancas y pantalla completa con F11. En vertical gira el panel. En Perfiles puedes cambiar las 24 asignaciones y la zona muerta. **Guardar y usar** conserva los cambios en ese navegador.
