@@ -1,4 +1,4 @@
-/* El giro manual pertenece solo a Inicio y Archivos. */
+/* Botón de orientación y menú de Inicio. */
 .orientation { padding:0 0 3px; width:48px; height:39px; flex:none; display:grid; place-items:center }
 #inicio .bar { gap:9px }
 #inicio .status { max-width:330px }
@@ -9,7 +9,18 @@
 #inicio:not(.portrait) { background:var(--img-logo) 22px 15px no-repeat,var(--panel) }
 #inicio:not(.portrait):before { content:""; position:absolute; inset:63px 15px 16px; border-radius:29px;
   background:var(--dot) 0 0/16px 16px; box-shadow:var(--inner) }
-#inicio:not(.portrait) nav { top:123px; display:flex; flex-wrap:wrap; width:704px; gap:32px 16px; justify-content:center }
+#inicio:not(.portrait) nav {
+  top:82px; width:704px; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:15px 20px
+}
+#inicio:not(.portrait) .tile {
+  display:flex; align-items:center; justify-content:center; gap:14px; padding-bottom:6px; width:100%
+}
+#inicio:not(.portrait) .tile:before { background-size:100% 100% }
+#inicio:not(.portrait) .tile .art { position:relative; left:auto; top:auto }
+.labels #inicio:not(.portrait) .tile .art { width:124px; height:78px }
+.labels #inicio:not(.portrait) .tile span {
+  position:static; width:164px; text-align:left; font-size:18px; color:var(--ink)
+}
 .art.archivos:before,.art.archivos:after,.folder-art:before,.folder-art:after {
   content:""; position:absolute; border-radius:14% / 20%; box-shadow:inset 1px 2px 3px #fff9,0 3px 0 #d58429,0 6px 9px #97490640 }
 .art.archivos:before,.folder-art:before { left:22%; top:19%; width:56%; height:61%;

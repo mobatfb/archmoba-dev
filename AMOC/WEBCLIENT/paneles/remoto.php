@@ -1,17 +1,19 @@
 <?php if (!defined('AMOC_WEB')) { http_response_code(404); exit; } ?>
 <section id="remoto" class="panel board" aria-label="Control remoto" hidden>
-  <?php headPanel('Control remoto'); ?>
-  <button type="button" id="remote-fss" class="clay" aria-pressed="false" aria-label="FUTUREO SMART STREAM"
-          title="JPEG original activo · Activar FSS Equilibrado">
-    <span aria-hidden="true"></span>FSS
-  </button>
-  <button id="remote-monitor" class="clay" type="button" aria-label="Cambiar pantalla" title="Cambiar pantalla" disabled>
-    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4M7 10h10m-3-3 3 3-3 3"/></svg>
-  </button>
-  <button id="remote-mode" class="clay primary" title="Cambiar entre mando, mouse y teclado">
-    <span>Modo · Mouse</span>
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11a9 9 0 0 1 15-6l3 3m0-6v6h-6M21 13a9 9 0 0 1-15 6l-3-3m0 6v-6h6"/></svg>
-  </button>
+  <?php headPanel('Control remoto', orientation: true); ?>
+  <div class="remote-tools">
+    <button type="button" id="remote-fss" class="clay" aria-pressed="false" aria-label="FUTUREO SMART STREAM"
+            title="JPEG original activo · Activar FSS Equilibrado">
+      <span aria-hidden="true"></span>FSS
+    </button>
+    <button id="remote-monitor" class="clay" type="button" aria-label="Cambiar pantalla" title="Cambiar pantalla" disabled>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4M7 10h10m-3-3 3 3-3 3"/></svg>
+    </button>
+    <button id="remote-mode" class="clay primary" title="Cambiar entre mando, mouse y teclado">
+      <span>Modo · Mouse</span>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11a9 9 0 0 1 15-6l3 3m0-6v6h-6M21 13a9 9 0 0 1-15 6l-3-3m0 6v-6h6"/></svg>
+    </button>
+  </div>
   <div class="remote-desk">
     <div class="remote-side">
       <div class="remote-game" data-remote="mando" hidden>

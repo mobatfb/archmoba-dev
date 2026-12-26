@@ -1,6 +1,7 @@
 /* La anchura del monitor aprovecha el espacio entre las dos empuñaduras. */
 #remoto { width:var(--ancho-remoto,920px) }
 #remoto .bar { padding-right:355px }
+.remote-tools { display:contents }
 #remote-fss { position:absolute; right:257px; top:7px; width:82px; height:41px; padding:0 0 4px;
   display:flex; align-items:center; justify-content:center; gap:8px; color:#505c79; font-weight:800;
   background:linear-gradient(165deg,#fff,#dce3f1 72%,#c7cee1);
@@ -88,3 +89,36 @@
 
 #remote-monitor { position:absolute; top:7px; right:206px; width:42px; height:41px; padding:0 0 3px; display:grid; place-items:center }
 #remote-monitor svg { width:23px; height:23px }
+
+/* En vertical, mantener la pantalla en la misma posición en los tres modos. */
+#remoto.portrait {
+  --alto-remoto:clamp(752px,var(--fit-height,800px),940px);
+  --alto-monitor:clamp(220px,calc(.58 * var(--alto-remoto) - 216px),294px);
+  width:432px; height:var(--alto-remoto); background:var(--panel)
+}
+#remoto.portrait .bar { height:54px; padding:0 16px }
+#remoto.portrait .bar h1 { font-size:17px }
+#remoto.board.portrait:before { inset:calc(128px + var(--alto-monitor)) 8px 10px }
+#remoto.portrait .remote-desk {
+  inset:64px 21px 25px;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  grid-template-rows:var(--alto-monitor) minmax(0,1fr);
+  gap:76px 16px
+}
+#remoto.portrait #remote-screen { grid-column:1/-1; grid-row:1 }
+#remoto.portrait .remote-side { grid-row:2; min-width:0 }
+#remoto.portrait .remote-tools {
+  position:absolute; top:calc(80px + var(--alto-monitor)); left:21px; right:21px;
+  display:flex; gap:12px; height:44px; z-index:1
+}
+#remoto.portrait .remote-tools button { position:static; height:100% }
+#remoto.portrait #remote-mode { flex:1; font-size:16px }
+#remoto.portrait #remote-fss { width:100px }
+#remoto.portrait #remote-monitor { width:56px }
+#remoto.portrait[data-mode="mouse"] .remote-desk { grid-template-columns:minmax(0,1fr) 156px }
+#remoto.portrait .remote-game { grid-template-rows:45px minmax(154px,1fr) 98px }
+#remoto.portrait .remote-sticks { gap:16px }
+#remoto.portrait .remote-side .remote-audio { gap:9px }
+#remoto.portrait .remote-keys { gap:10px 8px }
+#remoto.portrait #remote-text { min-height:0; padding:14px }
+

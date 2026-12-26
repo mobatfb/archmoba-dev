@@ -20,7 +20,7 @@ const camera = cameraPanel(() => {
 },() => { if (link?.active?.panel === 'camara') link.close(); });
 const orientationKey = 'amoc.orientacion.' + new URL('.',location.href).pathname;
 // Inicio y Archivos comparten la preferencia original. Cada control guarda la suya.
-const controls = new Set(['mouse','teclado','mando','camara']);
+const controls = new Set(['mouse','teclado','mando','camara','remoto']);
 const orientationFor = id => controls.has(id) ? orientationKey + '.' + id : orientationKey;
 const orientations = new Map();
 for (const key of [orientationKey,...Array.from(controls,orientationFor)]) {
@@ -161,8 +161,10 @@ function resize() {
   }
   if (panel === 'teclado') keys.resize(vertical);
   if (panel === 'remoto') {
-    const ratio = Math.max(w,h)/Math.max(1,Math.min(w,h));
-    el.style.setProperty('--ancho-remoto',Math.max(916,Math.min(1030,Math.round(450*ratio))) + 'px');
+    if (!vertical) {
+      const ratio = Math.max(w,h)/Math.max(1,Math.min(w,h));
+      el.style.setProperty('--ancho-remoto',Math.max(916,Math.min(1030,Math.round(450*ratio))) + 'px');
+    }
     remote.resize();
   }
   const scale = Math.min((rotate ? h : w)/el.offsetWidth,(rotate ? w : h)/el.offsetHeight,
