@@ -1,0 +1,57 @@
+/* Superficies de arcilla oscuras. El lienzo del equipo mantiene sus colores. */
+:root.dark {
+  color-scheme:dark; color:#d9e1ff; background:#14192e; accent-color:#ac91ff;
+  --panel:#232b48; --ink:#f0f2ff; --dot:radial-gradient(#818ec035 .9px,transparent 1px);
+  --inner:inset 4px 6px 11px #080e25a6,inset -3px -4px 9px #51618d54,0 1px 1px #8ca4db35;
+  --soft:3px 5px 9px #060b1e8c,-3px -4px 8px #6473a438;
+  --raised:linear-gradient(155deg,#424e77,#303a5e 72%,#293251);
+  --edge-shadow:inset 1px 1px 2px #93a7e180,inset 0 -4px 1px #19203d,var(--soft);
+}
+.dark body { background:radial-gradient(ellipse at 35% 0%,#263154,#14192e 68%,#0d1122) }
+.dark .panel { box-shadow:0 18px 48px #06091b88,0 0 0 1px #8496ce4d }
+.dark .portrait:before,.dark .columns article,.dark .columns form { border-color:#67739970 }
+.dark .form-body { background-color:#1c233d }
+.dark .columns article,.dark .columns form,.dark #ajustes .result { background:var(--panel) }
+.dark input:not([type=checkbox],[type=range]),.dark select,.dark #speed-value,.dark #remote-text {
+  color:var(--ink); background-color:#1a223e; border-color:#414e78 }
+.dark #speed-value strong,.dark .select-label,.dark .start-label { color:#c3b5ff }
+.dark #login-error,.dark .status.error,.dark #logout { color:#ff9eb9 }
+.dark .status { color:#bdc9f5 }
+.dark .status.ready { color:#75e2c7 }
+.dark .status:hover { color:white }
+.dark #cargando { border-color:#3e4971; border-top-color:#b899ff }
+.dark #options { background:#05091996 }
+.dark #options small { color:#c6d0f2 }
+.dark .preference[aria-pressed=true]:after { background:radial-gradient(circle at 24px 50%,white 7px,transparent 8px),#875dfd }
+.dark .clay,.dark #remote-fss[aria-pressed=false],.dark #remote-zoom .clay {
+  color:#e3e7ff; text-shadow:none; background:var(--raised); box-shadow:var(--edge-shadow) }
+.dark .clay.primary,.dark .remote-side .clay.primary {
+  color:white; background:linear-gradient(155deg,#9b7bfa,#6540cc); box-shadow:inset 1px 1px 2px #dac3ff99,inset 0 -4px 1px #47279a,var(--soft) }
+.dark .remote-side .clay.remote-blue {
+  color:white; background:linear-gradient(155deg,#549ff8,#2760c2); box-shadow:inset 1px 1px 2px #aacaffaa,inset 0 -4px 1px #204697,var(--soft) }
+.dark .remote-side [data-action="silencio"] { color:#ffdce7; background:linear-gradient(#ad4870,#7e2452); box-shadow:var(--edge-shadow) }
+.dark :focus-visible { outline-color:#b6a3ff }
+
+/* Sustituir las bases claras de las láminas y conservar el relieve al pulsar. */
+.dark .tile:before,.dark .back:before,.dark .pad-key:not(.izquierdo):not(.derecho):before {
+  border-radius:inherit; background:var(--raised); box-shadow:var(--edge-shadow) }
+.dark .refresh { box-shadow:var(--soft) }
+.dark .refresh:before,.dark .game-key:is([data-control="select"],[data-control="start"],[data-control="L3"],[data-control="R3"]):before {
+  filter:invert(1) hue-rotate(180deg) brightness(1.45) }
+.dark .symbol { filter:brightness(2.7) saturate(.55) }
+.dark #teclado,.dark #mouse,.dark #mando,.dark #remoto { background:var(--panel) }
+.dark #teclado:before,.dark #mando:before,.dark #remoto:before,.dark #pad,.dark #remote-pad {
+  border-radius:24px; border:1px solid #3d496c; background:var(--dot) 0 0/16px 16px,#1d2541;
+  box-shadow:var(--inner); color:#c4cff6 }
+.dark #teclado:before,.dark #mando:before,.dark #remoto:before {
+  content:""; position:absolute; inset:55px 12px 12px; pointer-events:none }
+.dark .key { color:#eff2ff; text-shadow:0 1px #12182c }
+.dark .key.function { color:#c7b8ff }
+.dark .key.violet,.dark .key.blue { color:white }
+.dark .key:before { display:none }
+.dark .key:not(.violet):not(.blue) .cap:before {
+  border:0; border-image:none; border-radius:17px; background:var(--raised); box-shadow:var(--edge-shadow) }
+.dark .key.pink .cap:before { background:linear-gradient(#bf6289,#842350)!important }
+.dark .stick,.dark .remote-stick { background:#1a203d; box-shadow:var(--inner) }
+.dark #remote-text::placeholder { color:#aab6dd }
+.dark #remote-screen { box-shadow:inset 0 0 0 2px #10172c,0 0 0 4px #414e78,var(--soft) }

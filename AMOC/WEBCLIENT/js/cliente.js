@@ -1,25 +1,32 @@
 import { $, releaseKeys } from './pulsaciones.js';
 import { Link } from './canal.js?v=004s2';
-import { settings } from './cuenta.js?v=005a';
+import { settings } from './cuenta.js?v=006a';
 import { keyboard } from './teclado.js?v=004r1';
-import { mouse } from './mouse.js?v=004r1';
+import { mouse } from './mouse.js?v=006a';
 import { profiles } from './perfiles.js';
 import { gamepad } from './mando.js?v=004r1';
-import { remotePanel } from './remoto.js?v=004s5';
+import { remotePanel } from './remoto.js?v=006a';
 
 const app = $('#app');
 let panel = 'cargando', link;
 const menuButton = $('#menu-button'), options = $('#options');
 function showOptions(open) {
-  options.hidden = !open;
+  if (open === options.hasAttribute('open')) return;
+  if (open) {
+    if (options.showModal) options.showModal();
+    else options.setAttribute('open','');
+    options.querySelector('.options-list').scrollTop = 0;
+  } else {
+    if (options.close) options.close();
+    else options.removeAttribute('open');
+    menuButton.focus({preventScroll:true});
+  }
   menuButton.setAttribute('aria-expanded',String(open));
 }
-menuButton.addEventListener('click',() => showOptions(options.hidden));
-function closeOutside(event) {
-  if (!options.hidden && !event.target.closest('#options,#menu-button')) showOptions(false);
-}
-document.addEventListener('pointerdown',closeOutside);
-document.addEventListener('focusin',closeOutside);
+menuButton.addEventListener('click',() => showOptions(true));
+$('#options-close').addEventListener('click',() => showOptions(false));
+options.addEventListener('click',e => { if (e.target === options) showOptions(false); });
+options.addEventListener('close',() => menuButton.setAttribute('aria-expanded','false'));
 const send = (frame,ack) => link?.send(frame,ack) || false;
 const pad = mouse(send);
 const keys = keyboard(send);
@@ -159,9 +166,9 @@ app.addEventListener('click',e => {
 app.addEventListener('contextmenu',e => { if (e.target.closest('.board') && !e.target.closest('textarea')) e.preventDefault(); });
 window.addEventListener('keydown',e => {
   if (panel === 'cargando' || panel === 'acceso') return;
-  if (e.key === 'Escape' && !options.hidden) {
+  if (e.key === 'Escape' && options.hasAttribute('open')) {
+    e.preventDefault();
     showOptions(false);
-    menuButton.focus();
     return;
   }
   if (e.key === 'F5' && !e.ctrlKey && !e.metaKey) { e.preventDefault(); if (!e.repeat) account.refresh(); }

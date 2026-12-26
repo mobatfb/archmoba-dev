@@ -1,6 +1,6 @@
 import { $, press, releaseKeys } from './pulsaciones.js';
 import { gamepad } from './mando.js?v=004r1';
-import { mouse } from './mouse.js?v=004r1';
+import { mouse } from './mouse.js?v=006a';
 import { alphabet } from './teclado.js?v=004r1';
 
 export function remotePanel(send,profiles,switchStream) {

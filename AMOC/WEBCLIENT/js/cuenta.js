@@ -3,7 +3,7 @@ import { csrf } from './canal.js?v=004s2';
 
 const scope = new URL('.',location.href).pathname;
 const encode = text => new TextEncoder().encode(text);
-const fields = ['#user','#pass','#remember','#login-button','#reload','#forget','#refrescar'];
+const fields = ['#user','#pass','#remember','#login-button','#reload','#forget','#logout','#refrescar'];
 
 // La clave de cifrado es local, no exportable. La opción es voluntaria y se puede borrar.
 function vault(op, value) {
@@ -188,7 +188,7 @@ export function settings({connect,disconnect,signIn,signedIn,notify}) {
       }
     });
   };
-  $('#forget').onclick = () => run(async () => {
+  $('#logout').onclick = $('#forget').onclick = () => run(async () => {
     const closing = disconnect();
     target('');
     user.value = pass.value = '';

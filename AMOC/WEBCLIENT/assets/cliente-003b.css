@@ -57,17 +57,40 @@ svg { fill:none; stroke:currentColor; stroke-width:2.2; stroke-linecap:round; st
 .refresh { position:relative; width:48px; height:39px; --travel:4px; flex:none }
 .refresh { --sheet:var(--img-refrescar); box-shadow:2px 4px 8px #6d81bb80,-3px -4px 8px white; border-radius:17px }
 #menu-button { flex:none; width:48px; height:39px; padding:0 0 3px; display:grid; place-items:center }
-#options { position:absolute; z-index:3; right:16px; top:58px; display:grid; gap:10px;
-  left:16px; padding:14px; border:1px solid white; border-radius:24px; background:var(--panel);
-  box-shadow:0 14px 30px #3d467854,0 2px 6px #6d81bb55,inset 2px 3px 6px white }
-#options .clay { display:grid; grid-template-columns:24px minmax(0,1fr); gap:2px 10px;
-  align-content:center; min-height:59px; text-align:left; text-decoration:none; padding:8px 12px 11px }
+/* Opciones. Fuera del tablero escalado para conservar el tamaño táctil. */
+#options { position:fixed; inset:0; width:100%; max-width:none; height:100%; max-height:none; margin:0;
+  padding:max(10px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right))
+    max(10px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));
+  color:inherit; border:0; background:#161e465c; z-index:10; overflow:hidden; overscroll-behavior:contain }
+#options::backdrop { background:transparent }
+#options:not([open]) { display:none }
+#options[open] { display:grid; grid-template:minmax(0,1fr)/minmax(0,1fr); place-items:center }
+.options-card { width:min(100%,400px); min-height:0; max-height:100%; display:flex; flex-direction:column;
+  background:var(--panel); padding:0 12px 12px }
+.options-card header { display:flex; align-items:center; justify-content:space-between; padding:10px 6px 10px 12px }
+.options-card h2 { font-size:19px }
+#options-close { width:42px; height:40px; padding:0 0 3px; display:grid; place-items:center }
+.options-list { display:flex; flex-direction:column; gap:12px; padding:15px; border-radius:21px;
+  background:var(--dot) 0 0/16px 16px; box-shadow:var(--inner); overflow:auto; overscroll-behavior:contain; touch-action:pan-y }
+.options-list .clay { display:grid; grid-template-columns:24px minmax(0,1fr); gap:2px 11px; flex:none;
+  align-content:center; min-height:60px; text-align:left; text-decoration:none; padding:9px 12px 12px; font-size:15px }
 #options svg { width:23px; height:23px; grid-row:1 / 3; align-self:center }
 #options small { color:#485782; font-size:12.5px; font-weight:500; line-height:1.3 }
 #options [aria-pressed="false"] small span:last-child,
 #options [aria-pressed="true"] small span:first-child { display:none }
 #options a:focus-visible { outline:3px solid #7560df; outline-offset:2px }
 #options a:active { transform:translateY(3px) }
+#options .preference { grid-template-columns:24px minmax(0,1fr) 34px }
+.preference:after { content:""; grid-column:3; grid-row:1 / 3; align-self:center; width:34px; height:21px;
+  border-radius:16px; background:radial-gradient(circle at 10px 50%,white 7px,transparent 8px),#8b96bc;
+  box-shadow:inset 0 2px 4px #232e6044 }
+.preference[aria-pressed=true]:after { background:radial-gradient(circle at 24px 50%,white 7px,transparent 8px),#6945e7 }
+#logout { color:#ac2953 }
+@media(max-width:365px) {
+  .options-card { padding:0 7px 7px }
+  .options-list { padding:11px; gap:9px }
+  .options-list .clay { column-gap:7px; padding-inline:8px; font-size:14px }
+}
 #screen-note { position:absolute; bottom:12px; max-width:94%; padding:9px 15px; color:white;
   background:#48448e; border-radius:16px; text-align:center; pointer-events:none }
 #inicio nav { position:absolute; top:82px; left:48px; display:grid; grid-template-columns:repeat(3,224px); gap:15px 16px }

@@ -30,7 +30,12 @@ export function mouse(send,panel = $('#mouse'),pad = $('#pad')) {
   slower.addEventListener('click',() => setSpeed(speed - 10));
   faster.addEventListener('click',() => setSpeed(speed + 10));
 
-  const action = name => send(command(name));
+  const action = name => {
+    if (name === 'izquierdo' || name === 'derecho') {
+      pad.dispatchEvent(new Event('amoc:tap',{bubbles:true}));
+    }
+    return send(command(name));
+  };
   const move = (x,y) => {
     // Conservar las fracciones en centésimas para registrar también los movimientos lentos.
     const totalX = x * speed + remainderX, totalY = y * speed + remainderY;
