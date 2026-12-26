@@ -1509,14 +1509,6 @@ class PanelTeclado(PanelConectado):
     INFERIOR = ("Ctrl", "⊞", "Alt", ",", "Espacio", ".", "←", "↑", "↓", "→", "↵")
     MODIFICADORES = {"Ctrl": CTRL, "Alt": ALT}
     REPETIBLES = ("⌫", "Espacio", "←", "↑", "↓", "→", "bajar", "subir")
-    COLORES = {
-        # cara, canto, tinta
-        "perla": ("ffffff-f7f9ff-e6edff", "ccd6fa-a4b5e6", "#344778"),
-        "lila": ("f3ecff-e2d9ff-c6bafc", "c8b2fa-9e8add", "#53438d"),
-        "violeta": ("c1a2ff-9974fa-7954e8", "8866ec-5536bd", "#ffffff"),
-        "azul": ("92d8ff-58adfc-337be8", "438aef-235cb9", "#ffffff"),
-        "activo": ("8373e3-7059da-5942c2", "6550d3-4633a1", "#ffffff"),
-    }
 
     def __init__(self, app, fotos_mouse):
         super().__init__(app, "teclado", "Teclado")
@@ -1524,7 +1516,13 @@ class PanelTeclado(PanelConectado):
                                bd=0, highlightthickness=0, takefocus=True)
         c.pack(fill="both", expand=True)
         self.fotos = fotos_mouse
-        self.moldes, self.imagenes, self.botones = {}, {}, {}
+        self.fondo = self._marco()
+        self.base = c.create_image(0, 0, image=self.fondo, anchor="nw")
+        self.halo = tk.PhotoImage(master=c, data=TECLADO_SOMBRA, format="png")
+        self.materiales = {k: tk.PhotoImage(master=c, data=MANDO_PNG[k], format="png")
+                           for k in ("violeta", "cielo")}
+        self.materiales["perla"] = fotos_mouse["perla"][0]
+        self.sombras, self.imagenes, self.botones = {}, {}, {}
         self.modo, self.mayus, self.mods = "ABC", False, 0
         self.pulsada = self.sobre = None
         c.create_text(82, 26, text="Teclado", anchor="w", fill="#414c92",
@@ -1538,35 +1536,72 @@ class PanelTeclado(PanelConectado):
                                ("<FocusOut>", self._cancelar)):
             c.bind(evento, metodo)
 
-    def _tapa(self, ancho, estilo, hundida):
-        # Dibujar las esquinas una sola vez. Extender el centro sin deformarlas.
-        clave = (ancho, estilo, hundida)
+    def _marco(self):
+        """Conservar el bisel y la luz del mando, sin las huellas de sus controles."""
+        original = tk.PhotoImage(master=self.c, data=MANDO_PNG["mando"], format="png")
+        fondo = original.copy()
+        # Las tres franjas libres de botones tienen el mismo patrón de 16 px.
+        # Al rellenar por tramos se conserva la curvatura interior de las esquinas.
+        for y, fin, izq, der, columna in (
+                (73, 76, 56, 744, 560), (76, 83, 48, 752, 560),
+                (83, 90, 42, 758, 560), (90, 154, 38, 769, 560),
+                (154, 238, 38, 769, 256), (238, 399, 38, 769, 384),
+                (399, 408, 40, 760, 384), (408, 413, 42, 758, 384),
+                (413, 417, 46, 754, 384), (417, 422, 50, 750, 384),
+                (422, 428, 56, 744, 384)):
+            fase = izq % 16
+            if fase:
+                self.tk.call(str(fondo), "copy", str(original), "-to", izq, y,
+                             "-from", columna+fase, y, columna+16, fin)
+                izq += 16 - fase
+            self.tk.call(str(fondo), "copy", str(original), "-to", izq, y, der, fin,
+                         "-from", columna, y, columna+16, fin)
+        return fondo
+
+    def _sombra(self, ancho):
+        if ancho not in self.sombras:
+            # Doce píxeles de luz y sombra por lado, fuera de la superficie táctil.
+            w = ancho + 24
+            borde = min(w//2, 31)
+            img = tk.PhotoImage(master=self.c, width=w, height=86)
+            for a, b, origen, fin in ((0, borde, 0, borde), (borde, w-borde, 31, 32),
+                                       (w-borde, w, 64-borde, 64)):
+                if a < b:
+                    self.tk.call(str(img), "copy", str(self.halo), "-from", origen, 0, fin, 86,
+                                 "-to", a, 0, b, 86)
+            self.sombras[ancho] = img
+        return self.sombras[ancho]
+
+    def _tapas(self, estilo, ancho):
+        if estilo in ("volver", "silencio") or (estilo == "perla" and ancho == 88):
+            return self.fotos[estilo]
+        clave = (estilo, ancho)
         if clave not in self.imagenes:
-            molde = (estilo, hundida)
-            if molde not in self.moldes:
-                cara, canto, _ = self.COLORES[estilo]
-                y = 7 if hundida else 2
-                s = SVG(44, 76)
-                s.caja("dfe4ff", 0, 0, 44, 76)
-                s.caja("edf0ff-d6ddfa", 1, 0, 42, 74, 19)
-                s.caja("e4eaff-bbc7ee", 3, 4, 38, 68, 17)
-                s.caja(canto, 4, 7, 36, 62, 16)
-                s.caja("ffffff-e8eaff", 4, y, 36, 60, 16)
-                s.caja(cara, 5, y+1, 34, 58, 15)
-                self.moldes[molde] = dibujar(s.texto(), escala=2)
-            filas = [f[:66] + f[63:66]*(ancho-44) + f[66:] for f in self.moldes[molde]]
-            self.imagenes[clave] = foto(self.c, filas)
+            # Usar el canto original y la franja sin rótulo de L1, R1 o Volumen.
+            # Reflejar la esquina conserva el radio también en Espacio y Enter.
+            origen = self.materiales[estilo]
+            borde = min(22, ancho//2)
+            tapa = tk.PhotoImage(master=self.c, width=ancho, height=61)
+            self.tk.call(str(tapa), "copy", str(origen), "-from", 0, 0, borde, 61)
+            if ancho > 2*borde:
+                self.tk.call(str(tapa), "copy", str(origen), "-from", borde, 0, borde+1, 61,
+                             "-to", borde, 0, ancho-borde, 61)
+            self.tk.call(str(tapa), "copy", str(origen), "-from", 0, 0, borde, 61,
+                         "-to", ancho-borde, 0, "-subsample", -1, 1)
+            hundida = tk.PhotoImage(master=self.c, width=ancho, height=56)
+            self.tk.call(str(hundida), "copy", str(tapa), "-from", 0, 0, ancho, 56)
+            self.imagenes[clave] = (tapa, hundida)
         return self.imagenes[clave]
 
     def _estilo(self, tecla):
-        if self.mods & self.MODIFICADORES.get(tecla, 0) or (tecla == "⇧" and self.mayus):
-            return "activo"
-        if tecla == "↵":
-            return "azul"
+        if tecla in ("volver", "silencio"):
+            return tecla
+        if (tecla == "↵" or (tecla == "⇧" and self.mayus)
+                or self.mods & self.MODIFICADORES.get(tecla, 0)
+                or (self.modo == "123" and tecla in ("÷", "×", "−", "+"))):
+            return "cielo"
         if tecla in (self.modo, "⇧", "⌫", "⊞"):
             return "violeta"
-        if tecla in self.FILAS or tecla in ("Ctrl", "Alt"):
-            return "lila"
         return "perla"
 
     def _rotulo(self, tecla):
@@ -1574,58 +1609,89 @@ class PanelTeclado(PanelConectado):
             return "abc" if self.modo == "ABC" and self.mayus else "ABC"
         return tecla.upper() if self.mayus and len(tecla) == 1 else tecla
 
-    def _boton(self, tecla, x, y, ancho):
+    def _leyenda(self, tecla, estilo, x, y, tags):
         c = self.c
-        grupo = "frente" + str(len(self.botones))
-        tags = ("teclas", grupo)
-        cx, cy = x + ancho//2, y + 32
-        if tecla in ("volver", "bajar", "silencio", "subir"):
-            base = tecla if tecla in ("volver", "silencio") else "perla"
-            fotos = self.fotos[base]
-            cy = y + (17 if tecla == "volver" else 32)
-            fondo = c.create_image(cx, cy - (17 if tecla == "volver" else 27),
-                                   anchor="n", image=fotos[0], tags=tags)
-            c.create_image(cx, cy, image=self.fotos["ico_"+tecla], tags=tags)
-        else:
-            estilo = self._estilo(tecla)
-            fotos = tuple(self._tapa(ancho, estilo, hundida) for hundida in (False, True))
-            fondo = c.create_image(x, y, anchor="nw", image=fotos[0], tags="teclas")
-            tinta = self.COLORES[estilo][2]
+        if tecla in ("volver", "bajar", "subir", "silencio"):
+            c.create_image(x, y, image=self.fotos["ico_"+tecla], tags=tags)
+            return
+        color = {"violeta": "#5539b6", "cielo": "#2666bc"}.get(estilo)
+        tinta = "#ffffff" if color else "#36467f"
+        if not color and (tecla in self.FILAS or tecla in ("Esc", "Ctrl", "Alt")):
+            tinta = "#5442bd"
+        # Relieve de las leyendas. Los iconos no dependen de la fuente instalada.
+        for dy, tono in ((1, color or "#ffffff"), (0, tinta)):
+            cy = y + dy
             if tecla == "⊞":
                 for a in (-10, 1):
                     for b in (-10, 1):
-                        c.create_rectangle(cx+a, cy+b, cx+a+9, cy+b+9,
-                                           fill=tinta, outline="", tags=tags)
+                        c.create_rectangle(x+a, cy+b, x+a+9, cy+b+9,
+                                           fill=tono, outline="", tags=tags)
+            elif tecla == "↵":
+                c.create_line(x+12, cy-8, x+12, cy+3, x-13, cy+3, width=3,
+                              fill=tono, capstyle="round", joinstyle="round", arrow="last",
+                              arrowshape=(9, 10, 5), tags=tags)
+            elif tecla == "⌫":
+                c.create_polygon(x-14, cy, x-6, cy-9, x+13, cy-9, x+13, cy+9, x-6, cy+9,
+                                 fill="", outline=tono, width=2, joinstyle="round", tags=tags)
+                for d in (-4, 4):
+                    c.create_line(x-2, cy+d, x+6, cy-d, width=2, fill=tono,
+                                  capstyle="round", tags=tags)
+            elif tecla == "⇧":
+                c.create_polygon(x, cy-11, x+11, cy, x+5, cy, x+5, cy+9, x-5, cy+9,
+                                 x-5, cy, x-11, cy, fill="", outline=tono, width=2,
+                                 joinstyle="round", tags=tags)
+            elif tecla in ("←", "↑", "↓", "→"):
+                dx, dy_flecha = {"←": (-9, 0), "↑": (0, -9), "↓": (0, 9), "→": (9, 0)}[tecla]
+                c.create_line(x-dx, cy-dy_flecha, x+dx, cy+dy_flecha, width=2,
+                              arrow="last", arrowshape=(7, 8, 4), fill=tono,
+                              capstyle="round", tags=tags)
             else:
-                simbolo = tecla in ("⇧", "⌫", "↵", "←", "↑", "↓", "→")
-                fuente = ("Segoe UI Symbol", -25) if simbolo else (
-                    "Segoe UI", -16 if len(tecla) > 1 else -20, "bold")
-                c.create_text(cx, cy, text=self._rotulo(tecla), fill=tinta, font=fuente, tags=tags)
-        alto = 40 if tecla == "volver" else 73
-        self.botones[tecla] = ((x, y, x+ancho, y+alto), fondo, fotos, grupo)
+                tam = 16 if len(tecla) > 1 else 20
+                c.create_text(x, cy, text=self._rotulo(tecla), fill=tono,
+                              font=("Segoe UI", -tam, "bold"), tags=tags)
+
+    def _boton(self, tecla, x, y, paso, ancho):
+        grupo = "frente" + str(len(self.botones))
+        tags = ("teclas", grupo)
+        estilo = self._estilo(tecla)
+        fotos = self._tapas(estilo, ancho)
+        izq = x + (paso-ancho)//2
+        if tecla != "volver":
+            self.c.create_image(izq-12, y-12, anchor="nw", image=self._sombra(ancho),
+                                tags=("teclas", "sombras"))
+        fondo = self.c.create_image(izq, y, anchor="nw", image=fotos[0], tags=tags)
+        self._leyenda(tecla, estilo, izq+ancho//2, y+(17 if tecla == "volver" else 27), tags)
+        caja = (x, y-3, x+paso, y+(41 if tecla == "volver" else 65))
+        self.botones[tecla] = (caja, fondo, fotos, grupo)
 
     def _dibujar(self):
         self.c.delete("teclas")
         self.botones.clear()
-        self._boton("volver", 20, 8, 48)
-        for i, tecla in enumerate(self.SUPERIOR):
-            self._boton(tecla, 15 + 110*i, 51, 110)
+        self.sobre = None
+        self.c.configure(cursor="")
+        self._boton("volver", 22, 9, 48, 48)
+        x = 30
+        for tecla, paso in zip(self.SUPERIOR, (105, 106, 106, 106, 106, 106, 105)):
+            self._boton(tecla, x, 74, paso, 88)
+            x += paso
         filas = list(self.FILAS[self.modo])
         if self.modo != "123":
             filas.append(self.INFERIOR)
         for i, fila in enumerate(filas):
             if self.modo == "123":
-                anchos = (110,)*4
+                pasos = (106,)*4
             elif i == 3:
-                anchos = (69, 65, 64, 44, 174, 44, 51, 51, 51, 51, 106)
+                pasos = (61, 61, 61, 46, 150, 46, 54, 54, 54, 54, 99)
             elif i == 2:
-                anchos = (116,) + (77,)*7 + (115,)
+                pasos = (111,) + (74,)*7 + (111,)
             else:
-                anchos = (77,)*10
-            x = (ANCHO - sum(anchos))//2
-            for tecla, ancho in zip(fila, anchos):
-                self._boton(tecla, x, 128 + 78*i, ancho)
-                x += ancho
+                pasos = (74,)*10
+            x = (ANCHO - sum(pasos))//2
+            for tecla, paso in zip(fila, pasos):
+                ancho = 88 if self.modo == "123" else paso-8
+                self._boton(tecla, x, 145 + 71*i, paso, ancho)
+                x += paso
+        self.c.tag_raise("sombras", self.base)
 
     def _zona(self, evento):
         for tecla, (caja, _, _, _) in self.botones.items():
@@ -1634,24 +1700,31 @@ class PanelTeclado(PanelConectado):
                 return tecla
         return None
 
+    def _enfocar(self, tecla):
+        if tecla != self.sobre:
+            if self.sobre:
+                self.c.move(self.botones[self.sobre][3], 0, 2)
+            self.sobre = tecla
+            if tecla:
+                self.c.move(self.botones[tecla][3], 0, -2)
+            self.c.configure(cursor="hand2" if tecla else "")
+
     def _pasar(self, evento):
         tecla = self._zona(evento)
-        if tecla != self.sobre:
-            self.sobre = tecla
-            self.c.configure(cursor="hand2" if tecla else "")
         if self.pulsada and self.pulsada != tecla:
             self._levantar()
+        self._enfocar(tecla)
 
     def _salir(self, evento):
-        self.sobre = None
         self._levantar()
-        self.c.configure(cursor="")
+        self._enfocar(None)
 
     def _relieve(self, hundida):
         tecla = self.pulsada
         _, fondo, fotos, grupo = self.botones[tecla]
         self.c.itemconfigure(fondo, image=fotos[int(hundida)])
-        paso = 3 if tecla == "volver" else 5
+        # Compensar los dos píxeles de elevación cuando el cursor está encima.
+        paso = (3 if tecla == "volver" else 5) + 2
         self.c.move(grupo, 0, paso if hundida else -paso)
 
     def _levantar(self):
@@ -1664,6 +1737,7 @@ class PanelTeclado(PanelConectado):
         self.c.focus_set()
         self._levantar()
         self.pulsada = self._zona(evento)
+        self._enfocar(self.pulsada)
         if self.pulsada:
             self._relieve(True)
             if self.pulsada in self.REPETIBLES and not self.mods:
@@ -3305,6 +3379,182 @@ MENU_PNG = {
         "JHf5KIFgOS4AAAAASUVORK5CYII="
     ),
 }
+
+
+# Luz superior y sombra inferior transparentes de las teclas (64 × 86).
+TECLADO_SOMBRA = (
+    "iVBORw0KGgoAAAANSUhEUgAAAEAAAABWCAYAAAB/5pBYAAAzqElEQVR4AWPABn7++sP489dfxl8g/BuOmX7D8J+/zEDMAsWsv//8Y4Ni"
+    "9j9//nEAMSeQzQXBf7mhmAeMf0Mw0DwY5gbjX3+5gHYC8R/OHz//cAAx+/cff9i/ff/N9vX7b9Yv336xfP76i+XTl5/MHz79ZH738QfT"
+    "m/ffmV69/cb44vVXxqcvvzA+fv6Z8f6TT4x3Hn5kxOoxYgDM8+AAwPQ8yOMwz4M9DvQs3NNAzAXE3EDMC8R8QMwPwkB1AkD1gnD8G4GB"
+    "ZgtAMT8wEPiA9vL+/PmHBxgAXMAA4Pz24zcHMBDYv377zQYMANZPX36xfPj8k+X9xx/Mbz/8YHr97jvTizffmJ69/AoOgAfQALh57z3p"
+    "gQC0FOhxlNhnQvM8No+je1oAiIWAWBiIRYFYDIjFQRioTwKoH4F/g7E40A4xIBYFYhGg3UJANwgA3cIPxLzAQOAGBgAXMAA4vnz9xQ4M"
+    "ALaPn3+yAgOABRgAzMAAYH4JCoBXX5nAAfD0E+PdR5AAuHr7HfGBgMfzzFg8D4txmMdBMS305+8/ESAGeVgSiKWBWBaI5YFYAYgVQRho"
+    "BgL/BmMFoD3yQCwLxNJA+yWBWBzoHlEgFgIGgAAwAPiA2YAHmA24Pn/5xQEMAPb3n36yAQOAFRgALMAAYIYEwBcm9AC4eP0N4UAAeR4l"
+    "AKCeB2Jkz8PyOKrH/4I9LgrEEkAsA8TyQKwExKpAeQ0g1gJiHSDWBWI9oBlA/BeGdYHm6wCxFtAuDSBWBQa+MtAN8sBsIAN0kyQwAMSA"
+    "2UAYGAACX7795gNmA25gAHACywGOdx9+sAEDgBUYACzAAGCGBgDTnUcfmSAB8JbxAjAAzlx+hTsQvqN7/heK56GxjuJ5HmhSF4R6XBKI"
+    "ZYFYEezpv0AP//2nB8RGQDWmQGwBxNZAbAPEtkCzkLEN0A5rILYE2mcGxEZA+/WB7tAGukcN6C4lYADIAQNAChgAYsAAEAIGAD8wAHiB"
+    "AcAFDACON+++swMDgBUYACzAAGAGlgHMwDKA6ca990xXboEC4DXjaWAAHDv/AnsgoMU+EzQAmIGYBegwqOf/wvI6KNZBeVwY6EFxaIyD"
+    "PK4OxDpgT//9Zw7EtkDsBFTnBsSeQOwDxH7AQPQHmoXAv//6AbEv0C4vIHYHYiegG+yA2ALoJmMg1gUGgAYwAJSAASALDABJYACIAANA"
+    "EBgAfMAA4AamAE5gALADA4AVWAawQAOAGRoATOevvWY8dekl47FzzxkPnnqKGQgYAQDxPCj2WYEY7HlQdQb1vCC4YIPEOiipg2Ic5HFj"
+    "ILYCYkcg9gBiP6C6ECCOBOJYIE4AmpMExMlAnAI0F4yB9iQDcSIQxwFxFDDwQ4Fu8Ae6xRPoJicgtgYGgAmwDNAFBoA6sAxQAAaANDAA"
+    "xIABIAQMAD5gAHADA4ATGADswABgA1aDLLcffmC+fvc98+Wbb5nOXX3NdOriS8ajZ58zHjj5lHHXkceogYAUAExIAQCKfajn/4Lqc5jn"
+    "QQWcNDTWNYDYAIgtoB73BOIgoHwUECcCcToQ5wL1FgLNKAXicqCZFUBcCTQfhiuAni4D4iKg3XlAnAl0RxLQPdFAHAz0vPf3H7+dgQFg"
+    "BawFjIC1gBawFlAGBoDs+08/xIGFoDAwAPiB1SAPsB3A+ejZZ/b7jz+x3n7wgeX6nXfMl26+YTp79RXTiQsvGA+feca478QTxp2HHzFu"
+    "2f8AEQjQAAB7HojBngdiNqBDoZ7/i+x5GSBWhuZzUKyDkro7EAcCxaOBOAXkaSAGevhfDVBvIxC3Ac3qBJrZA8S9YPzrby/QLhDuAXq4"
+    "C4jbgYVeE9AdtUBcBiyX8oGeTwMm/Vig54OBse8JTP72wNg3AwaALrAdoAqsBuXevv8u8ertd2FgQ4gfGAA8wADgvPf4I/ut+x9Yr915"
+    "x3LxxhvmM1deMR0//4Lp0OlnjHuPP2HccegR46Z997EGADPQYSDPswIxO9DRwNbcX15QwwXF85AS3RToaQcg7Q3E4UCcBPV4OdDjDUA9"
+    "HUD9/UA8BWjWDCCeAzR7HtCO+UDPzgd6dj7QThieC8SzgB6eBsQTgLgL6PEmoMcrgR4vAMZ8KtDzUUDP+wE97wyMfUtg8tcHtgTVgC1B"
+    "eWBLUOL566/CT1584X/49BM3sArkBNYA7Fduv2UFFoAspy+9ZAbmfyZg/mfaffQx47aDDxk37rnPuGbHXUgggDyPFAAgz7MBMSe4yfrn"
+    "L6gFB2rMgOp0mOfNgBhUwIHyOSjWQUm9BOjxeqDaTqC+SUD9M4F4AdC8pUBzVwI9vQZoxzogXg+M3fVAT4Ix0KPrgB5dC8SrgHgZ0MOL"
+    "gHgO0NNTgJ7uAeb5JmCyLwd6Phvo+Xig54OAnncDxr4VMPkbAJO/GjD/ywHzvwQw/wsD8z/fnYcfuIH5nwOY/9mA+Z/15MWXLEfOPmfe"
+    "f+IJ084jj5hAyX/97nuMq7bdYVy66RYjLACYgQ5lAToY5HkOUNsc6BE+oIeEgVgK6DlQI0YbWq2BPO8PLdyygXIVQDWtQPUToB5fBDQH"
+    "6Om/IA9vBuJtQM/uBOJdQE/uBmGgB/eAMNCTu4Ge3AX05A6gJ7cA8QYgXg1s7CwFenguEE8Btv07gR6vBeICoOeTgJ4PAXreHRj7VsDY"
+    "1wfGvhow+csBk784MPkL3XrwgQ+Y/LmAyZ8DmPzZgMmfFZj8mfcee8K8/dBDpk177zOt3XmXccXW24yLN9wEBwAzELMAY4kV6Gh2oAe4"
+    "gJgX6CEhaJNVHuhJUIPGGIhByR4U87FAsRygXDVQHSi5g5L6fKDHVwDNWA80bysQ7wJ6eh/QwweBsXoY6NkjQI8eBXrwKNBjQPzzGNBT"
+    "R4H4CBAfAubrA0AP7gXiHUC8GYjXAFt7i4EengnEvcAk3wAs9YuA+T4ZWPeHAj3vBiz8LIGxrweMfRVgA0gGWP2JAas/QWD1xwus/riA"
+    "1R/70XPP2YClPwsw+TNvPfCAacPue0yrt99hXLb5FuPC9TdQAoAN6Hhw7IM6J0BPiQKxDNCTqkBsAG24eANxNBADYx7seVDhNg3o8UVA"
+    "vauhMQ7y+H6gxw8DY/kY0NMngR4+DfTkGaCnzgI9dRbombNAz5wFxuRZoIfOAPFpYIyeBOJjQHwYiPcB8Q4g3gjEK4AengtM7hOAuAno"
+    "8WJgsk8GFnzBQM+7AvO++cNnn3WAsa8EjH0pYOyLAEt//rNXXvEAS39OYOnPDiz8WIGFH8vmffeZgbHPBIx9psUbbzLOX3udkQHoWBag"
+    "o4Gx/4cd1B0FeoYX6CkhIJYEt9X/AJuqf/5aArE7EIcDcQaoOgPKdwDxdKCexUC9a6FJfS/I48DYPg6M6VNAj58Fevo8MAYvAj17CeiZ"
+    "S0BPXH759ttloCcuAz1xGZiEQfjS81dfLwDxOSA+DcQngPgwUHwPEG8B4tVAtfOB9EQgbgJ6vBCY7BOBng8Aet4RmPdNgHlfExj7CsDY"
+    "lwDGvjCw8OMDxj43MPY5gLHPtvXAQ9YNe+4xA2OfGRj7TMDYZ5qz+ho8ANhAfXCgZ0D9clDXFNQzkwV6VB2IjYHYEYgDgRjUcCkB4lag"
+    "uqlA9YtAhRvQjO1Aj+8HxjgoiQNj/CfI4xeAsQzy9BVgrF0FeuA60OHXgY6+AUyyN4B59sbDp59vAJMuCF8HtuCuAfFVIL4E5J8H4tNA"
+    "+WNAdfuBeDtQzxogng/EE4C4ASiWB1QTe+/xJx+g522BJb8BsPOjBsz7ssDYFwPGviAw7/MCY58LGPvswKqPFRj7LMDYZwbmfaZ5a64z"
+    "zVp5FRwArKDBByDmBMYkL6g7CvScJNCTSkCsC8RW0KZqNBDnAXEDUM0EUHUG1LMGqH8bMI/vBxZmoLx9GhTjII8DY/oKMJZBngZ6+Mst"
+    "oGduAxspt4H59A6woXLn5v33d4ExdvfG3fd3gaX2HSC+DcS3gPgGUPwa0EOXgWrOAdWeAHrwILB62w7Eq4FJfS4Q99579LEa2OnJBMqH"
+    "A9W7A5O+BTDp6wBLfiVgyS8FLPlF9p98yr/ryCPurfsfcAJLfjZgyc8KLPlZFqy7wTx71TWm6cuuMDEAqyJW0MgLaAACWD/zAz0H6pPL"
+    "AANBDdw5AcY+EAcDcSpQrAIo1wWut3/+WQHUuwUY6/tABRswj58GJvULwBgHJe9rwAEKUCzfAibPO0APgDx7D+jI+5dvvX0AjKUHwDr6"
+    "ITCpPgQ6GIQfnAViIH0fiO+du/b6DlDuJrArexXoqQvAZH0KGLsHr999tx1oziogngXEHUBcBmzxJQPr/MBLN944AvUaAws+DWC9Lwes"
+    "98X3HHssBKz3eYH1Phew3udYvuUW26L1N1jmrr7OPHPFVaapSy4DAwA45AQMANAQFGgURgAYs+Lg7iiwRwb0sAUQewDZ0ZCm6p9GoJrJ"
+    "QPWLgfo2gKoxYJV1BBjrp4B5/DwwqV8B5t3rwCR6ExjboJiGePrm2wdADz0CVkuPgLHz+PiFF0+AjnwCbJ8/AcbUkyNnQPgZCD8G8h8B"
+    "xR8A5e8Bq7DbQPXXT19+eQmYrE8BzTgIDJStwEBZBjRz6qWbb5uAHs8DdnmjgU1eL6DnrYH69IBJXxmY9KWBSV8EWPDxA5M+DzDpcwIL"
+    "PnZgwccKTPos05ZeYZ606BIkAIAxyQn0FC9oAALUBwd6FNgn/wPqloJ6ZqDOCah9XgbEnUB1s0ENF6DntwOT/EGg508AS/HzoEINWDBd"
+    "B+bLW6AYB8bWfaBDHwJjFuRpkIefAkvkp8BC6RmwTf4cWC8/B8bQc2ABhYyfAfHTPUcfPwHKP953/MkDoPq7QA/dAAbMJWCX9iTQrH3A"
+    "Am4jsI+/ABigfUC6CshPA+b5YGCh5wRUawL0vAawzS8PbPRIrNt1T2jltjt8Szbd4gImfQ5g0mcDJn2WyYsvMfcvuMjMAEzCoIFH0Pgb"
+    "HxCLAD0JGogA9cVB3VFnIA4F4kxQOx3UVAWqXQTM7xuAnt8DrNKOApP8GWB9fAlYuF0HFki3QHkbmGRByRnscWBsPgUmx2dAR4E8+GLH"
+    "4UcvgcnyJbBOfgl04KvNILwPjF9C8Qug+HNgvn0GVPcE2Hh5CGzB3QUGyg1ggFw8cOrp8cOnn+0CBshqoIdnAgO2FWhHATBwY4CB5QUM"
+    "OGugHXpAM5SB+V561fY7Iks33xJYuO4GD7DU55yx/Ar7lMWXWScsuMjSM/cCMwMwJtmBhRho3I0f6EFR0AAE0LOaQGwOxO5AHAUUA3ZO"
+    "fjcD1U0Den450PNbgZ4/AKq7gaX7BWCSvwosoEAF2F1Q/gYOQDwCJXGwx4ExDYyNFyBPgzwMbIm9AlZHr4GOew2MndfA5ImOX4EwUO4l"
+    "UM1zoNqnQD2PgHrvAs24DvTcOWBAHgaauwWYkhYDm7j9QLoKGMCpQPEgYIA5AgPVGKhXA1jlyQOrPHFglSc0d/U13hnLr3JNWXKZY8LC"
+    "i2y98y6wdM0+DwyAr784gIHADRpyAgaCODA7KAA9rA3EVpDu6J94oHgJUL4D6PnZQM+DWmg7gZ4/AvT8GaDnLwM9fwOY1+8A8+IDUB4H"
+    "5uWnoGQOLIHBHgfFMMjTQE+9ARZGb4AOewMskd+u3Hb77cqtt98C8ycMv4FhoNxroJqXQLXPgXqeAgPlIdBTdzbuvX8FaN4pYArau/3g"
+    "wzXAfD4TiFuA7DygWBQwsDyA9lgCY14H6HkloOelgJ4XARZ6/MBCj2fiwoucQM+zAz3P2j7zLAsDaJARGAjAAcffgkBPSgA9qwgagABi"
+    "GyD2A+JkYDapAKrpAXp+PjDPrwfm+T3AZH8cWL2dB3r+GtDzt4EF1P2TF188AubBp6DkDnQUKCm/ApbAQI/fBXsc5GmQR5dvuf0O6Lh3"
+    "wCoJBQPzKQi/BbJB+A1QzWsgfglU/xyo7wlQ/31ggNwEBsZ5oCcPA5u1W4DmLwTiXmAAl6/fdS8JaI8/MFDtgfoNgZ5XA3peFuh5caDn"
+    "BScuvMQL9DwX0PPs7TPPsbVOP8PC8Ak4wAgMBB5gVSYIjGFJoGeVgFgfGBh2QDoQGDCpQM9XAz3fD/T8ImBpvwlY4O0H5vlTwPr4Eqje"
+    "BlZpd4Ex/xDo+Seggg2YDF+AYh2UzJE9DvP0ko033wEbI+8XgfGN98CqCY6Bjn4HpN8Bxd8C5d8A1b0Glt4vl2y6+Qyo9xHQjDvAALkC"
+    "NO8ksHDbDYzplUA8FWhHPVAsCygfBlTvCizwzIB5XguY7BWByV4SGPPCQM/zAz3PDfQ8B9DzbE1TTrMyAD3FCRpkBHoQNOAoCfSsMhAb"
+    "AAPDHkgHAcXSgXI1QHUTgQ2cJcCqbguwtD8IbLGdATZWrgDz/C2g5+8DPf8Y6PlnwKT4AtjqegWMjderd9x5A0riMI8DHQb2NNCT74EO"
+    "hGNg1YQNvwPKvQXiN8AC7BVQz3NgwDwB6r8HDJTrQLPOAgPyABCvB+I5QNwOlCsCqo8FtvK8Z6+8Zg0s7fWBBZ4KMM/LAD0vCvS8ADDZ"
+    "87RMO8MJ9Dx7w6RTrAzAxgtoiJkXGAhCwCasJGjICZgiDIDYAcgOBopnAOVrgZ6fBGzdLQXW89uA7e/DwDr+LLAuvgYs8O4A8/xDYLJ/"
+    "Coz550DPvwQVbqB8Dot1UIwjexzouQ/zQHgNAs9F4PcwDBR/B8Rvgfg1UM8LIH4KxA+A+CYQXwDiI0C8FWjWIqCaPmByrwB6PAUY64HT"
+    "ll52AFZ1xsCqTgNY2st3zj4n3j7jrBDQ83xAz3MBPc9RN/EkGwMwSXMCAwE0zCwE7JJKAT2sAsQGQOwAxMFA8Uxg760O2COb/OL1t+XA"
+    "fA9qkh4F5vvzwKruOqjBAiyJHwFL52egKgyY7F/BPA+sfkCxDkrSCI/DPLr6GhgDkykqXgXG74FsEH4HxG+B+DVQ7UsgfgbED4H820B8"
+    "CVinHwd6eCewYbMCmM+nTF9+pR7YwMkCxno4ML+79c+/aN4z97x256xzim0zzkoBPS8C9Dx//aRT3LUTTnLW9AMDAFiacwIDgRfoSSFg"
+    "QEgBPawCxIZA7AgceAwBimcC1dQD8/1UYNJfAUz6O4FJ/xgw6V8EJv2bwKruPnCk9QmwBH4OLJReAvP8a1ApDoz5tyDPo8Q61ONQj34E"
+    "egAZf0DD76H4LRC/AeJXQPwc6OFHQA/fmbXi6hWgp08BPb0H6Ok1wEJuFjDGW4GtuwJgHR/TN++Cd/ec89ZAz+sDPa8C9LxM45TTokDP"
+    "CwA9zwP0PGdV3wl2BtC4OtCDvKARVmAylwJ6WAUYEIZA2gnIDwXKZQHzfQMw6U8Dtu1XAjszu4Dt8hPApullYGPkNjDpPwTm+6fA6ukF"
+    "qP4GFkxgz4OSPczzoOQOinUMj6+89hHoGXT8AQm/B+J3QPwGiF8B8XOgpx8D8V1gg+bqtGVXzgA9vh/o8Q3AGJ8H9Hh33/wLZcAknwTM"
+    "7wEds845AD1vBPS8OtDzckDPiwM9LwT0PC/Q81yVPcc5GIB9c05gIPACPSoMrN6kgAGhAsRGQOwEFAsFymUDk34jsNSfDuzYrAbG/h5g"
+    "7IOapFeAsX8HWNeDGinPgEkfVGe/BpbQb0DVGTDPgwox7J7H9DQEr4BgoAc/QPF7IH4HxG+B+BUQvwB6/DGwcLsHjPXrwNL9LNDzB4El"
+    "/GZgcl8ELOgmAGO9Gpjf0ztmngtpm37WBeh5M2Cy1wLmeYW6iackgZ4XBnqer7L3BHdFNzAAgPU5JzCGeYEeBY2xSwE9rQrERkDsBOSH"
+    "AZN+DrBL2wSM/RnAvL8GmPf3AvP+aWAz9CqwaXoXWPA9Asb+M2DsvwSW+KB6+y2wlH4HLLnBpTm655E9DPQQLowRAMCC7TXQ8y+Ann8C"
+    "jPn7wJi/AfT8OWDMHwZ6flvv3AvLgJ6fAkzyDcCSPqd1+tkIoOfdgZ63BHpeF+h5ZaDnpav7TogAPc9f0XOcp7z7OCcDcISFExgIvMBA"
+    "EAZiaaCnVYHYCIidgakjHNjay3n64kszsJMzEzjktBZY8oM6I2eA1d41YNPzHjDvPwY1WYGx/woc+xtvvgXV4+DYh+V5SJ5GiWk8nkcJ"
+    "AKDH3wE9DgyAK6+B+R0cAFOXXr4PjP0bwPx+HpjsjwJjfgfQ8yuAnp8O9HwL0PMFQM/HAD3v3TD5tA3Q8/rApK8C9LxMVe8JUaDnBYCe"
+    "5ynrOsbJAIxdTqAneYExLQz0sDQwEFSB2BiInYEBEw6UzwU2d1uAHR1QH3wdsDu6H9jzOgvseFwHtvHvA0v+J8CW3gtgQ+QVMPbfAAu+"
+    "t6C8jxz7KMmegOdngPByMP4AxMAAuAIOAKDnXwM9/wKY9J8CY/8+MPZvAmP/AjD2jwHz/E5gnl8FbODMAnq+Hej54qapp+MbJ5/2A+Z7"
+    "O6DnDYGxrwZM+rKVPSfEgUlfsKzrOG9p5zEuhmcvv3ABCzg+YCAIAwNBGohVgdgYiF2AqSMCWPLnAZN/KzD5zwYm//XAJu8BYLf0HLCt"
+    "fwOY/O8D295PgMn/BTD5vwI1X+F5H1SXY4l9Ap5GwleAAXAFFAAg/BboeVAAvATW70+Bsf8AEgAXLwILvWM9c87vAsb+GmCBNwfo+c7m"
+    "qWfKgIVeEjDpBwBj36FmwkljYOxrAJO+PDD2xYGxLwSMfUgAAD3IBYxlPtDsCrCwAwUAaLLBGMh2AQZMBLDwywMOZ7UC+/izgaX/BuDA"
+    "w0Fg/j8HLP1vADs6D4Dt8KfAqu8FsOp7DWrHIyd/aOx/gMU+Vs9jehyGQQEADgRg7IMDAJj3XwKTPzgAgMn/JrCFdxFY3R0HJv/dwBJ/"
+    "LTAA5gIDoBuY9MuBST8FGPtBwNh3Asa+CTD2NaEBIAEKgNKuY3wl4AB4AQ2AV6AA+CoNTPZqQAwMgK8uQHFwAADzfyuw5TcHuOBgA7D6"
+    "Owis/s4Dm703tx14+ADUXQU2eV8A8/9rUP4HteVByR8pAHDGPh7PExMAt4D5/yIw/4MCYA+w1F8HTP7zgLHfAwyAyobJp1KBsR8MDADn"
+    "6v6TpuAA6DmuAPS8BDD2hYGxDwkAoAe5gON3iAAAzrQAsTEwRWAEAHDsbQNwFAYeAMCh5gfAxs9TYAGIEQDI+Z+4AEDxPGoALMMbACfQ"
+    "AwCY/CuByT8NJQB6T2gBYx8UAJLwAOg4xk1aANyiVQBgeJ6kAOgaDYDRABgNAKoEANDTQzEAjlMaAJzAtgAf0LOwAFCFBoAzMGDCgf3/"
+    "XGAXuAUYALOBAbAeHABnnp8DBsANOgQAuCEED4ClV16AA2AxtB0AC4DZ53cDW4HAADgDCYDJpyuBbQBwNQhsBDkDG0G4AwDoQVAA8IID"
+    "4NVXKaDHVYDYEMh2AoqHApvB2cBeYBOwHzATGADrgBMR+4Fj8GchAfDgPrAf8AQpAN5QKQCQ2wDvUAJgyeUnkxdfvg8MgBvA0Z4LwE7Q"
+    "sa7Z53YBR3vWAhtBc4FtgG5gI6gCFADA2A8GNoLAAQBsBGEJgKPcDI+ef+YEpgJeoGeFgDEuCQwIZSA2ALIdgOLBwGZwBnCaqx648Gga"
+    "sCO0GjgEthcYAGeAHaFrwAC4Bw2A58AAeIUWAKARHXBLEFsAoDZ/8SZ/UAC8ASb/V8Bm8HNg8n8MbAbfA/YDrgP7AeeBIz5Hgc3gncBW"
+    "4Bpg7M8BJv9uYPKvAMZ+CjAAgoDJ3wkY+6bARpAm0PMKQM9LAj0vDGwE8RWDAgA4vscJjGUeoGcFga1CCWBAKAKxHpBtC0wdAcBmcCpo"
+    "JhY4DjAJONW1Ajj/tgvYEzwJDICroMkKYAA8Bo7KAgPg1itgRwgUAG9BA5rgAICO7mANACLyPzD2Ycn/DTD2XwGT/zNgADwCxv5dYPK/"
+    "BmwGnwU2gg4D8/92YPJfBewAzQbGfmf9xFPlQM+nAGM/CNgCdALGvgkw9mEBIAEOgI6jkAAA5m8OoCdBS8wEgAEhDgwIBSDWBrKtgGI+"
+    "QPkE4ChQOXD4uw84ELIYOBCy/eCpZ8eAw2CXgAFwGzgA+hDYE3wGGr8HBsBreACsRgmAD+i9QEKxD/U8OPkDY/810PMvgJ5/Coz9h8DY"
+    "vw2M/SvAXuBp4ODHQWDsbwXG/gpg3p8JTPodQM+XAj2fDEz6gUDPOwE9bwL0vCbQ8wpAz0sA874w0PN8Re1HuRiAscsBzOPcwJIeuMzs"
+    "syjQ06AFRxrAlGEGFHMHjv1HA/N/IbAn2AHsCc4DdoU3AbvCh4Fd4QvArvBNYFf4ATAAngID4AVoDB84EPIGEgDAQU3QmN5KSABA+/do"
+    "yR+v58GxD/Q8MPYvvwLm/efAwu8xMPbvA2P/BjD2LwJj/wQw9vcBY38zMO8vA3p+OtDzbUDPlwA9nwT0fADQ845Az5sAPa8J9LwCMOlL"
+    "AD0vVNwODQBg6c4O7OpyAT3KB8zrIsDAkAZiVSA2Aoo5AXuBocBxgGzgvH4jsCc4A9gVXgscBd4HnPk5A+wKXwN2he8Bp7EeA0eAnwMD"
+    "4BVoHB80lA0MgHdYAgCM0WIflt9BHv8A9Tg49iGeR4/9i3eAsX8NmPfPAfP+UWDs7wbG/gZg52cxcJh7KtDzrcBkXwz0fCLQ8wFAzzsA"
+    "PW8M9LwG0PPyQM9LAD0vBPQ8X2HbES4GoOdAKys5gQHBC/SsEDC5SwJXXigBaT2gGGjpiT8w9pOByb8KOE8/EdgGWAbsCu8EdoWPA7vC"
+    "l4Fd4dvArvBD4FjAU+BYwAtgALwGBsAb0HA2MPmDBjRBA5ugoS2Y56EY4XEcnn8L9fxLoOefAT3/GJj07wNL/pvAqu8SsOo7DRz9OQQs"
+    "+XcAk/5aYKG3EOj5ycACrxlY4BUCBz0SgJ73B3reAeh5Y2Cy1wB6Xh7ocYmitqNCQM/zFbYCAwDYx2cDepADmMd5gIEhAPSwOHCKWx5I"
+    "awHFLIDyHsDCLwY4DlgETP6dwIHQ+cD8vwmY/w8BC8BzwBrgOrAGuAesAR6DZm+Ayf8lsAB8DQwA0FD2W9CoLnRs7z0w6cMGOEAYPbnD"
+    "8jzU85dhnn8O9PwTYNJ/AEz6t4FJ/xow6Z8HJv3jwKS/D1jqbwV6fhXQ8/OAnp8IjPVGoMcLgB6PB3rcDxjr9sACzwgY6xpAz8sDPS8B"
+    "9LxQQesRPiDmYgDGLBvQgxzAJM4NrOf5gR4WBWIZYNdXDShmBJR3Ano+BFj6ZwJjvwE4EDoNOBK0Gpj8dwOTP3B+7vZlYP6/BUz+D4Cx"
+    "/wQ4CvwcNIkB9Pxr6HA2aEQXFAigoS0QhjRuEB4Hexop1t8APf4amOeRPf8Q6Pm7QM/fAHr+EnDw4zSw1XcYmO93AfP9RqDnlwM9Pwfo"
+    "+X7gUFc9cLAjH+j5WKDHfYGxbg/0uBHQ4+pAj8sDsQTQ4+AAyG8BBgCwZccKXMXBDlpYCMS8wCluISCWBE54KgHX6ugC5W2AJb8vcBQo"
+    "EVj4lQOHwXuBsb8IWPpvAVZ/h4DVH2iO7how9u8AY/8hMPafAvM+aALjJdDzr4EefwNM8kAMHtgEVWkoGOxpZI8DCzygx18CCzyw54HJ"
+    "Hub5m8Chr8vAfH8WmO+PAfP9PqDntwFbeuuAnl8CTPIzgbHeC/R4HdDjuUCPxwA97gPEdkBPGwGxOtDTckAsDvS4UH7LYWAAHOZiAC0l"
+    "BSZtNqAnOYGxzAMc8RUEYjEgWw4opgmUNwPGvCvQ8xHAuj8X2PhpATZ/ZwKT/mpg0t8N9PxxoOdB83Q3gJ6/C/T8Q+AQ2BNgtQeaxACN"
+    "478CYeiYHqg9D2rUgAo3KAZ7GhTjEI8vufwC6PFnwFgHev7iQ2CeB3seGPNXgJ4/B/T8CaDnDwIbO7uAJf4moOdXAT2/EOj56cB83gX0"
+    "eA3Q0znAGI8GetobiG2BnjYEYnWgx+WAngYGwGGhvObDvEDMxQCs01mALTs24AQnB9Cj3MDlJvxALAJkSwPFVYB53gA4AGoHzPcBwCGw"
+    "FOAQWCVwCKwf6PlFwHp/E9Dz+4GePwlM9qC5uhvAWL8L9PgDoKcfA5P5U6CnnwM9DBrNBeLLoM4MAkM8DPY0NMahHr/0CBjr94Gl/R1g"
+    "gQdK9iDPnwd6/iTQ84eBJf4eoOe3AUv79UDPLwcm+XnAWJ8C9HgH0ONVQE9nAT0cCcReQGwD9LgB0NNqQCwH9LQ4EAuCAiAXFADANj0L"
+    "aCkpMG+zAz3KBazieIFYCMiWAIorAGNdCzjxaQ6MeXeg56OAns8HJvsWYJ6fDszzK4Cxvg3o8YNAj58Cevwi0OPXgZ6+DfQ0aPbmIdCj"
+    "j4H4CdCzoF4cCD8DehaMQR4G4qeTgZ4GehxUyj8CDnQ+gMb6LWBD5zqwtL8MLPDOAfM8yPNHgDG/D+j5HUDPbwR6fjXQ84uBnp8N9PxE"
+    "oMdbgR4uA+L0/NYj4UCPewA9bZXXclgf6GFVIJYFYjGgxwVzm4AB0AQMAGB1BlpFDVpLywb0KAewgcMDpAWAfFHgnJ8M0OOqwClvQ2CJ"
+    "bw9M9oHAAi8FWN1VAKu6HqDH5wI9vQbo6R1ATx8CevgU0LMXgJ69CvToTaAn74Da7UAMGscH9eAeImNQ/gbncaCngTF+DxjjMI+DYv0q"
+    "MNYvAjs5Z4FV3QlggXcYmOf3AfP8DmCy3wws6dcC8/tyYJJfAPT8dKDne4EebwR6uhjo6WQgDgF63BXoYQsg1gV6WgWIZYCeFgNigdym"
+    "Qzw5TYc4GUDrZ4H1OQuwVGcDYtCSUi4gzQec7hICykkAFzooAOt6bWBpbwGs692BST4S2MzNBebxBqCnJwE9vBDo2XVAD+4AeuogEJ8A"
+    "4rNAj10E4qvAfHwd6EFQ1/U2FN8BxjAEA5M4cFwfVLXdAiV1YOPmOjS5XwR2b0GxfgoY68eA9fwhYFW3F1ja7wA2cECeXwf0/Eqg5xcD"
+    "k/wcoMcnA3En0NO1QE/nAT0cD8QBQOwE9LQZEGsDPa0ExNJAj4sCPS4AxJAAAJbkoAXELEBPsgIxOxBzAjEPUEwAKCcKbOTIAGNdFZjf"
+    "DYFJ3h5Yv/sDS/UkoMdLgB5tA3pwGtBTi4GeWQf0zHYg3gfER4CeOgnqrADxBVDDBYivgPHcC1eBMQzE58EY5GHggMZlYJcWVL1dADZu"
+    "zoI8Doz148BYPwKM9QPAJL8H2LTdDmzgwDy/ClivLwHG+nygx2cAY70f6PkWoIcrgDgT6OEoIPYBetgOiI2BntYEelYBiCWBWBiI+XMa"
+    "D3EDMScDMFaZgBi0gpoFiNmAmAOIuYBifMASXhiY3CWBHlcAJnktYNVmDox1N2CMhwE9ngH0aBXQM11AT0wH4sXA/LoGiLeABiiA+AAQ"
+    "HwFi4IDFuVPATssZUBUGw0DPngPm7bPAmD4LTOZngDO5IE+DSvhjwMbNYWBePwCN9Z3AJL8NWMdvApb064Al/Spgkl8K9PwCoOdnAT0+"
+    "GejpLiCuB3q6COjhZCAOBWJ3oEetgFgfiNWAWA7oYXEgFgJivmxgAAAxBwOwBGcCLR4GYtAiYlYgZgdiTqA4D9DTAsDSXRTocRlgrKsA"
+    "S3F9YFK3ASZfH6DHY4GeywN6pA4Yaz3AEnoGEC8C4lVAz2wE4m1AvBuIgZ2VswdBDRcgPgJsvR0FehSEj4FooIePAruxR4CePgTsyh4E"
+    "xvh+UIyDPQ6MdaDHtwBjfQMw1tcCk/xKsOdbjywEFnJzgJ6fCvR4H9DjLUAPVwBxNjC2Y4Ge9QdiJyA2A3pWB4iVgVgGiMWAnhYEYl4g"
+    "5gJidgZg6Q1aNs4ErLuZgZgFyGYDYg5g4cYF9DQfMMaFgMldAjgKIw/M05rAWDcBxrYTMBYDgZ5NAnqiEOiJBqAnQDMy04F4PtAzy4F4"
+    "LRBvBDVVgRjUXt8FxHuAngThvcAY3gv0LBgDYxpUre0GeRqU1IExvhXocVBy3wj0ODDWj64GenwFMNaXAmN9ITDJzwF6fDoQTwB6uh2I"
+    "a4GeLQTiFCAOA2JPoGdtgdgIiDWAHlUAYkkgFgFifiDmAWJOcAAAPccExcxAzALErMBSnB2YzDmBsc0DzOcCwOQuCszj0sD8qwyMdV1g"
+    "0rUExqYb0ONhQM+lAj1TAhyEaAR6pAeIpwI9MweIFwPxCiBeA8TrgXgjEG8GenILEG8F4m3A0ZptQA9vBcb0VmDhtgWUzEGeBib19aAY"
+    "B3kcmNdXAj2+DOjxxUCPLwDGOtjzwFifCPR4J9CzDUBcCsSZQM/GALE/EDsBPWcOxLpArArEskAsDsRCQAxP/tkNh9gYgJ5jBGImIGYG"
+    "YdAaWiBmAyZzDmBscwELLl5gYSUELKjEgbEuB8yvasBYNwDGtA0wJr2AHo4Eeiwd2gdvAHqmCxiDk4B4JhDPA3psMRAvA+KVwEJsNdCT"
+    "a4B4LRCvAxVoIFwGwl3HQNXaGmDnZTU0qYNiHOTxJZBYPzwP6PFZQI9PA3oc6PlDXUBPNwE9WwHEOUCcAPRUMBC7A7ENEBsBsSYQKwKx"
+    "FBCLArEA0NO8QMwFxOzgAADmZUYgZoJiZqBnWYBJnBWIQctJOYGe5gbGOD8wuQsDY10SGOsKwFjXBCZdY6DH7YEe9wV6OgrowQygp0qA"
+    "HqoD4nYgBnVMpgI9NguI5wHxQlCjBejJpUC8DFSHAz27HFiogery5cCYXg709DJgtQYq4ECeXgTM56AYB3kcFOszgB6fAvT4BKDHO4Ee"
+    "Bnm+EojzgB5LAuIwIPYGYgcgNgViHSBWAcd+AzD2G4Cx3wCM/YZD3FkNhziBmB2IWRmAhRgjFDMBMTPQs8zAkpkFGNNsQE+zAz3NBYxx"
+    "XqDHBYCxLgqMdWlgclcCel4bOt7uCPS4H9DD0UBPpgM9VgTENUDPtQCTcDcQTwB6cCoQzwB6EtRimwvE84F4AdCzC4GehWFQqQ7C84FJ"
+    "fR40qc8GxjjI41OBHp8E9HgvELcDPd0A9FgFEIM8nwzEEUDsC8SgpG8BxPpAj6oDsQIQSwGxCNCzAkDMC8RcQMwBxGzgAAB6kBFYMoMw"
+    "E9CjIMwMxCxAD7M2TQUvJ+UAFl7cwHzOB/S4ENDjYsBYlwEmdxVgrOsAPW8G9LwTMHZBfe9IoEdTgR7NB3qwAogbgJ5sA3quG4j7gXgS"
+    "0INTgXg6qP4G4pmQqgxcnc0EYVBMQ/M4KKmDYnwi0NN9QE+DYr0F6Lk6IC4D4lwkz/sBsQvQo1ZAbAjEmkCsBPSgDBCLAbEQEPMBMTT2"
+    "DwJj/yArELMwAD3ICMLAZA3CTEDPMgFjmRnY4WABJnNWoKfZgfmcE+hxbqDH+YEeFwbGugQwP8sCPa4KjHVdYIybA5OyI9DzoO5neGHb"
+    "0USgZ7OBnisG4iogbgB6shWIQa21HiDuA7bYJgDxRKBnJ0HxRGjBBirZ+8GebjrUDfR0B9Tj9UBcCcRFQJwFxIlAHA70qC8QgzxvDcRG"
+    "QA9qAbEyEMsCsQQQCwMxP9CzPEAMjH2w54GxDw4AZgagJxnBeOIpRqBHmaCYGehhFiBmBa2mBCZ1DtC6OqDHeYBrbEArrIShCw3kgJ5X"
+    "BSZzXWCsmwE9bw/0uCfQw8FAHAP0cCrQs7lAXAz0bCXQk7VA3AjELUDPtgExqArrgGFw8obgVqCnm4G4EejJWmhyLwbiHCBOBeJYoGdD"
+    "gNgbiJ1AMQ/0JMjz2kCsAsRyQCwJ9CAw6R8EJv2DwKQP9jww6cM9zwIOAKAHGZEx0LNMwFgGYWagp1mAnmYFJnU2oKc5gL0vLqDHeYEe"
+    "FwB6XAQ6wioH9LwK0PM6QM+bgLqfQOwK9Lwf0ONhQM/GAXEqEGcDPVwA9GgJEJcDk3Yl0KPVQFwDx41gXA2N6XIgLgHiAiDOBnu84VAc"
+    "EINiPQCIPYCedABiCyA2hMY81PMHQZ4XBWJBIAYm/YPApH8QJemDPA8OAKAnGYGeBGOgR2GYCehhEGYGepoF6GlWYInODvQ4B2hhEdDj"
+    "vMBYFwB6XgQ6yCgL9Lwy0ONaoMEHoOctgJ53AHraHYj9gB4HNU2jgTgB6NFUIM4A4mwgBlVfuaCSHFqag/I1KJZBHs6AxnYi0LMxQBwG"
+    "9bgX0JPOQGwDxGZArA/EmkDPAJP9QWyeByV9mOdRYh+ImcA7yIEeZQRhoEdhmAmEgR5mBmGgp1mAmBXocXagxzlAMypAj/MCsQDQ48JA"
+    "LA70uAwQKwI9rg5M7rpAjxsDsRXQ8w5Aj7sBY9wb6OEAIA4FejYCiKOhDZdYoCfjoBjEBuFoII4EejYUiIOg+RwU4yCP20JjHZjkD+oA"
+    "sToQAwu8g8A8j9XzWJM+yPPwAAABoEcZYRjoWRBmAmGgp5mBnmYBepoFmNTZgJ5mB2JOoKe5gZgX6GkBIBYGxroY0PNSQM/LAz2uAsSa"
+    "QM/rQXtjFkCP2wKxI9DDrkDsAcReQE/6QKsvUCkOwiA2CIPyticQuwExyNP2QGwNxOZQj+sCMSjWgUn+oAIQA0v7g8ACD5znifE8ZgAA"
+    "PcoIxh0gfJQR6GEQZgJ6mgnoYWYgZgEmdVagp9mAmB3oaQ7QsDKwscID9Dw/dJxNFIglwAMPzYcVgJ5XAXpeA+hxHSA2AHraBIhBTVQr"
+    "aGvNFojtgNgeiu2AHgZhW1CpDvSsJTSZGwOxATTGQR5XBWJFaKxLATGwqjsILO3BBR7Rns+qP4h6ngjQs4wgDPQsArcdZQJ6GISZgb0w"
+    "FqCnQZgN6HF2oMc5QCOrwFjnAXqcD4gFgB4Xho66gPreMkAsD8Sg3pgaEIOaptrQNro+EBsAsSG02WoErcNBBRrQs+C8DYxpUMkO9rQa"
+    "NJ+DYhzmcXForAPr+YOgqg5U2sMKPNyer4d4HiMAQADoYUagZxG49QgT0MMwzAz0NAsEH2YFepwN6GkOIOYEepwbiEHjbPzAWBeEDjyI"
+    "AT0tAcTSQAzqkMgDsRIQK0M7KWpgDGm1gTHQwyAM9OwhYCyDSnVw/gZ5GlTAgZI6KJ+DPA7K6yCPo8c69gKvHoxRPJ+JLQBAAOhRRmQM"
+    "9DATBB8GYWagx1mAngZhViBmA3qcHehxTtAgI3SoiRc66iIIxMLQjgioNyYB7ZhIA7EM0MOgdrocDEPrbxAGxTAIgzwMimmYp0FJHRbj"
+    "MI/DYh2W5BGerwd6HuJxuOdBnkbGWAMAmLxBnobiw2AM9DQT0LMwzAzCQI+zAD3NCsRswFhnB3qaAzTOBvQ0FxDzADFo4AHU/RQAYtBA"
+    "BCgwRICeFQViMRAGehboMXQM9ywolkEeBuVvkKdBBRwoqaN7HDXW6zE9D/QshudxBgA4ECCeZgR6FAUDPc0Exk3AAADjQyxAT4MwKxCz"
+    "AT3NDsQcQI+CBhxAoy6gvjdoAAISGMBmKRCDOiYgDPQQGIPa6iAPwjwJw6BYBmFkT4OSOrLHEbGO8DjY80APgjBOz+MNABBA8jQEN8Ex"
+    "MAAOMQE9DMLMYNwIDIRGYCAAMdCjbEDMDsSggIAEBqQPzg3tjgI9Acag3hkUgz2HjkGehXkYm6eJ8Th5nocBJE+DMdCzMAwJgEYwBgUA"
+    "M9CjLFAMCgRYQLBBBx9AXVAQBvXFoRjsIXwYpAbmYVRP4/Y49TyPCAS4pxG4EY6ZgJ6EYVAgwDAL0NMgzArC0P43FMM9QiyGeBgzj9PW"
+    "4+gAydNgDPQkDCMHAhPQw8wwDPQwsBqCY1C1hI6RPYfwJDaM8DQ+j9PG8zCA5GlsGOR5MAZ6FoZBgQBrhIAwqF4mHSNKdFyexulxfJ4H"
+    "AGAPv9KRvBDSAAAAAElFTkSuQmCC"
+)
 
 
 # Recursos compactos del pad en PNG indexado. No requieren Pillow ni archivos externos.
