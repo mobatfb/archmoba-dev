@@ -222,9 +222,12 @@ def activar():
         cmd = ["pkexec"] + cmd
     proceso = subprocess.run(cmd, capture_output=True, text=True, errors="replace")
     if proceso.returncode:
+        detalle = proceso.stderr.strip() or proceso.stdout.strip()
         if proceso.returncode == 126:
-            raise RuntimeError("Se canceló la autorización.")
-        raise RuntimeError(proceso.stderr.strip()[-230:] or "No se completaron los cambios de administrador.")
+            raise RuntimeError("Se canceló la autorización de administrador." + ("\n" + detalle[-500:] if detalle else ""))
+        if proceso.returncode == 127 and not detalle:
+            raise RuntimeError("No se pudo obtener autorización de administrador. Revisa el agente gráfico de Polkit.")
+        raise RuntimeError("No se completó la activación. " + (detalle[-500:] or f"Código {proceso.returncode}."))
     if not wayland() and shutil.which("xset"):
         for args in [("s", "off"), ("+dpms",), ("dpms", "0", "0", "60")]:
             subprocess.run(["xset", *args], capture_output=True, timeout=5, check=True)
@@ -418,6 +421,8 @@ class Panel:
         self.aviso.config(text="\n".join(notas) or "Al activar se apaga el Wi-Fi. Comprueba de nuevo después de reiniciar.")
         self.ver.config(state="normal")
         self.aplicar.config(state="normal", text="Desactivar modo ahorro" if self.activo else "Activar modo ahorro")
+        if error:
+            messagebox.showerror("Omni IA · No se completó el cambio", error, parent=self.root)
 
 
 if __name__ == "__main__":
