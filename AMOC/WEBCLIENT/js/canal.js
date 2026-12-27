@@ -40,7 +40,7 @@ async function post(ticket, route, body, mac, extra = {}, signal, keepalive = fa
   const files = route.startsWith('archivos') || (route === 'modo' && body[0] === modes.archivos);
   const camera = route.startsWith('camara') || (route === 'modo' && body[0] === modes.camara);
   const ai = route.startsWith('omni-ia') || (route === 'modo' && body[0] === modes['omni-ia']);
-  const deadline = mouse || remote || files || camera || ai ? new AbortController() : null;
+  const deadline = mouse || remote || files || camera || ai || route === 'latido' ? new AbortController() : null;
   const cancel = () => deadline.abort();
   let timer;
   if (deadline) {
@@ -89,6 +89,13 @@ export class Link {
   }
   constructor(ticket, key, notify, release) {
     Object.assign(this, {ticket,key,notify,release,id:random(12),order:0,active:null});
+  }
+  async heartbeat(signal) {
+    const nonce = random(16);
+    const mac = await proof(this.key,'latido',nonce);
+    const response = await post(this.ticket,'latido',nonce,mac,{},signal);
+    if (response.length !== 32) throw new Error('Respuesta incompleta');
+    await verify(this.key,'latido-respuesta',nonce,response);
   }
   async mode(code, order, signal, keep = false) {
     const name = hex(this.id) + '.' + order.toString(16);

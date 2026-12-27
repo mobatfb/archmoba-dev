@@ -11,7 +11,7 @@ if (!tunnel($url) || !isset($_SESSION['ticket'])
 }
 // Liberar la sesión antes de esperar al túnel permite solapar los lotes.
 session_write_close();
-$allowed = ['omni-ia', 'omni-ia/abrir', 'omni-ia/datos', 'camara', 'camara/abrir', 'camara/datos', 'archivos', 'archivos/abrir', 'archivos/datos', 'remoto', 'remoto/abrir', 'remoto/pantalla', 'modo', 'mouse', 'teclado', 'mando', 'mouse/abrir', 'teclado/abrir', 'mando/abrir'];
+$allowed = ['latido', 'omni-ia', 'omni-ia/abrir', 'omni-ia/datos', 'camara', 'camara/abrir', 'camara/datos', 'archivos', 'archivos/abrir', 'archivos/datos', 'remoto', 'remoto/abrir', 'remoto/pantalla', 'modo', 'mouse', 'teclado', 'mando', 'mouse/abrir', 'teclado/abrir', 'mando/abrir'];
 if (!in_array($route, $allowed, true)) fail('Ruta inválida.', 404);
 $signature = $_SERVER['HTTP_X_AM_FIRMA'] ?? '';
 if (!preg_match('/^[a-f0-9]{64}$/D', $signature)) fail('Firma inválida.', 403);
@@ -22,6 +22,13 @@ if ($route === 'modo') {
         fail('Orden inválida.');
     }
     $headers[] = "X-AM-Orden: $order";
+} elseif ($route === 'latido') {
+    if (strlen($data) !== 16) fail('Señal inválida.');
+    [$code, $response] = requestHttps("$url/$route", $headers, $data, 32, 5);
+    if ($code !== 200 || strlen($response) !== 32) fail('Anfitrión no disponible.', in_array($code, [403,410,429], true) ? $code : 502);
+    header('Content-Type: application/octet-stream');
+    echo $response;
+    exit;
 } elseif ($route === 'omni-ia/datos') {
     // El cuerpo y la respuesta son bloques cifrados. La sesión PHP ya está cerrada.
     if (strlen($data) < 30) fail('Solicitud de Omni IA inválida.');

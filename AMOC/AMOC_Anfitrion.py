@@ -2708,7 +2708,7 @@ class EstadoLocal(BaseHTTPRequestHandler):
             self.responder(409)
 
     def do_POST(self):
-        if self.path not in ("/modo", ABRIR_PAD, RUTA_PAD, ABRIR_MANDO, RUTA_MANDO,
+        if self.path not in ("/latido", "/modo", ABRIR_PAD, RUTA_PAD, ABRIR_MANDO, RUTA_MANDO,
                              ABRIR_TECLADO, RUTA_TECLADO, ABRIR_REMOTO, RUTA_REMOTO, PANTALLA,
                              ABRIR_ARCHIVOS, RUTA_ARCHIVOS, DATOS_ARCHIVOS,
                              ABRIR_IA, RUTA_IA, DATOS_IA, ABRIR_CAMARA, RUTA_CAMARA, DATOS_CAMARA):
@@ -2732,6 +2732,15 @@ class EstadoLocal(BaseHTTPRequestHandler):
         if self.server.parar.is_set():
             return self.responder(410, cerrar=True)
         indicador = self.server.indicador
+        if self.path == "/latido":
+            if len(datos) != 16:
+                return self.responder(400)
+            with indicador.lock:
+                llave = indicador.llave
+                if not llave or not hmac.compare_digest(bytes.fromhex(firma), prueba_pad(llave, b"latido", datos)):
+                    return self.responder(403)
+                respuesta = prueba_pad(llave, b"latido-respuesta", datos)
+            return self.responder(200, respuesta)
         if self.path == "/modo":
             estado = indicador.recibir(datos, self.headers.get("X-AM-Orden", ""), firma)
             return self.responder(estado)
@@ -2881,6 +2890,9 @@ def sondear_enlace(url, sesion, fin, resultados, conectado):
 
     demora = 3
     desde_fallo = None
+    fallos = 0
+    verificado = False
+    inicio = monotonic()
     while not fin.is_set():
         codigo = None
         if desde_fallo is not None:
@@ -2892,6 +2904,14 @@ def sondear_enlace(url, sesion, fin, resultados, conectado):
         except ErrorEnlace as error:
             resultados.put(error)
             return
+        if problema:
+            fallos += 1
+            # La primera propagación DNS de un túnel nuevo puede tardar.
+            if fallos >= 3 and (verificado or monotonic() - inicio >= 60):
+                resultados.put(("reiniciar", problema))
+                return
+        else:
+            fallos, verificado = 0, True
         pausa = demora if problema else INTERVALO
         if problema == FALLO_DNS:
             if desde_fallo is None:
@@ -3106,6 +3126,9 @@ class Tunel(Thread):
                         resultado = resultados.get_nowait()
                         if isinstance(resultado, ErrorEnlace):
                             raise resultado
+                        if isinstance(resultado, tuple) and resultado[0] == "reiniciar":
+                            self.avisar("Enlace no disponible. Preparando uno nuevo…", url, "Verificando")
+                            return confirmado
                         cambio = cambio or problema != resultado
                         problema = resultado
                 except Empty:

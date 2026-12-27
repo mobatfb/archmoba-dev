@@ -1,6 +1,6 @@
 import { $, releaseKeys } from './pulsaciones.js';
-import { Link } from './canal.js?v=016a';
-import { settings } from './cuenta.js?v=010a';
+import { Link } from './canal.js?v=020a';
+import { settings } from './cuenta.js?v=020a';
 import { keyboard } from './teclado.js?v=004r1';
 import { mouse } from './mouse.js?v=006a';
 import { profiles } from './perfiles.js';
@@ -211,6 +211,10 @@ const account = settings({
     link = await Link.pair(info,password,header,release);
     link.remote = remote;
     start();
+  },
+  async probe(signal) {
+    if (!link) throw new Error('Sin enlace');
+    await link.heartbeat(signal);
   },
   async disconnect() {
     if (panel === 'camara') camera.stop();

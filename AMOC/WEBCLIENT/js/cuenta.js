@@ -1,5 +1,5 @@
 import { $ } from './pulsaciones.js';
-import { csrf } from './canal.js?v=010a';
+import { csrf } from './canal.js?v=020a';
 
 const scope = new URL('.',location.href).pathname;
 const encode = text => new TextEncoder().encode(text);
@@ -55,9 +55,65 @@ async function account(op, data = {}) {
   } finally { clearTimeout(timer); }
 }
 
-export function settings({connect,disconnect,signIn,signedIn,notify}) {
+export function settings({connect,disconnect,probe,signIn,signedIn,notify}) {
   const user = $('#user'), pass = $('#pass'), auto = $('#remember'), url = $('#url');
-  let config, busy = false;
+  let config, busy = false, sessionLogin = null, heartbeatTimer, heartbeatAbort, generation = 0;
+  function stopHeartbeat() {
+    generation++;
+    clearTimeout(heartbeatTimer);
+    heartbeatAbort?.abort();
+    heartbeatAbort = null;
+  }
+  function startHeartbeat() {
+    stopHeartbeat();
+    const epoch = generation;
+    let failures = 0;
+    async function tick() {
+      if (epoch !== generation || !sessionLogin) return;
+      if (document.hidden) { heartbeatTimer = setTimeout(tick,30000); return; }
+      heartbeatAbort = new AbortController();
+      try {
+        await probe(heartbeatAbort.signal);
+        if (epoch !== generation) return;
+        if (failures) tell('Anfitrión conectado','ready');
+        failures = 0;
+        heartbeatTimer = setTimeout(tick,30000);
+      } catch (error) {
+        if (epoch !== generation || error.name === 'AbortError') return;
+        failures++;
+        if (failures < 3) {
+          tell('Conexión interrumpida · Reintentando ' + failures + '/3','error');
+          heartbeatTimer = setTimeout(tick,10000);
+          return;
+        }
+        tell('Consultando actualización del enlace…');
+        try {
+          const info = await account('consultar',{...sessionLogin,app:config.app});
+          if (epoch !== generation) return;
+          await disconnect();
+          if (!info.url) throw new Error('El anfitrión no está activo.');
+          target(info.url);
+          await connect(info,sessionLogin.password);
+          await probe();
+          if (epoch !== generation) return;
+          failures = 0;
+          tell('Anfitrión conectado','ready');
+          heartbeatTimer = setTimeout(tick,30000);
+          return;
+        } catch (problem) {
+          if (epoch !== generation) return;
+          tell(problem.status === 401 || problem.status === 403
+            ? 'La sesión venció. Inicia sesión nuevamente.'
+            : problem.status && problem.status !== 502
+              ? 'No se pudo consultar AM Link. Revisa la conexión.'
+              : 'El anfitrión no está activo.','error');
+          heartbeatTimer = setTimeout(tick,30000);
+          failures = 2;
+        }
+      }
+    }
+    heartbeatTimer = setTimeout(tick,0);
+  }
   const lockKey = 'amoc.login.bloqueo.' + scope;
   let localLock = {failures:0,until:0}, lockTimer;
   function readLock() {
@@ -160,6 +216,8 @@ export function settings({connect,disconnect,signIn,signedIn,notify}) {
     if (!username || Array.from(username).length > 90 || !password.trim() || encode(password).length > 72) {
       throw new Error('Revisa el usuario y la contraseña de AM Link.');
     }
+    stopHeartbeat();
+    sessionLogin = null;
     pass.value = '';
     target('');
     tell('Consultando el enlace…');
@@ -199,6 +257,8 @@ export function settings({connect,disconnect,signIn,signedIn,notify}) {
       await connect(info,password);
       tell('Enlace obtenido · ' + username + warning,'ready');
     } else tell('Aún no hay enlace. Inicia el anfitrión y actualiza.' + warning);
+    sessionLogin = {username,password};
+    startHeartbeat();
     signedIn();
   }
   async function reload() {
@@ -253,6 +313,8 @@ export function settings({connect,disconnect,signIn,signedIn,notify}) {
     });
   };
   $('#logout').onclick = $('#forget').onclick = () => run(async () => {
+    stopHeartbeat();
+    sessionLogin = null;
     const closing = disconnect();
     target('');
     user.value = pass.value = '';
@@ -269,5 +331,11 @@ export function settings({connect,disconnect,signIn,signedIn,notify}) {
     try { await navigator.clipboard.writeText(url.value); $('#message').textContent = 'URL copiada.'; }
     catch { url.select(); $('#message').textContent = 'Copia el enlace seleccionado.'; }
   };
+  document.addEventListener('visibilitychange',() => {
+    if (!document.hidden && sessionLogin) {
+      clearTimeout(heartbeatTimer);
+      startHeartbeat();
+    }
+  });
   return {start:() => run(reload,true),refresh};
 }
