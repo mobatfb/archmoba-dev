@@ -139,6 +139,23 @@ export function omniPanel(root) {
     log.append(message);
     return message;
   }
+  function sources(message,items) {
+    if (!Array.isArray(items)) return;
+    for (const item of items.slice(0,5)) {
+      try {
+        const url = new URL(item.url);
+        if (!['https:','http:'].includes(url.protocol) || url.username || url.password) continue;
+        const link = document.createElement('a');
+        link.href = url.href;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        link.referrerPolicy = 'no-referrer';
+        link.className = 'ia-source';
+        link.textContent = (item.tipo==='leida' ? 'Página leída · ' : 'Resultado · ') + url.hostname + ' — ' + item.titulo;
+        message.append(link);
+      } catch {}
+    }
+  }
   function addNote(message,text) {
     const small = document.createElement('small');
     small.textContent = text;
@@ -300,13 +317,14 @@ export function omniPanel(root) {
         const part = await channel.chatRequest({op:job.stop ? 'parar' : 'leer',...req,desde:0});
         if (!valid(n)) return;
         if (!part.listo) {
-          if (part.generados && !job.stop) reply.firstChild.textContent = 'Redactando';
+          if (!job.stop) reply.firstChild.textContent = part.generados ? 'Redactando' : (part.fase || 'Preparando respuesta');
           if (!job.stop) await pausePoll(job);
           continue;
         }
         await showAnswer(reply,part.delta || '',job,n);
         if (!valid(n) || pending !== job) return;
         const scroll = atBottom();
+        sources(reply,part.fuentes);
         if (part.nota) addNote(reply,part.nota);
         if (part.recuerdos) addNote(reply,'Recuerdo');
         if (scroll) bottom();
@@ -377,7 +395,7 @@ export function omniPanel(root) {
   };
   function renderPage(data) {
     before = data.antes;
-    for (const m of data.mensajes) bubble(m.role === 'user',m.content,m.nota);
+    for (const m of data.mensajes) sources(bubble(m.role === 'user',m.content,m.nota),m.fuentes);
   }
   el('previous').onclick = () => {
     if (!before || !chatId) return;

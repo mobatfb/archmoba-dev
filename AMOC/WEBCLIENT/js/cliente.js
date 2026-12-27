@@ -11,7 +11,7 @@ import { explorer } from './archivos.js?v=008a';
 
 import { cameraPanel } from './camara.js?v=010a';
 
-import { omniPanel } from './omni-ia.js?v=019a';
+import { omniPanel } from './omni-ia.js?v=022a';
 
 const app = $('#app');
 const omni = omniPanel($('#omni-ia'));

@@ -185,3 +185,5 @@
 #ia-messages code { font: .94em ui-monospace,SFMono-Regular,Consolas,monospace; background:var(--ai-field); border-radius:4px; padding:1px 3px; color:inherit }
 #ia-messages .ia-code-block { display:block; padding:10px; border:1px solid var(--ai-edge); border-radius:10px; white-space:pre-wrap; overflow-wrap:anywhere }
 #omni-ia .suggestions:empty { display:none }
+
+#ia-messages .ia-source { display:block; color:var(--ai-accent); margin-top:10px; border-top:1px solid var(--ai-grid); padding-top:7px; font-size:12px; line-height:1.5; overflow-wrap:anywhere; text-decoration:underline; text-underline-offset:3px }
