@@ -3,9 +3,9 @@
   "repository": "mobatfb/archmoba-dev",
   "branch": "main",
   "prefix": "AMOC/WEBCLIENT/",
-  "sha": "8080e4e482f912b17879560db6cc621bcbf3ba21",
-  "message": "AMOC: corregir verificación Git de archivos al descargar ZIP para PC",
-  "timestamp": "2026-12-27T15:40:19Z",
+  "sha": "a0c856a8e4392d6ad4014b977f7c348e5e2703fe",
+  "message": "AMOC: añadir anfitrión Linux con X11, Wayland, mando, cámara y voz al ZIP para PC",
+  "timestamp": "2026-12-27T16:05:38Z",
   "count": 45,
   "tree": [
     {
@@ -89,8 +89,8 @@
       "path": "AMOC/WEBCLIENT/descargar.php",
       "mode": "100644",
       "type": "blob",
-      "sha": "149ca51a4fbb471b1f1a9c39525fe86aef6457eb",
-      "sha256": "c80a42d0b6e3822193d004f190fc2763e64cdb6edd8fd148584c4e76b245c0ec"
+      "sha": "690d593cda4bbf4baea8f7ab91b5e326a8a91fa1",
+      "sha256": "01b4b57f0bd222d380e7dfd4eb524e70f2258e8bc1fa61c31bcc7d506aa93fed"
     },
     {
       "path": "AMOC/WEBCLIENT/index.php",
