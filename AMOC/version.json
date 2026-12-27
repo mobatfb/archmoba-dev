@@ -3,9 +3,9 @@
   "repository": "mobatfb/archmoba-dev",
   "branch": "main",
   "prefix": "AMOC/WEBCLIENT/",
-  "sha": "5ced3ed53ed4b4591e8f4c6d59fa3d28b566539d",
-  "message": "AMOC: integrar herramientas Omni IA 022a y conservar recuperación del enlace",
-  "timestamp": "2026-12-27T14:52:55Z",
+  "sha": "84c15f69501d5f64996ff7f448fc98c968e41369",
+  "message": "AMOC: descargar anfitrión y herramientas como ZIP desde una revisión verificada",
+  "timestamp": "2026-12-27T15:32:42Z",
   "count": 45,
   "tree": [
     {
@@ -89,8 +89,8 @@
       "path": "AMOC/WEBCLIENT/descargar.php",
       "mode": "100644",
       "type": "blob",
-      "sha": "a58ff1f11775a43f30f868596d9e770723ac0349",
-      "sha256": "cc5e6f349fe416238effcc690ce3148f4beccf11870b291f51df8fb0fd1f6fd3"
+      "sha": "85b9a276e40083fa706272977563a0c7dee6e3cb",
+      "sha256": "ab9ba9620203a1ad411b8b0c815bf7e5d3b0f91ea9ef7ccd7a3abb354bb280a2"
     },
     {
       "path": "AMOC/WEBCLIENT/index.php",
@@ -250,8 +250,8 @@
       "path": "AMOC/WEBCLIENT/paneles/inicio.php",
       "mode": "100644",
       "type": "blob",
-      "sha": "20f99c427802960da9a4136c8c45227b9df888cd",
-      "sha256": "a25e6c3a911fd68e1649f9a8dac00be31411f44f3a1ec47ba53dc8225dc2322d"
+      "sha": "7a2586298ea7536b1efacf51b441afdce0c2eaed",
+      "sha256": "f21252140ae478f37429025bbd51608ac4253a24695ea72e2b8c8047f18c0dc1"
     },
     {
       "path": "AMOC/WEBCLIENT/paneles/mando.php",
