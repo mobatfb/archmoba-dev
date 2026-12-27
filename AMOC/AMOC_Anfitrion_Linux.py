@@ -803,10 +803,50 @@ def preparar():
     return subprocess.call([sys.executable, str(PROGRAMA), "--diagnostico"])
 
 
+def preparar_llavero_linux():
+    """Ofrece instalar el llavero con autorización del administrador."""
+    if shutil.which("secret-tool"):
+        return
+    from tkinter import messagebox
+    if not shutil.which("apt-get"):
+        messagebox.showwarning("OmniControl · Llavero",
+            "Para guardar la cuenta, instala secret-tool y un llavero compatible con Secret Service.")
+        return
+    if not shutil.which("pkexec"):
+        messagebox.showwarning("OmniControl · Llavero",
+            "Falta secret-tool. Para instalarlo automáticamente se necesita pkexec y permisos de administrador.\n\n"
+            "Un administrador puede instalar los paquetes libsecret-tools y gnome-keyring.")
+        return
+    if not messagebox.askyesno("OmniControl · Guardar cuenta",
+            "Para recordar la cuenta se necesitan libsecret-tools y gnome-keyring.\n\n"
+            "¿Deseas instalarlos? Linux solicitará autorización de administrador."):
+        return
+    try:
+        # Sin shell ni contraseña en argumentos. La autenticación la gestiona Polkit.
+        # El actualizador de listas y la instalación se ejecutan con comandos fijos.
+        for comando in (["pkexec", "apt-get", "update"],
+                        ["pkexec", "apt-get", "install", "-y", "libsecret-tools", "gnome-keyring"]):
+            resultado = subprocess.run(comando, stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                encoding="utf-8", errors="replace", timeout=600)
+            if resultado.returncode:
+                raise OSError("La autorización fue cancelada o el administrador no permitió la instalación.")
+        if not shutil.which("secret-tool"):
+            raise OSError("No se encontró secret-tool después de la instalación.")
+        messagebox.showinfo("OmniControl · Llavero",
+            "Componentes instalados. Para activar el llavero, cierra sesión en Linux y vuelve a entrar. "
+            "Después abre OmniControl y marca «Recordar y conectar al abrir».")
+    except (OSError, subprocess.SubprocessError) as exc:
+        messagebox.showwarning("OmniControl · Llavero",
+            "No se pudo instalar el llavero automáticamente. " + str(exc)
+            + "\n\nLa conexión seguirá disponible, pero la cuenta podría no guardarse.")
+
+
 def preparar_al_abrir():
     # El diálogo compartido ya comprueba los módulos y cloudflared antes de
     # crear una ventana. Tras instalar, cargar las bibliotecas en un proceso limpio.
     if os.environ.pop("AMOC_LINUX_REINICIO", "") != str(os.getpid()):
+        preparar_llavero_linux()
         am.preparar_dependencias()
         if PYTHON.is_file() and Path(sys.prefix) != ENTORNO:
             entorno = dict(os.environ, AMOC_LINUX_REINICIO=str(os.getpid()))
