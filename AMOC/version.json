@@ -3,17 +3,17 @@
   "repository": "mobatfb/archmoba-dev",
   "branch": "main",
   "prefix": "AMOC/WEBCLIENT/",
-  "sha": "f4fcaec144f466950ce54886972c37dbb862f49d",
-  "message": "AMOC: elegir el modelo desde el pie del chat web, recordar la selección y quitar el selector de PC",
-  "timestamp": "2026-12-27T19:17:42Z",
+  "sha": "6a7c30e8104964889fc200ed0c61096e4e6280e9",
+  "message": "AMOC: organizar anfitriones y herramientas en ANFITRIONPC y actualizar descargas",
+  "timestamp": "2026-12-27T19:52:20Z",
   "count": 45,
   "tree": [
     {
       "path": "AMOC/WEBCLIENT/README.md",
       "mode": "100644",
       "type": "blob",
-      "sha": "8f05614ded9033d1a37e7c813c4af4b769510409",
-      "sha256": "fbe63f05404c83f119752382dc5e5b8444c6c90132b145c4270fc4a045519ad0"
+      "sha": "0800788ce910ac3277d409b5083d2c32f6961d88",
+      "sha256": "8b6f56075aca844616636c3c1d038997b0210eb061f0191611f7a1f6091df4f8"
     },
     {
       "path": "AMOC/WEBCLIENT/assets/archivos.css",
@@ -89,8 +89,8 @@
       "path": "AMOC/WEBCLIENT/descargar.php",
       "mode": "100644",
       "type": "blob",
-      "sha": "690d593cda4bbf4baea8f7ab91b5e326a8a91fa1",
-      "sha256": "01b4b57f0bd222d380e7dfd4eb524e70f2258e8bc1fa61c31bcc7d506aa93fed"
+      "sha": "d23dee6699175d85e796be0faa2af2046d50131e",
+      "sha256": "c2c61f0f4a34867c1de7c3290cbbb69912bb3e7ab427a28dbea0af24fba7dc31"
     },
     {
       "path": "AMOC/WEBCLIENT/index.php",
