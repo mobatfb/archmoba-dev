@@ -65,7 +65,7 @@
         <span>Descargar para Android</span>
         <small>Instala la app en tu celular.</small>
       </a>
-      <a class="clay" href="descargar.php/AMOC_Anfitrion.py" download="AMOC_Anfitrion.py">
+      <a class="clay" href="descargar.php/AMOC_Anfitrion_PC_zip.zip" download="AMOC_Anfitrion_PC_zip.zip">
         <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="3"/><path d="M12 6v8m-3-3 3 3 3-3M12 17v4m-5 0h10"/></svg>
         <span>Descargar para PC</span>
         <small>Controla tu computadora desde el celular.</small>
