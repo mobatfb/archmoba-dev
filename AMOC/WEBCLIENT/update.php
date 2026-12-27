@@ -121,16 +121,43 @@ function revision(string $branch): string {
     check(preg_match('/^[a-f0-9]{40}$/D',$ref)===1, 'Versión de GitHub no válida.');
     return $ref;
 }
+// Revisar únicamente el código y los recursos del cliente web. No seguir enlaces
+// ni recorrer otras aplicaciones, directorios de datos o carpetas de respaldo.
+function extras(array $remote, string $sub=''): array {
+    $dir=ROOT.($sub===''?'':'/'.$sub);
+    $items=@scandir($dir);
+    check(is_array($items),'No se pudo revisar la carpeta '.$sub);
+    $found=[];
+    foreach ($items as $leaf) {
+        if ($leaf[0]==='.' || is_link($dir.'/'.$leaf)) continue;
+        $name=$sub==='' ? $leaf : $sub.'/'.$leaf;
+        if (is_dir($dir.'/'.$leaf)) {
+            if ($sub==='' && !in_array($leaf,['paneles','php','assets','js'],true)) continue;
+            if (!preg_match('/^[A-Za-z0-9_-]+$/D',$leaf) ||
+                in_array(strtolower($leaf),['trash','uploads','backup','backups','datos','data','cache','storage','vendor','node_modules'],true)) continue;
+            $found+=extras($remote,$name);
+            continue;
+        }
+        if (isset($remote[$name]) || !allowed($name) || !is_file($dir.'/'.$leaf)) continue;
+        if (in_array(strtolower($leaf),['config.php','update.php','wp-config.php'],true)) continue;
+        $old=oldId(targetPath($name));
+        if ($old!==null) $found[$name]=[$old,null];
+    }
+    return $found;
+}
+function trashCount(array $changes): int {
+    return count(array_filter($changes,static fn($pair)=>$pair[1]===null));
+}
 function plan(array $tree,string $prefix): array {
     check(($tree['truncated']??true)===false && is_array($tree['tree']??null), 'Listado incompleto de GitHub.');
     $changes=[];
     $same=0;
-    $index=false;
+    $remote=[];
     foreach ($tree['tree'] as $item) {
         if (!str_starts_with($item['path'],$prefix) || $item['type']!=='blob') continue;
         $name=substr($item['path'],strlen($prefix));
+        $remote[$name]=true;
         if (!allowed($name)) continue;
-        if ($name==='index.php') $index=true;
         check(in_array($item['mode'],['100644','100755'],true) && preg_match('/^[0-9a-f]{40}$/D',$item['sha'])===1,
             'Tipo de archivo o versión no admitidos.');
         $path=targetPath($name);
@@ -139,12 +166,18 @@ function plan(array $tree,string $prefix): array {
         if ($old===$item['sha']) { ++$same; continue; }
         $changes[$name]=[$old,$item['sha']];
     }
-    check($index, 'No se encontró el cliente web en GitHub.');
+    check(isset($remote['index.php']), 'No se encontró el cliente web en GitHub.');
     ksort($changes);
     if (isset($changes['index.php'])) {
         $last=$changes['index.php'];
         unset($changes['index.php']);
         $changes['index.php']=$last;
+    }
+    // Evitar una limpieza en una instalación vacía o ante un árbol remoto incompleto.
+    if (is_file(ROOT.'/index.php') && is_file(ROOT.'/php/base.php')) {
+        check(isset($remote['php/base.php'],$remote['paneles/inicio.php'],$remote['js/cliente.js']),
+            'Faltan archivos esenciales en GitHub. No se modificó el sitio.');
+        $changes+=extras($remote);
     }
     return [$changes,$same];
 }
@@ -154,12 +187,27 @@ function publish(string $dir, string $ref, string $prefix, array $changes): stri
     $backup=$dir.'/'.$id;
     folder($backup);
     saveFile($backup.'/manifest.json', json_encode(['commit'=>$ref,'files'=>$changes],JSON_THROW_ON_ERROR));
+    $trash=$dir.'/trash/'.$id;
+    $moves=[];
     $pending=[];
     $done=[];
     try {
         foreach ($changes as $name=>[$old,$sha]) {
             $path=targetPath($name);
             check(oldId($path)===$old, 'El archivo local cambió. Revisa de nuevo.');
+            if ($sha===null) {
+                check($old!==null,'Archivo sobrante no válido.');
+                folder($dir.'/trash');
+                folder($trash);
+                $sub=$trash;
+                foreach (array_slice(explode('/',$name),0,-1) as $part) {
+                    $sub.='/'.$part;
+                    folder($sub);
+                }
+                check(stat(dirname($path))['dev']===stat($sub)['dev'], 'No se puede mover a trash en otro volumen.');
+                $moves[$name]=$trash.'/'.$name;
+                continue;
+            }
             $data=requestGit('https://raw.githubusercontent.com/'.REPO.'/'.$ref.'/'.$prefix.$name,16777216);
             check(hash_equals($sha,blobId($data)), 'La descarga no coincide con GitHub: '.$name);
             if ($old!==null) {
@@ -183,12 +231,27 @@ function publish(string $dir, string $ref, string $prefix, array $changes): stri
             $done[$name]=$path;
             if (function_exists('opcache_invalidate')) @opcache_invalidate($path,true);
         }
+        if ($moves) {
+            // Solo se mueve lo mostrado en la revisión. Sin borrados ni purga automática.
+            foreach ($moves as $name=>$dest) {
+                clearstatcache();
+                $path=targetPath($name);
+                check(!file_exists($dest) && !is_link($dest) && oldId($path)===$changes[$name][0]
+                    && @rename($path,$dest), 'No se pudo mover a trash: '.$name);
+                $done[$name]=$path;
+                if (function_exists('opcache_invalidate')) @opcache_invalidate($path,true);
+            }
+        }
         return $id;
     } catch (Throwable $e) {
         $failed=false;
         foreach (array_reverse($done,true) as $name=>$path) {
             try {
-                if ($changes[$name][0]===null) check(@unlink($path),'No se pudo retirar el archivo.');
+                if (isset($moves[$name])) {
+                    clearstatcache();
+                    check(!file_exists($path) && !is_link($path) && @rename($moves[$name],$path),
+                        'Revisa la carpeta trash.');
+                } elseif ($changes[$name][0]===null) check(@unlink($path),'No se pudo retirar el archivo.');
                 else {
                     $copy=@file_get_contents($backup.'/'.$name.'.bak');
                     check(is_string($copy) && blobId($copy)===$changes[$name][0], 'Copia dañada.');
@@ -197,7 +260,7 @@ function publish(string $dir, string $ref, string $prefix, array $changes): stri
                 if (function_exists('opcache_invalidate')) @opcache_invalidate($path,true);
             } catch (Throwable) { $failed=true; }
         }
-        check(!$failed,'Restauración incompleta. Revisa el respaldo '.$id);
+        check(!$failed,'Restauración incompleta. Revisa el respaldo y trash del lote '.$id);
         throw $e;
     } finally {
         foreach ($pending as $tmp) if (is_file($tmp)) @unlink($tmp);
@@ -291,7 +354,9 @@ try {
             @set_time_limit(240);
             $backup=publish($dir,$review['ref'],$prefix,$review['changes']);
             session_start();
-            $_SESSION['notice']=count($review['changes']).' archivos actualizados. Respaldo en '.basename($dir).'/'.$backup;
+            $moved=trashCount($review['changes']);
+            $_SESSION['notice']=(count($review['changes'])-$moved).' archivos actualizados. Respaldo en '.basename($dir).'/'.$backup.
+                ($moved ? ' · '.$moved.' trasladados a '.basename($dir).'/trash/'.$backup : '');
             redirectSelf();
         }
         unset($_SESSION['review']);
@@ -351,16 +416,19 @@ p,li{overflow-wrap:anywhere}ul{list-style:none;max-height:36vh;overflow:auto;pad
 <h1>Cliente web</h1>
 <?php if (!$error): ?>
 <small><?=h($branch.' · '.substr($ref,0,10))?> · <?=$same?> sin cambios</small>
-<?php if ($changes): ?>
+<?php if ($changes): $moved=trashCount($changes); ?>
 <p><?=count($changes)?> archivos pendientes</p>
-<ul><?php foreach ($changes as $path=>[$previous]): ?>
-<li><strong><?=$previous===null?'Nuevo':'Cambio'?></strong> <?=h($path)?></li>
+<ul><?php foreach ($changes as $path=>[$previous,$next]): ?>
+<li><strong class="<?=$next===null?'bad':''?>"><?=$next===null?'Mover a trash':($previous===null?'Nuevo':'Cambio')?></strong> <?=h($path)?></li>
 <?php endforeach ?></ul>
-<p>Se respaldan los archivos reemplazados. Se conserva la configuración local y no se eliminan archivos.</p>
+<p>Se respaldan los archivos reemplazados y se conserva la configuración local.</p>
+<?php if ($moved): ?>
+<p>Se moverán <?=$moved?> archivos a <code><?=h(basename($dir))?>/trash/</code> fuera del sitio. Podrás recuperarlos desde cPanel.</p>
+<?php endif ?>
 <form method="post" action="update.php">
 <input type="hidden" name="csrf" value="<?=h($token)?>">
 <input type="hidden" name="review" value="<?=h($nonce)?>">
-<button name="action" value="apply">Respaldar y actualizar</button>
+<button name="action" value="apply"><?=$moved?'Actualizar y mover a trash':'Respaldar y actualizar'?></button>
 </form>
 <?php else: ?><p class="ok">El cliente web está actualizado.</p><?php endif ?>
 <?php endif ?>
