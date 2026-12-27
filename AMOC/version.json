@@ -3,9 +3,9 @@
   "repository": "mobatfb/archmoba-dev",
   "branch": "main",
   "prefix": "AMOC/WEBCLIENT/",
-  "sha": "6a7c30e8104964889fc200ed0c61096e4e6280e9",
-  "message": "AMOC: organizar anfitriones y herramientas en ANFITRIONPC y actualizar descargas",
-  "timestamp": "2026-12-27T19:52:20Z",
+  "sha": "a3d013c74c162483fb1d656de63dc5dd05a156d2",
+  "message": "AMOC: incluir iniciador sin consola para el anfitrión Windows",
+  "timestamp": "2026-12-27T20:00:29Z",
   "count": 45,
   "tree": [
     {
@@ -89,8 +89,8 @@
       "path": "AMOC/WEBCLIENT/descargar.php",
       "mode": "100644",
       "type": "blob",
-      "sha": "d23dee6699175d85e796be0faa2af2046d50131e",
-      "sha256": "c2c61f0f4a34867c1de7c3290cbbb69912bb3e7ab427a28dbea0af24fba7dc31"
+      "sha": "62059edc5ff7a8d3827b29594357a131971a06db",
+      "sha256": "bbea6de98ce242489b64596a6122bbbc4a3227ca13b336e5b0fc0c335a771551"
     },
     {
       "path": "AMOC/WEBCLIENT/index.php",
