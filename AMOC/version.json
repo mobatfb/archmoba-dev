@@ -1,0 +1,307 @@
+{
+  "schema": 1,
+  "repository": "mobatfb/archmoba-dev",
+  "branch": "main",
+  "prefix": "AMOC/WEBCLIENT/",
+  "sha": "b1b76ca4457d696c8867ea07f1a8099d48ff851a",
+  "message": "AMOC: mostrar las tres versiones más recientes y desplegar el resto con Ver más",
+  "timestamp": "2026-12-27T05:26:20Z",
+  "count": 42,
+  "tree": [
+    {
+      "path": "AMOC/WEBCLIENT/README.md",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "8f05614ded9033d1a37e7c813c4af4b769510409",
+      "sha256": "fbe63f05404c83f119752382dc5e5b8444c6c90132b145c4270fc4a045519ad0"
+    },
+    {
+      "path": "AMOC/WEBCLIENT/assets/archivos.css",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "0f34de3d0f259c4f86cc8d54cffe4143f6ca2c11",
+      "sha256": "3990d9fbbaf7ced809a6e37595d31ccd0ea8d577299bbe76b42d2e040303da8a"
+    },
+    {
+      "path": "AMOC/WEBCLIENT/assets/arte-003b.css",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "a39bf810fa46295242d9922d1c27bacc481149af",
+      "sha256": "422d417668bd647f33cbc37d31a1778ae8657b50bb7e6e62dc86394849c75fb3"
+    },
+    {
+      "path": "AMOC/WEBCLIENT/assets/camara-voz.webp",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "f7fb37212771474365ba3a05261ec4d1ec770599",
+      "sha256": "1eb37028fedecdad91f75a206eb720fb972f22c1208a12078306e3e1116e83fd"
+    },
+    {
+      "path": "AMOC/WEBCLIENT/assets/camara.css",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "b396822d79acf6106c907001ff6098b994bfaa92",
+      "sha256": "99247b889901278be0c2e7402288c83ee24b3951d32f2f7e6ba82b398da83bd5"
+    },
+    {
+      "path": "AMOC/WEBCLIENT/assets/cliente-003b.css",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "e2ab49e61e70bdfbe98ad59b072f51cd8883ddee",
+      "sha256": "d5c26d916d660ec4fab56efe9515298c830d09365120ae75030b1db669c9b09d"
+    },
+    {
+      "path": "AMOC/WEBCLIENT/assets/oscuro.css",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "ac2ae8b5f4261099582c7b677df3ab6abc2c1de5",
+      "sha256": "5c66ad2a52297ff36e17dc148525671f11e3e87e6a9e02d36f63de87177837d0"
+    },
+    {
+      "path": "AMOC/WEBCLIENT/assets/remoto.css",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "a3da0a98df9124c4048070d2b5a324b8836ff61d",
+      "sha256": "02a89d5c1154ff46ca8ed9a5294cb98ee8a100d99c2cc0f354799323d47620cb"
+    },
+    {
+      "path": "AMOC/WEBCLIENT/canal.php",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "7a007584dd54ecde7e2b965c1c0fbe6416de630a",
+      "sha256": "8b1e0b2190dd7aa4b79bbaa877bd66d5633ba6dae4add286d8fd2007c4f2dcc2"
+    },
+    {
+      "path": "AMOC/WEBCLIENT/cuenta.php",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "7ffc113cdc63c6b83622d39f670dc1094f28d479",
+      "sha256": "3280761c0f3ae2c3da0ebf5bd593fc8aa1fd994f00c3ee7adb35972434af4c1b"
+    },
+    {
+      "path": "AMOC/WEBCLIENT/descargar.php",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "a58ff1f11775a43f30f868596d9e770723ac0349",
+      "sha256": "cc5e6f349fe416238effcc690ce3148f4beccf11870b291f51df8fb0fd1f6fd3"
+    },
+    {
+      "path": "AMOC/WEBCLIENT/index.php",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "73732c7126cf00ea23cae13f64f9c6cce42bc01e",
+      "sha256": "9f0b94726232fc94327159bc57c5cf96c3cca6977e7a9d633b99428cf0357c67"
+    },
+    {
+      "path": "AMOC/WEBCLIENT/js/archivos.js",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "69694de0c9a84436e5194d92b9b9c67d7405acdc",
+      "sha256": "ad08f3ad5ec9637800f6d3a5ee5c170d54907a42fd521524c8e030509ad28a29"
+    },
+    {
+      "path": "AMOC/WEBCLIENT/js/camara.js",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "f879cab7d00c8535b8789e1a23dcd293fc3ab05b",
+      "sha256": "dc3533be9759af54374dfb6fbfcb8bc6a2e12c88eff08b9f819d0a2072b90118"
+    },
+    {
+      "path": "AMOC/WEBCLIENT/js/canal.js",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "24525fc7613a951dda6b13b411f62f8bd20396e3",
+      "sha256": "47b49b89d3a7affeedec4b3d09a40c053b45cc05c0e3ad0c79d25632baf18b91"
+    },
+    {
+      "path": "AMOC/WEBCLIENT/js/cliente.js",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "ae08d7406c8b748b59b4ddf87c161e76406bf28a",
+      "sha256": "17b1ee3db28b727065c9ad5045d32c6f964cf45ab9798ba97a016f67f7b515c5"
+    },
+    {
+      "path": "AMOC/WEBCLIENT/js/cuenta.js",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "9268ec40a9d8050b94c910b9edb0562bd2ee2b46",
+      "sha256": "7ed2b7bf500eee2c863b3aea9cea6f8e213861c6984c218005535942ce9a47c6"
+    },
+    {
+      "path": "AMOC/WEBCLIENT/js/documentos.js",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "c5839bc2c36657e064c172dd0c6ba0f509f10c8f",
+      "sha256": "429f8b9db629b6b9087ca56c4d5b6b6e6dcd679ab81a145b15b07f8f455b0bd4"
+    },
+    {
+      "path": "AMOC/WEBCLIENT/js/mando.js",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "717074963081284da62d48feb144d95929c733a3",
+      "sha256": "d88ce610a9a3404199b1099f5aaf704e1f1f8ec8818b7099d5de93d47c03514b"
+    },
+    {
+      "path": "AMOC/WEBCLIENT/js/mouse.js",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "f5f984b1b94601453e263c78ff7cfbb351323482",
+      "sha256": "39aca85fb0c293172e23724917f235d103eae8162cd85f28c06aaa6f2c9a1140"
+    },
+    {
+      "path": "AMOC/WEBCLIENT/js/pantalla.js",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "54b3d8ddd147d2dbb49a8996a6880b9d85a2aa0e",
+      "sha256": "78e39b2232022bbc1759ca3312abc0b325df08a9fe1a1056330ceacadaa7b5af"
+    },
+    {
+      "path": "AMOC/WEBCLIENT/js/perfiles.js",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "7359eb17bddb3e71adbd83c616b03ac6250c3227",
+      "sha256": "de9903bff466996be368f2c9c35f507668f7dc9c1031c2e575fae6ff9f10bbee"
+    },
+    {
+      "path": "AMOC/WEBCLIENT/js/preferencias.js",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "cd399763db0361195fde7750e510ed7bf22efa9a",
+      "sha256": "b165edff10787efab785b083fe260c522f792acf5604c4cf7ea0467f8cc73e51"
+    },
+    {
+      "path": "AMOC/WEBCLIENT/js/pulsaciones.js",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "4bd41d5ca31d2d6acf7c58d92ea2c2381696e255",
+      "sha256": "d12bd6aa325a2444047bc2324fcc03bff9a8d6cd94f60256367f7c9874b6d5b6"
+    },
+    {
+      "path": "AMOC/WEBCLIENT/js/remoto.js",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "ee6c0bd1bd60cf9c1f766141e91a5e1e4703c787",
+      "sha256": "7f46ff38453d3835afecd363503e1931980e88bca4b1f190453aaf000673ea2c"
+    },
+    {
+      "path": "AMOC/WEBCLIENT/js/smart.js",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "1e3b41af7827ccf39ea8c40b4a1e4921ed59ba68",
+      "sha256": "b7a9cfc5c41135c9b8efb125421a2089daf9d2700d81069d0e671af692d8b3a7"
+    },
+    {
+      "path": "AMOC/WEBCLIENT/js/teclado.js",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "6db7b6db6eb785c3eb175f114235e224553caf75",
+      "sha256": "87c68bbce2b6445e90d1f4a3dee21ff3193c893f2d8cdef6b6bee9a705b2c3fd"
+    },
+    {
+      "path": "AMOC/WEBCLIENT/js/voz.js",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "02f00574480837e3411e3f13d905867199277e9c",
+      "sha256": "c68b76bccde49831a73dce82d7cbd2bf3cb3fbae1194f7137b283ec978864461"
+    },
+    {
+      "path": "AMOC/WEBCLIENT/paneles/acceso.php",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "a32088d24ea77a0b8dbafa75d2d287ed12d6f920",
+      "sha256": "abbda3063c54f5c88866bb59f245eb88a8f78653feefc78ce9a4e76f755e4c92"
+    },
+    {
+      "path": "AMOC/WEBCLIENT/paneles/ajustes.php",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "634218e1e5bb938d1e729c0ede6b81c78475bba1",
+      "sha256": "4de1cb8c751e0655af6cdbe320e3f979cd2c7afcbba63fb331ddbf6852e2fdb7"
+    },
+    {
+      "path": "AMOC/WEBCLIENT/paneles/archivos.php",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "6b6884769084e47e0f66f46605edb40a85659e01",
+      "sha256": "ac0bd269c83586ddffa37005ba88dd83407ad94f10ebacf3eef4d7bf5ddbe789"
+    },
+    {
+      "path": "AMOC/WEBCLIENT/paneles/camara.php",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "771e4a1f3ae03721b229c657338487a08fcfaaca",
+      "sha256": "9da23702971c6a119fc16ef775e8fbb1953f2c9353f0486c27a29bdd45784ce0"
+    },
+    {
+      "path": "AMOC/WEBCLIENT/paneles/inicio.php",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "03cd29899260c5d56596a5f101ca58ec1690c943",
+      "sha256": "5793ccc14a7af5b3de9ca3dc372f9a3c4fa6bd644450baf13bd78166b54af888"
+    },
+    {
+      "path": "AMOC/WEBCLIENT/paneles/mando.php",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "136230e95fff33c20d3b41d11db825a9357fbdef",
+      "sha256": "4d55b9372852b9018f03b1e07f192b23e62be6a7477e8ac8be09bfd84625930f"
+    },
+    {
+      "path": "AMOC/WEBCLIENT/paneles/mouse.php",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "5c4a64ae5b2a8d88d85293f52663f3887e6cbeb3",
+      "sha256": "e36888230bf9e6db85ce1a1d7546baa581128c3166c4b70df078dfcde267b24f"
+    },
+    {
+      "path": "AMOC/WEBCLIENT/paneles/perfiles.php",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "af966369509fc4c6e4c9c3ddfe6c8a53903c169d",
+      "sha256": "07b7acb2d639fd5aaecbf99eaece06ac604e36f55bd5ac018974db1820be2f91"
+    },
+    {
+      "path": "AMOC/WEBCLIENT/paneles/remoto.php",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "e2e489f1056758803e688b9711fa4eb0d1bbced7",
+      "sha256": "03f57b9fc5687d46e306f74b25b663e56ca1904102f9b5d118fe740559d515db"
+    },
+    {
+      "path": "AMOC/WEBCLIENT/paneles/teclado.php",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "9ce26d5aed4e841912abf091c80df55413802a0e",
+      "sha256": "87eee479c8bbda8279830b5fc76429c8173bed5fd3fd2e004dbdb735824397e2"
+    },
+    {
+      "path": "AMOC/WEBCLIENT/paneles/ui.php",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "3cdf5bfbb8cbdea2674971ee7680fb9cf3969387",
+      "sha256": "f3548225c023a4e0ba9305aa85638bbcaae7518f8fdc11b8a53161f3e68d592b"
+    },
+    {
+      "path": "AMOC/WEBCLIENT/php/base.php",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "88038c17629801252133cec2b5bedc037f24173c",
+      "sha256": "32d0d8041fffc181540758c7c9a6a7bf6fbb4aca31fb6d59c0a22b7328cbb0aa"
+    },
+    {
+      "path": "AMOC/WEBCLIENT/php/config.php",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "1a4972dd696389c44309075885aa133c92ad0f0b",
+      "sha256": "bb4c5968da7867baf5cc7c304d187d1a6b2f3a4a56a5b4d9cf0bf034c6d07152"
+    },
+    {
+      "path": "AMOC/WEBCLIENT/update.php",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "e965b27d3d0dfabdcf5417f7222d122cd802fa5f",
+      "sha256": "f6b5ef0b1c8c39c92b537b649e8e04b4bc1eb31d486b3f736747678f13dde42d"
+    }
+  ],
+  "truncated": false
+}
