@@ -336,6 +336,16 @@ function versionsFolder(): string {
     check(@mkdir(ROOT.'/versions/'.$name,0700),'No se pudo crear la carpeta con fecha y hora.');
     return $name;
 }
+function latestUpdate(string $dir,array $batches): string {
+    // El historial ya viene ordenado del más reciente al más antiguo.
+    foreach ($batches as $row) {
+        $index=versionMeta($dir,$row[3]);
+        if (is_file($index) && (readState($index)['reason']??'')==='Versión instalada') {
+            return basename($row[3]);
+        }
+    }
+    return '';
+}
 function deleteVersion(string $dir,string $base): void {
     $lot=basename($base);
     check(dirname($base)===ROOT.'/versions' && realpath($base)===$base &&
@@ -556,8 +566,11 @@ function publish(string $dir, string $ref, string $prefix, array $changes, strin
             foreach ($moves as $name=>$path) $retired[$name]=[$path,$changes[$name][0]];
             $lot=snapshot($dir,$web,'Versión instalada',$target,$retired);
             $target['lot']=$lot;
+            $target['latestLot']=$lot;
         } else {
             $target['lot']=basename($source);
+            $previousState=is_file($dir.'/installed.json')?readState($dir.'/installed.json'):[];
+            $target['latestLot']=$previousState['latestLot']??latestUpdate($dir,versionList());
         }
         saveFile($dir.'/installed.json',json_encode($target,JSON_THROW_ON_ERROR));
         return $id;
@@ -664,8 +677,10 @@ try {
         $notice=$_SESSION['notice']??'';
         unset($_SESSION['notice']);
         $active=activeVersion($dir);
-        $installedLot=is_file($dir.'/installed.json')?(readState($dir.'/installed.json')['lot']??''):'';
+        $state=is_file($dir.'/installed.json')?readState($dir.'/installed.json'):[];
+        $installedLot=$state['lot']??'';
         $batches=versionList();
+        $latestLot=$state['latestLot']??latestUpdate($dir,$batches);
         if (in_array($action,['lock','unlock','remove'],true)) {
             $selected=field('batch');
             check(isset($batches[$selected]),'Versión no disponible.');
@@ -791,7 +806,7 @@ body{font-size:14px;padding-top:3vh}main{padding:18px}h1,.heading h1{font-size:1
 button,a{padding:10px;margin-top:12px;font-size:.88rem}
 .history .heading{margin-bottom:5px}.heading h1{margin:6px 0}
 .version{margin:9px 0;padding:10px 12px;border-radius:14px}.line{gap:6px}
-.stamp{font-size:.81rem}.stamp small,.actions,.commit,.commit[open] summary{font-size:.75rem}
+.stamp .latest{color:#6040b6}.stamp{font-size:.81rem;flex-wrap:wrap}.stamp small,.actions,.commit,.commit[open] summary{font-size:.75rem}
 .commit{margin-top:7px}.actions{gap:6px}.actions .ico,.restore{height:35px;border-radius:11px}
 .actions .ico{width:35px;font-size:1rem}.restore{font-size:.75rem;padding:0 8px}
 .erase{color:#ae2346}.erase:disabled{opacity:.35;cursor:not-allowed}
@@ -862,6 +877,7 @@ function showTree(array $nodes,string $prefix=''): void {
 <button type="button" class="ico" data-open="about" aria-label="Información del historial">ⓘ</button></div>
 <dialog id="about" aria-labelledby="helpTitle">
 <div class="heading"><h2 id="helpTitle">Sobre las versiones</h2><button class="ico" data-close aria-label="Cerrar">×</button></div>
+<p><b>Activa</b> indica la versión en uso. <b>Actual</b> identifica la última actualización instalada desde GitHub.</p>
 <p>Cada versión incluye todos los archivos administrados del cliente, incluso los que no cambiaron. La configuración local, los datos, las credenciales y el actualizador quedan fuera.</p>
 <p>La carpeta <code>removed/</code> contiene los archivos retirados. Puedes descargarlos por separado. No se incluyen en el ZIP del cliente ni se reactivan al restaurar.</p>
 <p>Usa 🔓 para proteger una versión y 🔒 para desbloquearla. La versión instalada nunca se puede eliminar.</p>
@@ -873,6 +889,9 @@ $full=dirname($base)===ROOT.'/versions' && is_file(versionMeta($dir,$base));
 $meta=$full?readState(versionMeta($dir,$base)):[];
 $current=$full && basename($base)===$active;
 $installed=$full && basename($base)===($installedLot??'');
+$latest=$full && basename($base)===($latestLot??'');
+$status=$current ? ($latest?'Activa · Actual':'Activa · No actual')
+    : ($installed?'Instalada · Modificada':($latest?'Actual · No activa':($full?'Anterior':'Parcial')));
 $locked=!empty($meta['locked']);
 $revision=$full?hash_file('sha256',versionMeta($dir,$base)):'';
 $n++;
@@ -886,7 +905,7 @@ foreach ($files as $path=>$size) {
 ?>
 <section class="version">
 <div class="line">
-<div class="stamp"><b class="<?=$current?'ok':''?>"><?=$current?'Actual':($full?'Anterior':'Parcial')?></b><small><?=h($label)?></small></div>
+<div class="stamp"><b class="<?=$current?'ok':($latest?'latest':'')?>"><?=h($status)?></b><small><?=h($label)?></small></div>
 <div class="actions"><span><?=count($files)?> archivos</span>
 <button class="ico" type="button" data-open="files<?=$n?>" aria-label="Explorar versión <?=h($label)?>" title="Explorar archivos">📂</button>
 <form method="post" action="update.php">
