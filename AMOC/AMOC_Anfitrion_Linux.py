@@ -842,15 +842,89 @@ def preparar_llavero_linux():
             + "\n\nLa conexión seguirá disponible, pero la cuenta podría no guardarse.")
 
 
+def preparar_audio_linux():
+    """Prepara PortAudio y sounddevice usando el Python del anfitrión."""
+    from tkinter import messagebox
+
+    def disponible():
+        try:
+            import sounddevice
+            return True, ""
+        except (ImportError, OSError) as exc:
+            return False, str(exc)
+
+    listo, detalle = disponible()
+    if listo:
+        return
+    try:
+        ct.CDLL("libportaudio.so.2")
+        falta_portaudio = False
+    except OSError:
+        falta_portaudio = True
+
+    if falta_portaudio:
+        if not shutil.which("apt-get") or not shutil.which("pkexec"):
+            messagebox.showwarning("OmniControl · Audio",
+                "Falta PortAudio. Se necesita apt-get, pkexec y autorización de administrador "
+                "para instalar libportaudio2. La cámara seguirá disponible.")
+            return
+        if not messagebox.askyesno("OmniControl · Audio",
+                "Falta PortAudio, necesario para la voz. ¿Instalar libportaudio2? "
+                "Linux solicitará autorización de administrador."):
+            return
+        try:
+            for comando in (["pkexec", "apt-get", "update"],
+                            ["pkexec", "apt-get", "install", "-y", "libportaudio2"]):
+                resultado = subprocess.run(comando, stdin=subprocess.DEVNULL,
+                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                    encoding="utf-8", errors="replace", timeout=600)
+                if resultado.returncode:
+                    raise OSError("La instalación fue cancelada o no se autorizó.")
+            ct.CDLL("libportaudio.so.2")
+        except (OSError, subprocess.SubprocessError) as exc:
+            messagebox.showwarning("OmniControl · Audio",
+                "No se pudo preparar PortAudio. " + str(exc))
+            return
+
+    # Si el módulo no puede importarse, instalarlo en el entorno que utilizará
+    # el anfitrión; no es suficiente comprobar solo que existe el paquete.
+    listo, detalle = disponible()
+    if not listo:
+        if not messagebox.askyesno("OmniControl · Audio",
+                "Para activar la voz falta el módulo Python sounddevice. "
+                "¿Instalarlo en el entorno privado de OmniControl?"):
+            return
+        try:
+            instalar_paquetes(["sounddevice"])
+            # Un proceso limpio cargará el paquete recién instalado.
+            if not PYTHON.is_file():
+                raise OSError("No se encontró el Python del entorno privado.")
+            entorno = dict(os.environ, AMOC_AUDIO_REINICIO=str(os.getpid()))
+            os.execve(str(PYTHON), [str(PYTHON), str(PROGRAMA)], entorno)
+        except (OSError, subprocess.SubprocessError) as exc:
+            messagebox.showwarning("OmniControl · Audio",
+                "No se pudo instalar sounddevice. Revisa la conexión y el entorno Python. " + str(exc))
+
+
 def preparar_al_abrir():
     # El diálogo compartido ya comprueba los módulos y cloudflared antes de
     # crear una ventana. Tras instalar, cargar las bibliotecas en un proceso limpio.
-    if os.environ.pop("AMOC_LINUX_REINICIO", "") != str(os.getpid()):
+    reinicio_audio = os.environ.pop("AMOC_AUDIO_REINICIO", "") == str(os.getpid())
+    if os.environ.pop("AMOC_LINUX_REINICIO", "") != str(os.getpid()) and not reinicio_audio:
         preparar_llavero_linux()
         am.preparar_dependencias()
         if PYTHON.is_file() and Path(sys.prefix) != ENTORNO:
             entorno = dict(os.environ, AMOC_LINUX_REINICIO=str(os.getpid()))
             os.execve(str(PYTHON), [str(PYTHON), str(PROGRAMA)], entorno)
+    if not reinicio_audio:
+        preparar_audio_linux()
+    else:
+        try:
+            import sounddevice
+        except (ImportError, OSError) as exc:
+            from tkinter import messagebox
+            messagebox.showwarning("OmniControl · Audio",
+                "La voz aún no está disponible. Revisa PortAudio y sounddevice. " + str(exc))
     try:
         from cryptography.hazmat.primitives.ciphers.aead import AESGCM
         from PIL import ImageGrab
