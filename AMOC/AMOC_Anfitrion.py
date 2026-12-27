@@ -20,7 +20,8 @@ El control se cierra al salir del panel o detener el túnel.
 El icono pausa el control. El menú contextual permite terminar la sesión.
 Archivos usa cryptography y muestra ubicaciones y unidades locales accesibles.
 Cámara y Voz requiere autorización local por sesión.
-Omni IA usa Qwen local con Ollama y guarda los mensajes por cuenta en SQLite con protección de Windows.
+Omni IA guarda un hilo cronológico por cuenta en SQLite, con protección de Windows.
+Los chats son secciones de presentación. Con la memoria activa se continúa el hilo de la cuenta.
 La pestaña Enlace muestra la URL al generarse. La luz verde requiere tanto
 la confirmación de AM Link como la respuesta del anfitrión por el enlace.
 """
@@ -1226,9 +1227,8 @@ def seleccionar_ia(filas, consulta, limite, cancelado):
     return [texto for _,texto in sorted(elegidos,reverse=True)]
 
 
-# Recuperación contextual: los mensajes del asistente solo sirven para identificar
-# qué pregunta estaba contestando el usuario y qué aclaración quedó abierta.
-# No se consideran por sí solos una fuente de hechos sobre la persona.
+# Las respuestas del asistente aportan preguntas, aclaraciones y borradores.
+# Los hechos personales deben proceder de las intervenciones del usuario.
 TEMAS_CONTEXTO_IA = {
     "nombre": r"\b(?:nombre|apodo|(?:me|te) llam(?:o|as)|(?:me|te) llam(?:an|aban)|como llamarte|como llamarme)\b",
     "origen": r"\b(?:soy de|eres de|(?:de donde|de que pais|de que ciudad|de que provincia) (?:soy|eres|vengo|vienes)|(?:pais|lugar|ciudad) de origen|nacionalidad|naci en|naciste en)\b",
@@ -1350,95 +1350,114 @@ def etiquetas_hecho_ia(texto):
 
 def candidatos_dialogo_ia(filas, cancelado):
     """Evidencias derivadas de turnos completos; se conserva la relación entre pregunta y respuesta."""
-    por_chat = {}
+    grupo = []
     for fila in filas:
         if cancelado.is_set():
             return [], []
-        por_chat.setdefault(fila[1],[]).append(fila)
+        grupo.append(fila)
     hechos, tareas, cierres = [], [], []
-    for chat, grupo in por_chat.items():
-        anterior = None
-        tarea = None
-        def guardar_tarea():
-            if tarea:
-                tareas.append(tarea)
-        for numero, _, usuario, respuesta, interrumpido in reversed(grupo):
-            if cancelado.is_set():
-                return [], []
-            if usuario is None:
-                # Un turno privado/sensible separa el diálogo compartible.
-                guardar_tarea()
-                tarea = anterior = None
-                continue
-            n = normal_ia(usuario)
-            pregunta = aclaracion_ia(respuesta)
-            previa = aclaracion_ia(anterior[2]) if anterior else ""
-            cerrada = bool(R_CERRAR_IA.search(n) or (tarea and n.strip(".! ") in ("listo","gracias","perfecto, gracias","eso es todo","de acuerdo, gracias") and not tarea["pregunta"]))
-            nueva = solicitud_ia(usuario)
-            if R_CERRAR_IA.search(n) and not tarea:
-                palabras_cierre, temas_cierre = terminos_contexto_ia(usuario)
-                palabras_cierre -= {"termine","terminamos","terminado","finalizado","completado","listo","lista","gracias","acabe","acabamos","hice","hicimos","quedo","cancela"}
-                if palabras_cierre or temas_cierre:
-                    cierres.append((numero,palabras_cierre,temas_cierre))
-            # Cuando se pide expresamente continuar, la consulta no crea una nueva tarea.
-            if nueva and tarea and previa and len(usuario)<160 and not set(terminos_contexto_ia(usuario)[0]) & set(terminos_contexto_ia(tarea["solicitud"])[0]):
-                # Una instrucción breve a modo de aclaración puede completar el encargo.
-                nueva = False
-            if nueva:
-                guardar_tarea()
-                tarea = {"numero":numero,"inicio":numero,"chat":chat,"solicitud":usuario[:240],
-                         "detalles":[],"pregunta":"","estado":"incierto"}
-            elif cerrada and tarea:
-                tarea["estado"] = "cerrada"
-                tarea["numero"] = numero
-                guardar_tarea()
-                tarea = None
-            elif tarea and intencion_memoria_ia(usuario) in ("nombre","origen","residencia","perfil","entidad","pendientes"):
-                # Una consulta distinta no cambia el estado del encargo anterior.
-                guardar_tarea()
-                tarea = None
-            elif tarea and intencion_memoria_ia(usuario)=="normal":
-                # Conservar respuestas breves vinculadas a la pregunta previa, no a un tema suelto.
-                if previa and "?" not in usuario and "¿" not in usuario and len(usuario)<=360:
-                    detalle = ("Pregunta previa de Omni IA: " + previa[:150] +
-                               " Respuesta del usuario: " + usuario[:160])
-                    tarea["detalles"].append(detalle)
-                elif not ("?" in usuario or "¿" in usuario):
-                    tarea["detalles"].append("Usuario añadió: " + usuario[:160])
-                tarea["detalles"] = tarea["detalles"][-6:]
-            if tarea and (nueva or intencion_memoria_ia(usuario)=="normal"):
-                continuaba = tarea["estado"]=="pendiente"
-                # Un acuse breve o una promesa de redactar no equivalen a una entrega.
-                respuesta_n = normal_ia(respuesta)
-                acuse = bool(re.match(r"^(?:perfecto|entendido|de acuerdo|bien|claro|muy bien|excelente|entonces|voy a|redactare|preparare|necesito|falta|anotado)\b",respuesta_n))
-                entrega = bool(re.search(r"\b(?:estimad[oa]|querid[oa]|atentamente|saludos cordiales|asunto:)\b",respuesta_n))
-                tarea["numero"] = numero
-                tarea["pregunta"] = pregunta
-                tarea["estado"] = ("pendiente" if pregunta or interrumpido or R_PENDIENTE_IA.search(n)
-                                   or (continuaba and acuse and not entrega and len(respuesta)<200)
-                                   else "sin confirmar")
-            es_pregunta = (intencion_memoria_ia(usuario)!="normal" or "?" in usuario or "¿" in usuario
-                           or bool(re.match(r"^(?:quien|quienes|cual|cuales|cuanto|cuantos|donde|cuando|que (?:es|son|hace)|como)\b",n)))
-            dato = dato_ia(usuario)
-            if dato and not nueva and not es_pregunta and not cerrada:
-                texto,tags = dato
-                hechos.append({"numero":numero,"texto":"Usuario: "+texto[:260],
-                    "tags":tags|etiquetas_hecho_ia(texto),"tipo":"hecho","ancla":"",
-                    "tarea":tarea["inicio"] if tarea else None})
-            # Una respuesta como 'yo mismo', 'Ecuador' o 'mi hermano' requiere la pregunta.
-            if previa and 1<=len(usuario)<=360 and not es_pregunta and not nueva and not cerrada:
-                tags = temas_contexto_ia(previa) | etiquetas_hecho_ia(usuario)
-                if n.strip(" .!¡") in ("si","no","ok","vale","bien","perfecto","no se","no recuerdo","no quiero decirlo"):
-                    tags -= {"nombre","origen","residencia"}
-                ancla = tarea["solicitud"] if tarea else (anterior[1][:160] if anterior else "")
-                if ancla:
-                    tags |= temas_contexto_ia(ancla) - {"nombre","origen","residencia","persona"}
-                texto = ("Encargo: "+ancla[:140].rstrip(".")+". " if ancla and not tags & {"nombre","origen","residencia","persona"} else "")
-                texto += "Omni IA preguntó: "+previa[:180]+" Usuario respondió: "+usuario[:180]
-                hechos.append({"numero":numero,"texto":texto,"tags":tags,"tipo":"dialogo","ancla":ancla,
-                    "tarea":tarea["inicio"] if tarea else None})
-            anterior = (numero,usuario,respuesta)
-        guardar_tarea()
+    # El número del turno define el orden incluso al volver a una sección más antigua.
+    anterior = None
+    tarea = None
+    def guardar_tarea():
+        if tarea:
+            tareas.append(tarea)
+    for numero, chat, usuario, respuesta, interrumpido in reversed(grupo):
+        if cancelado.is_set():
+            return [], []
+        if usuario is None:
+            # Un turno privado/sensible separa el diálogo compartible.
+            guardar_tarea()
+            tarea = anterior = None
+            continue
+        n = normal_ia(usuario)
+        pregunta = aclaracion_ia(respuesta)
+        previa = aclaracion_ia(anterior[2]) if anterior else ""
+        cerrada = bool(R_CERRAR_IA.search(n) or (tarea and n.strip(".! ") in ("listo","gracias","perfecto, gracias","eso es todo","de acuerdo, gracias") and not tarea["pregunta"]))
+        nueva = solicitud_ia(usuario)
+        # Un cambio de asunto o un dato personal independiente no responden a la
+        # última aclaración y tampoco dan por terminado un encargo pendiente.
+        intencion = intencion_memoria_ia(usuario)
+        independiente = (intencion in ("nombre","origen","residencia","perfil","entidad","pendientes")
+                         or bool(etiquetas_hecho_ia(usuario) & {"nombre","origen","residencia","proyecto","equipo"})
+                         or bool(re.match(r"^(?:hola|buenos dias|buenas tardes|otro tema|cambiando de tema)\b",n))
+                         or (intencion=="normal" and not nueva and ("?" in usuario or "¿" in usuario)))
+        if intencion in ("pendientes","retomar","destinatario") and tarea and pregunta:
+            # Una pregunta sobre el propio encargo puede llevar a la siguiente aclaración.
+            relacionadas = terminos_contexto_ia(tarea["solicitud"])[0] & terminos_contexto_ia(usuario)[0]
+            if intencion in ("pendientes","destinatario") or relacionadas:
+                independiente = False
+        if independiente and not cerrada:
+            guardar_tarea()
+            tarea = None
+            if not (temas_contexto_ia(previa) & etiquetas_hecho_ia(usuario)):
+                previa = ""
+                anterior = None
+        if R_CERRAR_IA.search(n) and not tarea:
+            palabras_cierre, temas_cierre = terminos_contexto_ia(usuario)
+            palabras_cierre -= {"termine","terminamos","terminado","finalizado","completado","listo","lista","gracias","acabe","acabamos","hice","hicimos","quedo","cancela"}
+            if palabras_cierre or temas_cierre:
+                cierres.append((numero,palabras_cierre,temas_cierre))
+        # Una petición nueva, en cualquier sección, empieza otro encargo.
+        if nueva and tarea and previa and re.match(r"^(?:hazl[oa]|escribel[oa]|redactal[oa]|que sea)\b",n):
+            nueva = False
+        if nueva:
+            guardar_tarea()
+            tarea = {"numero":numero,"inicio":numero,"chat":chat,"solicitud":usuario[:240],
+                     "detalles":[],"pregunta":"","estado":"incierto"}
+        elif cerrada and tarea:
+            tarea["estado"] = "cerrada"
+            tarea["numero"] = numero
+            guardar_tarea()
+            tarea = None
+        elif tarea and intencion=="normal":
+            # Conservar respuestas breves vinculadas a la pregunta previa, no a un tema suelto.
+            if previa and "?" not in usuario and "¿" not in usuario and len(usuario)<=360:
+                detalle = ("Pregunta previa de Omni IA: " + previa[:150] +
+                           " Respuesta del usuario: " + usuario[:160])
+                tarea["detalles"].append(detalle)
+            elif not ("?" in usuario or "¿" in usuario):
+                tarea["detalles"].append("Usuario añadió: " + usuario[:160])
+            tarea["detalles"] = tarea["detalles"][-6:]
+        if tarea and (nueva or intencion=="normal"):
+            continuaba = tarea["estado"]=="pendiente"
+            # Un acuse breve o una promesa de redactar no equivalen a una entrega.
+            respuesta_n = normal_ia(respuesta)
+            acuse = bool(re.match(r"^(?:perfecto|entendido|de acuerdo|bien|claro|muy bien|excelente|entonces|voy a|redactare|preparare|necesito|falta|anotado)\b",respuesta_n))
+            entrega = bool(re.search(r"\b(?:estimad[oa]|querid[oa]|atentamente|saludos cordiales|asunto:)\b",respuesta_n))
+            tarea["numero"] = numero
+            tarea["pregunta"] = pregunta
+            if respuesta and not interrumpido and not pregunta and len(respuesta)>80:
+                tarea["borrador"] = respuesta
+            tarea["estado"] = ("pendiente" if pregunta or interrumpido or R_PENDIENTE_IA.search(n)
+                               or (continuaba and acuse and not entrega and len(respuesta)<200)
+                               else "sin confirmar")
+        es_pregunta = (intencion!="normal" or "?" in usuario or "¿" in usuario
+                       or bool(re.match(r"^(?:quien|quienes|cual|cuales|cuanto|cuantos|donde|cuando|que (?:es|son|hace)|como)\b",n)))
+        dato = dato_ia(usuario)
+        if dato and not nueva and not es_pregunta and not cerrada:
+            texto,tags = dato
+            hechos.append({"numero":numero,"texto":"Usuario: "+texto[:260],
+                "tags":tags|etiquetas_hecho_ia(texto),"tipo":"hecho","ancla":"",
+                "tarea":tarea["inicio"] if tarea else None})
+        # Una respuesta como 'yo mismo', 'Ecuador' o 'mi hermano' requiere la pregunta.
+        if previa and 1<=len(usuario)<=360 and not es_pregunta and not nueva and not cerrada:
+            tags = temas_contexto_ia(previa) | etiquetas_hecho_ia(usuario)
+            # El nombre de un tercero (por ejemplo un destinatario) no identifica al titular.
+            if "nombre" in tags and "nombre" not in etiquetas_hecho_ia(usuario) and not re.search(
+                    r"\b(?:tu nombre|te llamas|como (?:quieres que te llame|puedo llamarte))\b",normal_ia(previa)):
+                tags.discard("nombre")
+            if n.strip(" .!¡") in ("si","no","ok","vale","bien","perfecto","no se","no recuerdo","no quiero decirlo"):
+                tags -= {"nombre","origen","residencia"}
+            ancla = tarea["solicitud"] if tarea else (anterior[1][:160] if anterior else "")
+            if ancla:
+                tags |= temas_contexto_ia(ancla) - {"nombre","origen","residencia","persona"}
+            texto = ("Encargo: "+ancla[:140].rstrip(".")+". " if ancla and not tags & {"nombre","origen","residencia","persona"} else "")
+            texto += "Omni IA preguntó: "+previa[:180]+" Usuario respondió: "+usuario[:180]
+            hechos.append({"numero":numero,"texto":texto,"tags":tags,"tipo":"dialogo","ancla":ancla,
+                "tarea":tarea["inicio"] if tarea else None})
+        anterior = (numero,usuario,respuesta)
+    guardar_tarea()
     # Si se informó explícitamente del cierre con el nombre de la tarea en otro chat,
     # no volver a presentarla como pendiente. No se atribuyen cierres genéricos a otros chats.
     for numero,pc,tc in sorted(cierres,key=lambda c:c[0]):
@@ -1464,9 +1483,9 @@ def recuperar_memoria_ia(filas, consulta, anteriores, limite, cancelado):
     if cancelado.is_set():
         return [],modo
     palabras,temas = terminos_contexto_ia(consulta)
-    # El turno anterior del chat actual resuelve referencias como '¿a quién va dirigida?'.
+    # El turno anterior del hilo resuelve referencias como '¿a quién va dirigida?'.
     # No se mezclan otros temas con las búsquedas de identidad.
-    if modo in ("destinatario","retomar","recordar","normal") and anteriores:
+    if modo in ("destinatario","retomar","recordar") and anteriores:
         for msg in anteriores[-4:]:
             if msg["role"]=="user":
                 texto = texto_memoria_ia(msg["content"],240)
@@ -1566,6 +1585,11 @@ def recuperar_memoria_ia(filas, consulta, anteriores, limite, cancelado):
                 txt+=". "+detalle
         if tarea["pregunta"] and len(txt)+len(tarea["pregunta"])<680:
             txt+=". Última aclaración solicitada: "+tarea["pregunta"]
+        if modo=="retomar" and tarea.get("borrador") and tarea_elegida == tarea["inicio"]:
+            borrador=tarea["borrador"]
+            # Cuando el borrador salió de la ventana reciente, recuperar su texto como tal.
+            if not any(m["role"]=="assistant" and borrador[:60] in m["content"] for m in anteriores):
+                txt += ". Borrador anterior de Omni IA (referencia): " + borrador[:760]
         candidatos.append((peso,tarea["numero"],txt))
     if modo!="pendientes":
         for h in hechos:
@@ -1652,6 +1676,8 @@ class HistorialIA:
                         UNIQUE(usuario_id, chat, turno))""")
                     db.execute("""CREATE INDEX IF NOT EXISTS idx_ia_historial
                         ON turnos(usuario_id, chat, numero)""")
+                    db.execute("""CREATE INDEX IF NOT EXISTS idx_ia_hilo
+                        ON turnos(usuario_id, numero)""")
                     db.execute("""CREATE TABLE IF NOT EXISTS memoria_ia (
                         usuario_id TEXT PRIMARY KEY, activa INTEGER NOT NULL DEFAULT 1,
                         desde INTEGER NOT NULL DEFAULT 0)""")
@@ -1735,49 +1761,21 @@ class HistorialIA:
             fila = db.execute("SELECT activa FROM memoria_ia WHERE usuario_id=?", (self.propietario,)).fetchone()
             return bool(fila[0]) if fila else True
 
-    def fuentes_ia(self, chat, cancelado):
-        # Leer solo preguntas de la misma cuenta. Las respuestas de Qwen no son datos personales.
-        # Páginas breves para no retener bloqueos SQLite mientras se consulta el modelo.
-        antes = self.cursor(None)
-        cache = self.indice_ram
-        while not cancelado.is_set():
-            with self.abrir() as db:
-                filas = db.execute("""SELECT t.numero, t.pregunta FROM turnos t
-                    LEFT JOIN memoria_ia m ON t.usuario_id=m.usuario_id
-                    WHERE t.usuario_id=? AND t.chat<>? AND t.numero<?
-                      AND COALESCE(m.activa,1)=1 AND t.numero>COALESCE(m.desde,0)
-                      AND t.respuesta IS NOT NULL
-                    ORDER BY t.numero DESC LIMIT 96""",(self.propietario,chat,antes)).fetchall()
-            if not filas:
-                return
-            for numero, dato in filas:
-                if cancelado.is_set():
-                    return
-                if numero not in cache:
-                    try:
-                        pregunta = self.leer(dato)
-                    except ErrorIA:
-                        continue
-                    cache[numero] = dato_ia(pregunta["content"]) if pregunta.get("compartir",True) else None
-                if cache[numero]:
-                    yield numero, cache[numero]
-            antes = filas[-1][0]
-            if len(filas)<96:
-                return
-
-    def fuentes_dialogo_ia(self, chat, cancelado):
+    def fuentes_dialogo_ia(self, cancelado, *, antes=None):
+        # La sección activa no limita el historial del usuario. La búsqueda acaba justo
+        # antes del turno que se está procesando para que nunca se recuerde a sí mismo.
         # La base existente ya contiene las dos partes de cada turno, protegidas por DPAPI.
         # Se respeta la cuenta, el interruptor de memoria y la frontera de "Olvidar lo anterior".
         # El historial visible y el de recuerdos siguen siendo independientes.
-        antes = self.cursor(None)
+        antes = self.cursor(antes)
         cache = self.indice_ram
         while not cancelado.is_set():
             with self.abrir() as db:
                 filas = db.execute("""SELECT t.numero,t.chat,t.pregunta,t.respuesta FROM turnos t
                     LEFT JOIN memoria_ia m ON t.usuario_id=m.usuario_id
-                    WHERE t.usuario_id=? AND t.chat<>? AND t.numero<?
+                    WHERE t.usuario_id=? AND t.numero<?
                       AND COALESCE(m.activa,1)=1 AND t.numero>COALESCE(m.desde,0)
-                    ORDER BY t.numero DESC LIMIT 96""",(self.propietario,chat,antes)).fetchall()
+                    ORDER BY t.numero DESC LIMIT 96""",(self.propietario,antes)).fetchall()
             if not filas:
                 return
             for numero, origen, p, r in filas:
@@ -1805,6 +1803,62 @@ class HistorialIA:
             if len(filas)<96:
                 return
 
+    def contexto_reciente(self, t, consulta):
+        """Reconstituye pares reales en orden global, sin modificar las vistas de cada sección."""
+        saldo = 4000 - len(consulta)
+        pares = []
+        antes = t.numero
+        while saldo >= 120 and len(pares)<12 and not t.cancelado.is_set():
+            with self.abrir() as db:
+                if t.compartir:
+                    filas = db.execute("""SELECT t.numero,t.chat,t.pregunta,t.respuesta
+                        FROM turnos t LEFT JOIN memoria_ia m ON m.usuario_id=t.usuario_id
+                        WHERE t.usuario_id=? AND t.numero<? AND t.respuesta IS NOT NULL
+                          AND COALESCE(m.activa,1)=1 AND t.numero>COALESCE(m.desde,0)
+                        ORDER BY t.numero DESC LIMIT 24""",(self.propietario,antes)).fetchall()
+                else:
+                    # Con la memoria desactivada el usuario conserva el contexto de la sección abierta.
+                    filas = db.execute("""SELECT numero,chat,pregunta,respuesta FROM turnos
+                        WHERE usuario_id=? AND chat=? AND numero<? AND respuesta IS NOT NULL
+                        ORDER BY numero DESC LIMIT 24""",(self.propietario,t.chat,antes)).fetchall()
+            for numero,origen,p,r in filas:
+                if t.cancelado.is_set():
+                    return []
+                try:
+                    pregunta = self.leer(p)
+                    respuesta = self.leer(r)
+                except ErrorIA:
+                    continue
+                if respuesta.get("nota") and not respuesta.get("limitado"):
+                    continue
+                u,a = pregunta.get("content",""),respuesta.get("content","")
+                if not u or not a:
+                    continue
+                if t.compartir:
+                    if not pregunta.get("compartir",True) or R_NO_MEMORIA_IA.search(normal_ia(u)):
+                        continue
+                    # Un bloque de código puede continuar en otra sección. Se conservan
+                    # los filtros de datos sensibles aunque haya formato Markdown.
+                    if origen != t.chat and (OMITIR_IA.search(normal_ia(u).replace("```"," "))
+                                             or OMITIR_IA.search(normal_ia(a).replace("```"," "))):
+                        continue
+                costo = len(u)+len(a)+72
+                if costo>saldo:
+                    if pares or saldo<240:
+                        return pares
+                    # Conservar la petición y el final del último borrador o pregunta.
+                    u = u[:min(900,(saldo-72)//3)]
+                    a = a[-(saldo-len(u)-72):]
+                    costo = saldo
+                pares.insert(0,(origen,[{"role":"user","content":u},{"role":"assistant","content":a}]))
+                saldo -= costo
+                if len(pares)>=12 or saldo<120:
+                    return pares
+            if len(filas)<24:
+                break
+            antes = filas[-1][0]
+        return pares
+
     def iniciar(self, t, pregunta):
         with self.abrir() as db:
             db.execute("BEGIN IMMEDIATE")
@@ -1812,8 +1866,9 @@ class HistorialIA:
             # Un turno enviado con la memoria desactivada no se comparte al reactivarla.
             if not t.compartir:
                 pregunta = dict(pregunta, compartir=False)
-            db.execute("""INSERT INTO turnos(usuario_id,chat,turno,pregunta) VALUES(?,?,?,?)""",
+            insercion = db.execute("""INSERT INTO turnos(usuario_id,chat,turno,pregunta) VALUES(?,?,?,?)""",
                        (self.propietario,t.chat,t.ident,self.codificar(pregunta)))
+            t.numero = insercion.lastrowid
 
     def terminar(self, t, respuesta):
         with self.abrir() as db:
@@ -1850,6 +1905,7 @@ class TurnoIA:
         self.chat, self.ident = chat, ident
         self.cancelado = Event()
         self.compartir = True
+        self.numero = None
         self.recuerdos = 0
         self.texto, self.aviso = "", ""
         self.listo = self.limitado = False
@@ -1958,32 +2014,10 @@ class ChatIA:
                 raise ErrorIA("Escribe entre 1 y 4000 caracteres.")
             texto = texto.strip()
             texto.encode("utf-8")
-            hist = self.historial.pagina(chat)["mensajes"]
-            # Contexto reciente de turnos completos, independiente de lo visible en la web.
-            previos = []
-            saldo = 4600 - len(texto)
-            for i in range(len(hist)-2, -1, -2):
-                par = hist[i:i+2]
-                if par[1].get("nota") and not par[1].get("limitado"):
-                    continue
-                prompt, respuesta = (m["content"] for m in par)
-                costo = len(prompt) + len(respuesta) + 48
-                if costo > saldo:
-                    # Mantener el final del turno más reciente al pedir una continuación.
-                    if not previos and saldo >= 320:
-                        prompt = prompt[:min(900, saldo // 3)]
-                        respuesta = respuesta[-(saldo - len(prompt) - 48):]
-                    else:
-                        break
-                previos[:0] = [{"role": "user", "content": prompt},
-                              {"role": "assistant", "content": respuesta}]
-                saldo -= costo
-                if saldo < 0:
-                    break
             usuario = {"role": "user", "content": texto}
-            mensajes = [{"role": "system", "content": SISTEMA_IA}, *previos, usuario]
+            mensajes = [{"role": "system", "content": SISTEMA_IA}, usuario]
             t = TurnoIA(chat, ident)
-            t.compartir = self.historial.memoria()
+            t.compartir = self.historial.memoria() and not R_NO_MEMORIA_IA.search(normal_ia(texto))
             self.historial.iniciar(t, usuario)
             self.turno = t
             try:
@@ -2027,8 +2061,17 @@ class ChatIA:
         # El flujo local permite detener una generación. La web recoge la respuesta final de una vez.
         aviso = "La respuesta se interrumpió. Inténtalo de nuevo."
         try:
+            consulta = mensajes[-1]["content"]
+            pares = self.historial.contexto_reciente(t, consulta)
+            if t.cancelado.is_set():
+                return
             if t.compartir:
-                consulta = mensajes[-1]["content"]
+                mensajes[0]["content"] += (
+                    " Mantén el hilo de la conversación de esta cuenta. Interpreta respuestas breves "
+                    "según la última pregunta y continúa el trabajo si corresponde. "
+                    "Respeta los cambios de tema. Contesta al mensaje actual.")
+            mensajes[1:1] = [m for _,par in pares for m in par]
+            if t.compartir:
                 modo = intencion_memoria_ia(consulta)
                 minimo = sum(len(m["content"])+36 for m in mensajes[-3 if len(mensajes)>2 else -1:])
                 # Una consulta de recuerdo da prioridad a buscar la evidencia solicitada,
@@ -2036,12 +2079,19 @@ class ChatIA:
                 espacio = (min(1250, 3500-len(consulta)) if modo!="normal"
                            else min(850, 4080-minimo))
                 recuerdos, modo = recuperar_memoria_ia(
-                    self.historial.fuentes_dialogo_ia(t.chat,t.cancelado), consulta,
+                    self.historial.fuentes_dialogo_ia(t.cancelado,antes=t.numero), consulta,
                     mensajes[1:-1], espacio, t.cancelado)
                 if recuerdos:
                     disponibles = 3850 - sum(len(d)+12 for d in recuerdos)
-                    while len(mensajes)>(2 if modo!="normal" else 4) and sum(len(m["content"])+36 for m in mensajes[1:])>disponibles:
+                    while len(mensajes)>4 and sum(len(m["content"])+36 for m in mensajes[1:])>disponibles:
                         del mensajes[1:3]
+                    if len(mensajes)==4 and sum(len(m["content"])+36 for m in mensajes[1:])>disponibles:
+                        saldo = disponibles - len(consulta) - 144
+                        if saldo < 160:
+                            del mensajes[1:3]
+                        else:
+                            mensajes[1]["content"] = mensajes[1]["content"][:saldo//3]
+                            mensajes[2]["content"] = mensajes[2]["content"][-(saldo-len(mensajes[1]["content"])):]
                     t.recuerdos = len(recuerdos)
                     mensajes[0]["content"] += (
                         " Consulta primero el historial proporcionado si la pregunta pide recordar. "
@@ -2057,9 +2107,13 @@ class ChatIA:
                 elif (modo in ("nombre","origen","residencia","perfil","pendientes","destinatario","retomar","recordar")
                       or modo=="entidad" and re.search(r"\b(?:mi|mis|este|ese|otro|otra|esta|esa|te dije|te conte)\b",normal_ia(consulta))):
                     mensajes[0]["content"] += (
-                        " Es una consulta de memoria. No se halló evidencia pertinente en otros chats. "
-                        "Usa lo que conste en esta conversación y, si falta el dato, reconoce que no lo recuerdas. "
+                        " Es una consulta de memoria. Revisa primero el diálogo reciente. "
+                        "Si falta el dato, reconoce que no lo recuerdas. "
                         "No deduzcas ni inventes datos personales o tareas pendientes.")
+            # Marcar también el uso de continuidad directa desde otra división visual.
+            usados = (len(mensajes)-2)//2
+            if usados and any(origen != t.chat for origen,_ in pares[-usados:]):
+                t.recuerdos = max(1,t.recuerdos)
             if t.cancelado.is_set():
                 return
             comprobar_modelo_ia()
