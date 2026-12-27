@@ -68,7 +68,7 @@ if ($archivo === 'paquete') {
         $path = $entry['path'] ?? '';
         if (!is_string($path) || !str_starts_with($path, $prefix)) continue;
         $relative = substr($path, strlen($prefix));
-        if ($relative !== 'AMOC_Anfitrion.py'
+        if (!in_array($relative, ['AMOC_Anfitrion.py', 'AMOC_Anfitrion_Linux.py'], true)
             && !preg_match('~\\Aherramientas/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+\\.py\\z~D', $relative)) continue;
         if (($entry['type'] ?? '') !== 'blob' || !in_array($entry['mode'] ?? '', ['100644','100755'], true)
             || !preg_match('/^[a-f0-9]{40}$/D', $entry['sha'] ?? '') || isset($files[$relative])) {
@@ -76,7 +76,7 @@ if ($archivo === 'paquete') {
         }
         $files[$relative] = $entry['sha'];
     }
-    foreach (['AMOC_Anfitrion.py','herramientas/__init__.py','herramientas/registro.py',
+    foreach (['AMOC_Anfitrion.py','AMOC_Anfitrion_Linux.py','herramientas/__init__.py','herramientas/registro.py',
               'herramientas/reloj.py','herramientas/buscador.py','herramientas/calculo.py',
               'herramientas/lector_web.py','herramientas/python_limitado.py'] as $required) {
         if (!isset($files[$required])) fail('Falta un archivo necesario para el anfitrión.', 502);

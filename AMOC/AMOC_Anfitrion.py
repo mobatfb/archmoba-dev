@@ -26,8 +26,10 @@ La pestaña Enlace muestra la URL al generarse. La luz verde requiere tanto
 la confirmación de AM Link como la respuesta del anfitrión por el enlace.
 """
 import sys
-if sys.platform != "win32":
-    raise SystemExit("Esta edición del anfitrión requiere Windows 10 u 11.")
+# Linux importa el protocolo y la interfaz desde su propio punto de entrada.
+WINDOWS = sys.platform == "win32"
+if not WINDOWS and __name__ == "__main__":
+    raise SystemExit("En Linux ejecuta python3 AMOC_Anfitrion_Linux.py")
 
 from herramientas import Sesion, indicacion
 import struct
@@ -757,13 +759,24 @@ def ficha_archivo(entrada):
     if not segmento_valido(entrada.name):
         return None
     info = entrada.stat(follow_symlinks=False)
-    if info.st_file_attributes & (0x400 | 0x02 | 0x04):
+    if getattr(info, "st_file_attributes", 0) & (0x400 | 0x02 | 0x04):
         return None
     carpeta = stat.S_ISDIR(info.st_mode)
     if not carpeta and not stat.S_ISREG(info.st_mode):
         return None
     return dict(name=entrada.name, dir=carpeta, size=0 if carpeta else info.st_size,
                 modified=int(info.st_mtime * 1000), stamp=version_archivo(info))
+
+
+@contextmanager
+def abrir_archivo(ruta, nombre):
+    archivo = ruta / nombre
+    info = archivo.lstat()
+    if (info.st_file_attributes & (0x400 | 0x02 | 0x04) or not stat.S_ISREG(info.st_mode)
+            or info.st_nlink != 1 or archivo.resolve(strict=True) != archivo):
+        raise ValueError
+    with archivo.open("rb") as lectura:
+        yield lectura, info
 
 
 class Archivos:
@@ -824,12 +837,7 @@ class Archivos:
         if op not in ("preview", "download") or not segmento_valido(q.get("name")):
             raise ValueError
         with ubicacion_archivo(raiz, partes) as ruta:
-            nombre = ruta / q["name"]
-            info = nombre.lstat()
-            if (info.st_file_attributes & (0x400 | 0x02 | 0x04) or not stat.S_ISREG(info.st_mode)
-                    or info.st_nlink != 1 or nombre.resolve(strict=True) != nombre):
-                raise ValueError
-            with nombre.open("rb") as archivo:
+            with abrir_archivo(ruta, q["name"]) as (archivo, info):
                 real = os.fstat(archivo.fileno())
                 if (not os.path.samestat(info, real) or real.st_nlink != 1
                         or not stat.S_ISREG(real.st_mode) or inicio > real.st_size
@@ -881,7 +889,7 @@ class CamaraVoz:
             import cv2
             from cv2_enumerate_cameras import enumerate_cameras
             # Una sola API evita contar dos veces la misma cámara.
-            lista = list(enumerate_cameras(cv2.CAP_DSHOW))[:255]
+            lista = list(enumerate_cameras(cv2.CAP_DSHOW if WINDOWS else cv2.CAP_V4L2))[:255]
             with self.lock:
                 self.total = len(lista)
                 if not lista:
@@ -1696,7 +1704,7 @@ class HistorialIA:
         try:
             return proteger(json.dumps(msg, ensure_ascii=False).encode(), True)
         except OSError as exc:
-            raise ErrorIA("Windows no pudo proteger el mensaje. Comprueba tu perfil de Windows.") from exc
+            raise ErrorIA("No se pudo proteger el mensaje. Comprueba tu perfil y el almacén de claves.") from exc
 
     def leer(self, dato):
         if dato is None:
@@ -1704,7 +1712,7 @@ class HistorialIA:
         try:
             return json.loads(proteger(dato, False))
         except (OSError, ValueError) as exc:
-            raise ErrorIA("Windows no pudo leer este mensaje. Usa el perfil que creó el historial.") from exc
+            raise ErrorIA("No se pudo leer este mensaje. Usa el perfil que creó el historial.") from exc
 
     @staticmethod
     def cursor(antes):
@@ -2394,7 +2402,7 @@ class PermisoPad:
         self.cliente, self.llave = cliente, llave
         self.aceptado, self.fin = Event(), Event()
         if modo == MODOS["remoto"]:
-            self.escritorio = Escritorio(llave)
+            self.escritorio = self.crear_escritorio(llave)
         elif modo == MODOS["archivos"]:
             self.archivos = Archivos(llave)
         elif modo == MODOS["omni-ia"]:
@@ -2408,6 +2416,19 @@ class PermisoPad:
         self.contacto = self.ventana = monotonic()
         self.total = 0
 
+    def crear_escritorio(self, llave):
+        return Escritorio(llave)
+
+    def mando(self, mascara):
+        return aplicar_mando(self, mascara)
+
+    def foco(self):
+        return _ventana_activa()
+
+    def cerrar(self):
+        self.liberar()
+        self.fin.set()
+
     def liberar(self):
         if self.modo == MODOS["omni-ia"]:
             self.ia.limpiar()
@@ -2415,8 +2436,8 @@ class PermisoPad:
             self.fin.set()
         if self.modo == MODOS["remoto"]:
             self.escritorio.smart = SmartStream()
-        if self.mascara and not aplicar_mando(self, 0):
-            if not aplicar_mando(self, 0):
+        if self.mascara and not self.mando(0):
+            if not self.mando(0):
                 self.fin.set()
         self.revision += 1
         self.aplicada = 0
@@ -2428,14 +2449,14 @@ class PermisoPad:
             return escribir_remoto(trama[3:].decode("utf-8"))
         if self.modo in (MODOS["gamepad"], MODOS["remoto"]) and trama[0] == ESTADO_MANDO:
             self.ultimo_mando = ahora
-            return aplicar_mando(self, int.from_bytes(trama[1:], "big"))
+            return self.mando(int.from_bytes(trama[1:], "big"))
         if self.modo in (MODOS["teclado"], MODOS["remoto"]) and trama[0] == PULSAR:
             _, modificadores, indice = TRAMA_TECLA.unpack(trama)
             return pulsar_tecla(TECLAS_PANEL[indice], modificadores)
         return aplicar_pad(trama, self.escritorio.monitor if self.modo == MODOS["remoto"] else None)
 
     def vigente(self, ahora):
-        if self.mascara and (ahora - self.ultimo_mando > .85 or _ventana_activa() != self.ventana_juego):
+        if self.mascara and (ahora - self.ultimo_mando > .85 or self.foco() != self.ventana_juego):
             self.liberar()
         if self.modo == MODOS["camara"] and not self.camara.activo():
             return False
@@ -2559,8 +2580,7 @@ class IndicadorModo:
 
     def _cerrar_pad(self):
         if self.permiso:
-            self.permiso.liberar()
-            self.permiso.fin.set()
+            self.permiso.cerrar()
             self.permiso = None
 
     def finalizar(self, sesion):
@@ -3015,7 +3035,7 @@ def url_de_tunel(valor):
     return url
 
 
-FALLO_DNS = "Windows no pudo resolver el dominio del enlace."
+FALLO_DNS = "El equipo no pudo resolver el dominio del enlace."
 
 
 def consultar_dns_actual(url):
@@ -3132,7 +3152,7 @@ def sondear_enlace(url, sesion, fin, resultados, conectado):
             if monotonic() - desde_fallo < 60:
                 problema = f"DNS pendiente. Reintento en {pausa} s."
             elif codigo == 0:
-                problema = "El DNS respondió, pero Windows aún no abre el dominio. Revisa la red."
+                problema = "El DNS respondió, pero el equipo aún no abre el dominio. Revisa la red."
             else:
                 detalle = f" ({codigo})" if codigo is not None else ""
                 problema = f"DNS sin resolver{detalle}. Prueba el enlace en otra red."
@@ -3297,14 +3317,18 @@ class Tunel(Thread):
         entorno = os.environ.copy()
         for k in ("AMLINK_USERNAME", "AMLINK_PASSWORD", "TUNNEL_TOKEN", "TUNNEL_TOKEN_FILE"):
             entorno.pop(k, None)
+        comando = [ejecutable, "tunnel", "--no-autoupdate", "--url", origen]
+        if not WINDOWS and shutil.which("setpriv"):
+            comando = ["setpriv", "--pdeathsig", "TERM", "--", *comando]
         self.proceso = subprocess.Popen(
-            [ejecutable, "tunnel", "--no-autoupdate", "--url", origen],
+            comando,
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
             text=True, encoding="utf-8", errors="replace", bufsize=1, env=entorno,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
         try:
-            asociar_proceso(self.proceso.pid)
+            if WINDOWS:
+                asociar_proceso(self.proceso.pid)
         except OSError:
             terminar_proceso(self.proceso)
             raise ErrorEnlace("No se pudo vincular cloudflared a la sesión de Windows.")
@@ -3476,14 +3500,16 @@ PUNTERO = ct.c_void_p
 RESULTADO = ct.c_ssize_t
 WP = ct.c_size_t
 LP = ct.c_ssize_t
-U = ct.WinDLL("user32", use_last_error=True)
-K = ct.WinDLL("kernel32", use_last_error=True)
-S = ct.WinDLL("shell32", use_last_error=True)
-C = ct.WinDLL("crypt32", use_last_error=True)
-OLE = ct.WinDLL("ole32", use_last_error=True)
+U = ct.WinDLL("user32", use_last_error=True) if WINDOWS else None
+K = ct.WinDLL("kernel32", use_last_error=True) if WINDOWS else None
+S = ct.WinDLL("shell32", use_last_error=True) if WINDOWS else None
+C = ct.WinDLL("crypt32", use_last_error=True) if WINDOWS else None
+OLE = ct.WinDLL("ole32", use_last_error=True) if WINDOWS else None
 
 
 def funcion(lib, nombre, retorno, *args):
+    if lib is None:
+        return None
     f = getattr(lib, nombre)
     f.restype, f.argtypes = retorno, args
     return f
@@ -3896,7 +3922,7 @@ def icono_luz(verde):
     return exigir(crear(raw, len(raw), True, 0x30000, 32, 32, 0))
 
 
-PROC = ct.WINFUNCTYPE(RESULTADO, PUNTERO, wt.UINT, WP, LP)
+PROC = getattr(ct, "WINFUNCTYPE", ct.CFUNCTYPE)(RESULTADO, PUNTERO, wt.UINT, WP, LP)
 
 
 class ClaseVentana(ct.Structure):
@@ -4016,7 +4042,10 @@ class Anfitrion:
         r.overrideredirect(True)
         r.attributes("-topmost", True)
         transparente = "#fc00fb"
-        r.attributes("-transparentcolor", transparente)
+        if WINDOWS:
+            r.attributes("-transparentcolor", transparente)
+        else:
+            transparente = "#425773"
         self.lienzo = tk.Canvas(r, width=ANCHO, height=ALTO, bg=transparente,
                                 borderwidth=0, highlightthickness=0, cursor="fleur")
         self.lienzo.pack()
@@ -4190,7 +4219,7 @@ class Anfitrion:
                 radio = hypot(max(0, abs(x+.5-centro)-(centro-10)),
                               max(0, abs(y+.5-ALTO/2)-(ALTO/2-10)))
                 if radio > 10:
-                    datos.extend((252, 0, 251))
+                    datos.extend((252, 0, 251) if WINDOWS else (66, 87, 115))
                     continue
                 if radio > 9:
                     datos.extend((66, 87, 115))
@@ -4485,7 +4514,7 @@ class Anfitrion:
             return c
 
         self.auto_btn = casilla("Recordar y conectar al abrir", 77, self.auto, self.cambiar_recuerdo)
-        self.inicio_btn = casilla("Iniciar con Windows", 98, self.arranque, self.cambiar_inicio)
+        self.inicio_btn = casilla("Iniciar con Windows" if WINDOWS else "Iniciar con Linux", 98, self.arranque, self.cambiar_inicio)
         try:
             self.arranque.set(carpeta_inicio().is_file())
         except OSError:
@@ -4539,10 +4568,10 @@ class Anfitrion:
             ruta = carpeta_inicio()
             if activar:
                 crear_acceso(ruta)
-                self.aviso.set("Inicio con Windows activado para tu usuario. Conserva el archivo en su ubicación.")
+                self.aviso.set("Inicio automático activado para tu usuario. Conserva el archivo en su ubicación.")
             else:
                 ruta.unlink(missing_ok=True)
-                self.aviso.set("Inicio con Windows desactivado.")
+                self.aviso.set("Inicio automático desactivado.")
         except Exception:
             self.arranque.set(not activar)
             self.aviso.set("No se pudo modificar el acceso directo de Inicio.")
@@ -4603,7 +4632,7 @@ class Anfitrion:
             self.aviso.set(str(exc))
         except Exception:
             self.cuenta = None
-            self.aviso.set("No se pudo recuperar la cuenta de Windows. Vuelve a escribir los datos.")
+            self.aviso.set("No se pudo recuperar la cuenta guardada. Vuelve a escribir los datos.")
 
     def cambiar_recuerdo(self):
         if not self.auto.get():
@@ -4670,7 +4699,7 @@ class Anfitrion:
                     guardar_cuenta(hilo.destino, hilo.usuario, hilo.clave, True)
                     self.cuenta = {"usuario": hilo.usuario, "clave": hilo.clave}
                 except OSError:
-                    self.nota = " No se pudo guardar la cuenta en Windows."
+                    self.nota = " No se pudo guardar la cuenta en el equipo."
             if self.url.get() != url:
                 self.url.set(url)
             self.copiar_btn.configure(state="normal" if url else "disabled")
