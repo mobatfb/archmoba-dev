@@ -1805,6 +1805,30 @@ class HistorialIA:
             if len(filas)<96:
                 return
 
+    def tema_busqueda(self,t):
+        # La interfaz puede haber omitido el último turno por un error del buscador.
+        # Leer solo preguntas cercanas de esta misma sección, previas al turno actual.
+        if not t.compartir:
+            return
+        with self.abrir() as db:
+            filas=db.execute("""SELECT t.pregunta FROM turnos t
+                LEFT JOIN memoria_ia m ON m.usuario_id=t.usuario_id
+                WHERE t.usuario_id=? AND t.chat=? AND t.numero<?
+                  AND COALESCE(m.activa,1)=1 AND t.numero>COALESCE(m.desde,0)
+                ORDER BY t.numero DESC LIMIT 4""",(self.propietario,t.chat,t.numero)).fetchall()
+        for (blob,) in filas:
+            if t.cancelado.is_set():
+                return
+            try:
+                msg=self.leer(blob)
+            except ErrorIA:
+                return
+            texto=msg.get("content","")
+            if (not msg.get("compartir",True) or not texto or
+                    R_NO_MEMORIA_IA.search(normal_ia(texto)) or OMITIR_IA.search(normal_ia(texto))):
+                return
+            yield texto
+
     def contexto_reciente(self, t, consulta):
         """Reconstituye pares reales en orden global, sin modificar las vistas de cada sección."""
         saldo = 4000 - len(consulta)
@@ -2167,7 +2191,11 @@ class ChatIA:
         return [sistema,*anteriores,actual,*pares]
 
     def resolver(self,t,mensajes,consulta,admite):
-        sesion=Sesion(consulta,t.cancelado)
+        sesion=Sesion(consulta,t.cancelado,self.historial.tema_busqueda(t))
+        if sesion.obligatoria=="buscar_web" and sesion.sin_tema:
+            raise ErrorIA("¿Qué nombre o tema quieres que busque en Internet?")
+        if sesion.seguimiento:
+            mensajes[-1]=dict(mensajes[-1],content=consulta+"\\nTema de la búsqueda: "+sesion.tema)
         eventos=[]
         limite=monotonic()+300
         def fase(texto):
@@ -2191,6 +2219,11 @@ class ChatIA:
             raise ErrorIA("No pude usar esa herramienta. Revisa si el enlace es público o reformula la consulta sin datos privados.")
         if not admite and requerida:
             raise ErrorIA("Este modelo no anuncia herramientas en Ollama. Revisa ollama show qwen3.5:4b.")
+        # Una orden expresa no necesita que el modelo repita primero las mismas palabras.
+        if requerida=="buscar_web" and sesion.solicito_red and not sesion.hora:
+            procesar(*sesion.respaldo())
+            if "buscar_web" not in sesion.exitos:
+                raise ErrorIA(sesion.errores[-1] if sesion.errores else "No se pudo consultar el buscador.")
         fase("Preparando respuesta")
         for ronda in range(6):
             if t.cancelado.is_set() or monotonic()>limite:
@@ -2222,6 +2255,13 @@ class ChatIA:
                     continue
                 if (nombre,args) not in peticiones:
                     peticiones.append((nombre,args))
+            if (not eventos and not peticiones and not requerida and "buscar_web" in admitidas
+                    and sesion.tema and re.search(
+                        r"\\b(?:no (?:tengo|dispongo de|encuentro|cuento con) (?:informacion|datos)|"
+                        r"no (?:lo )?se con certeza|no estoy segur[oa]|no puedo confirmar|desconozco)\\b",
+                        normal_ia(texto[:600]))):
+                requerida="buscar_web"
+                sesion.obligatoria=requerida
             if not eventos and requerida and not peticiones:
                 alternativa=sesion.respaldo()
                 if alternativa is None:
@@ -2237,6 +2277,8 @@ class ChatIA:
                         # El destino inicial siempre procede del mensaje original.
                         nombre,args=sesion.respaldo()
                     procesar(nombre,args)
+                    if nombre=="buscar_web" and nombre not in sesion.exitos and not sesion.hora:
+                        raise ErrorIA(sesion.errores[-1] if sesion.errores else "No pude verificar ese dato.")
                     if nombre=="buscar_web" and nombre not in sesion.exitos and sesion.hora and "python_local" in sesion.posibles():
                         procesar("python_local",{"codigo":"print(ahora().isoformat())"})
                     if nombre=="reloj":

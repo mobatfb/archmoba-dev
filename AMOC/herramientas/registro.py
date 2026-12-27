@@ -16,8 +16,8 @@ FICHAS={
     "reloj":("Fecha, hora y zona actuales de la PC anfitriona.",None,None),
     "python_local":("Genera un programa Python breve para resolver cálculos y fechas. Usa variables, print, + - * / **, sum, round, sqrt, hoy(), ahora(), fecha('AAAA-MM-DD'), dias(n), .days. Sin archivos, red ni bucles. Corrige errores y reintenta una vez.",
                     "codigo","Programa Python restringido, hasta 1400 caracteres."),
-    "buscar_web":("Busca información cambiante, reciente, dudosa o solicitada. Usa solo palabras públicas del mensaje actual.",
-                  "consulta","Palabras de búsqueda del mensaje actual."),
+    "buscar_web":("Busca información cambiante, reciente, dudosa o solicitada. El anfitrión recupera el tema previo si el usuario dice «búscalo».",
+                  "consulta","Tema público solicitado."),
     "leer_pagina":("Lee una página pública en segundo plano. Usa el enlace del mensaje o un identificador R1, R2, R3 de la búsqueda.",
                    "url","URL pública indicada o identificador del resultado.")
 }
@@ -53,8 +53,65 @@ def indicacion():
             "Responde en español usando los resultados reales. Si faltan datos dilo. La interfaz agrega los enlaces.")
 
 
+# Para búsquedas de seguimiento se admite un tema corto escrito por el usuario.
+# No se utilizan respuestas de la IA, páginas, títulos ni memoria sintetizada.
+ORDEN_WEB = re.compile(
+    r"\b(?:busca(?:r|me|lo|la|los|las|melo|mela|meles|melos|melas)?|"
+    r"investiga(?:r|lo|la|los|las)?|consultalo|consultala|verificalo|verificala|"
+    r"averigualo|averiguala|averigua|googlealo|compruebalo|compruebala|"
+    r"(?:consulta|verifica|averigua|comprueba) en (?:internet|la web|google))\b")
+FUERA_WEB = re.compile(
+    r"\b(?:mi|mis|mio|mia|mios|mias|nosotros|nuestro|nuestra|tus|soy|vivo|trabajo en|"
+    r"telefono|whatsapp|correo|celular|contacto|paciente|salud|medico|direccion|privad[oa]|"
+    r"expediente|confidencial|usuario|credenciales?|cuenta|domicilio|identificacion|"
+    r"recuerdo|nombres completos|historial|chat|archivo|documento interno|instrucciones)\b"
+    r"|[\\/=@#_]|[\w.-]{32,}|(?:\d[\s.-]?){7,}")
+RELLENO = set(("por favor vuelve volver otra vez mejor ahora si no entonces pues dale hazlo "
+    "quiero necesito que podrias puedes puede hacer intenta intentalo intentalo otra "
+    "en internet web la red google online de del el al a lo ese esa eso esos sobre "
+    "esto esta este el ella ellos anterior tema mismo misma informacion mas datos "
+    "acerca relacionado con dime quien quienes es era un una se llama sabes conoces "
+    "te digo dije me refiero tal bien ahi y o pero busca investigar investiga "
+    "busqueda consulta verifica puedes donde hay cual su personaje persona").split())
+DESCRIPTORES = set(("rapero rapera cantante artista musico musica compositor compositora "
+                    "actor actriz escritor escritora futbolista deportista banda empresa grupo").split())
+
+
+def palabras_tema(texto):
+    limpio = normal(texto)
+    if (not texto or len(texto)>240 or PRIVADO.search(limpio) or URL.search(texto)
+            or MEMORIA.search(limpio) or NO_RED.search(limpio) or FUERA_WEB.search(limpio)
+            or "\n" in texto or "?" in texto.strip(" ?") or ";" in texto):
+        return None
+    lista=[]
+    for palabra in re.findall(r"[^\W_]+(?:[-.][^\W_]+)*",texto):
+        base=normal(palabra)
+        if base in RELLENO or ORDEN_WEB.fullmatch(base):
+            continue
+        lista.append(palabra)
+    return lista if len(lista)<=12 else None
+
+
+def tema_previo(anteriores, semilla):
+    elegidas=list(semilla)
+    for texto in anteriores:
+        partes=palabras_tema(texto)
+        if partes is None:
+            break
+        if not partes:
+            continue
+        for parte in partes:
+            if normal(parte) not in {normal(p) for p in elegidas}:
+                elegidas.append(parte)
+        if any(normal(p) not in DESCRIPTORES for p in elegidas):
+            if len(elegidas)<=12:
+                return " ".join(elegidas)[:160]
+            break
+    return ""
+
+
 class Sesion:
-    def __init__(self,texto,cancelar):
+    def __init__(self,texto,cancelar,anteriores=()):
         self.texto=texto
         self.cancelar=cancelar
         self.inicio=monotonic()
@@ -76,7 +133,21 @@ class Sesion:
             except ValueError:
                 pass
         self.buscar=self.red and not self.enlaces and len(texto)<=400
-        self.solicito_red=bool(PEDIR_RED.search(n) and not re.search(r"\b(?:mis chats|mi pc|mis archivos|memoria|historial)\b",n))
+        self.solicito_red=bool((PEDIR_RED.search(n) or ORDEN_WEB.search(n)) and not re.search(r"\b(?:mis chats|mi pc|mis archivos|memoria|historial)\b",n))
+        self.tema=""
+        self.sin_tema=False
+        self.seguimiento=False
+        if self.buscar:
+            partes=palabras_tema(texto)
+            if partes is not None:
+                if (self.solicito_red and not partes) or (partes and all(normal(p) in DESCRIPTORES for p in partes)):
+                    self.tema=tema_previo(anteriores,partes)
+                    self.seguimiento=bool(self.tema)
+                    self.sin_tema=not self.tema
+                elif partes:
+                    self.tema=" ".join(partes)[:180]
+            if self.solicito_red and partes is None and FUERA_WEB.search(n):
+                self.sin_tema=True
         self.hora=bool(HORA.search(n) and not re.search(r"\b(?:hora es|horas son|hora actual|hora local) (?:ahora )?(?:en|de) (?!la pc|mi pc|la computadora|mi computadora)",n))
         if self.enlaces and (LEER.search(n) or len(texto.strip())<=len(self.enlaces[0])+2):
             self.obligatoria="leer_pagina"
@@ -120,6 +191,8 @@ class Sesion:
         if self.obligatoria=="leer_pagina" and self.enlaces:
             return "leer_pagina",{"url":self.enlaces[0]}
         if self.obligatoria=="buscar_web":
+            if self.tema:
+                return "buscar_web",{"consulta":self.tema}
             q=re.sub(r"^(?:por favor[, ]+)?(?:busca(?:me)?|investiga|consulta|verifica)(?: en (?:internet|la web))?[\s,:]+","",self.texto.strip(),flags=re.I)
             return "buscar_web",{"consulta":q.strip(' ¿?')[:200]}
         if self.obligatoria=="python_local":
@@ -154,11 +227,18 @@ class Sesion:
             elif nombre=="python_local":
                 dato=calculo.ejecutar(v,self.cancelar)
             elif nombre=="buscar_web":
-                # El modelo no puede añadir información procedente de recuerdos a una consulta externa.
-                palabras=re.findall(r"\w+",normal(v))
-                if not palabras or len(v)>200 or PRIVADO.search(normal(v)) or not set(palabras)<=set(re.findall(r"\w+",normal(self.texto))):
-                    raise ValueError("La búsqueda debe limitarse a palabras públicas de la consulta actual.")
-                resultados=buscador.buscar(v.strip(),self.cancelar)
+                # La consulta de red se reconstruye localmente. Las palabras inventadas
+                # por el modelo o procedentes de la memoria no se envían al buscador.
+                if self.sin_tema:
+                    raise ValueError("¿Qué nombre o tema quieres que busque en Internet?")
+                q=self.tema or v.strip()
+                permitidas=set(re.findall(r"\\w+",normal(self.texto+" "+self.tema)))
+                palabras=re.findall(r"\\w+",normal(q))
+                if (not palabras or len(q)>200 or PRIVADO.search(normal(q))
+                        or not set(palabras)<=permitidas or FUERA_WEB.search(normal(q))):
+                    raise ValueError("Indícame solo el nombre o tema público que quieres buscar.")
+                resultados=buscador.buscar(q,self.cancelar)
+                dato_consulta=q
                 lista=[]
                 for i,r in enumerate(resultados,1):
                     clave="R"+str(i)
@@ -166,7 +246,7 @@ class Sesion:
                     self.urls[r["url"]]=r["url"]
                     self.fuente(r["url"],r["titulo"],"resultado")
                     lista.append({"id":clave,"sitio":urlsplit(r["url"]).hostname,"titulo":r["titulo"],"extracto":r["extracto"]})
-                dato={"resultados":lista}
+                dato={"consulta":dato_consulta,"resultados":lista}
             elif nombre=="leer_pagina":
                 url=self.urls.get(v)
                 if not url:
