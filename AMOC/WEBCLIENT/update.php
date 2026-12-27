@@ -566,7 +566,8 @@ ini_set('display_errors','0');
 header('Cache-Control: no-store');
 header('Referrer-Policy: no-referrer');
 header('X-Content-Type-Options: nosniff');
-header("Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
+$scriptNonce=base64_encode(random_bytes(18));
+header("Content-Security-Policy: script-src 'nonce-$scriptNonce'; default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
 $view='error';
 $error=$notice='';
 try {
@@ -718,10 +719,31 @@ a,button.light{background:#f7f9ff;color:#453da0;box-shadow:0 4px 0 #ccd6ef,0 7px
 .ok{color:#096352}.bad{color:#a81743}small{color:#455283}code{font-weight:bold}
 details{margin:15px 0;padding:12px;border-radius:16px;background:#e3e9ff}
 summary{cursor:pointer;font-weight:700}details small{display:block;overflow-wrap:anywhere;margin:6px 0}
-.item{display:flex;align-items:center;gap:6px;padding:10px 0;border-bottom:1px solid #c4cdea}
-.item span{flex:1;overflow-wrap:anywhere}.item button{width:auto;margin:0;padding:8px;font-size:.85rem}
+main.history{max-width:660px}
+.heading,.line,.actions,.doc{display:flex;align-items:center;gap:9px;justify-content:space-between}
+.heading h1{font-size:clamp(1.1rem,5vw,1.55rem)}
+.heading{margin-bottom:12px}
+.version{background:#e3e9ff;padding:14px;border-radius:18px;margin:14px 0}
+.stamp small,.doc small{display:block;font-variant-numeric:tabular-nums}
+.line{flex-wrap:wrap}.actions{font-size:.87rem;font-weight:600;flex-wrap:wrap}
+.ico,.restore{margin:0;width:auto;display:grid;place-items:center;padding:0 10px;height:40px;font-size:.84rem}
+.ico{width:40px;flex:none;padding:0;font-size:1.28rem;color:#4939aa;background:#f8f9ff;border-radius:13px;box-shadow:0 3px 6px #adb9dd}
+button:hover{filter:brightness(.96)}button:active{transform:translateY(1px)}
+dialog{width:min(500px,94vw);max-height:84vh;max-height:84dvh;background:#eef2ff;color:inherit;border:0;border-radius:23px;padding:0 18px 20px;box-shadow:0 18px 60px #12184055;overscroll-behavior:contain}
+dialog::backdrop{background:#16193980}body:has(dialog[open]){overflow:hidden}
+dialog .heading{position:sticky;top:0;z-index:2;background:#eef2ff;padding:15px 0;margin:0}
+h2{font-size:1.15rem;margin:0}#confirm{padding-top:20px}
+.branch,.commit{padding:0;margin:0;background:none;border-radius:0;position:relative;overflow-wrap:anywhere}
+.branch,.doc{border-top:1px solid #cdd5ed}
+.branch summary{padding:16px 46px 16px 0}.zip{position:absolute;right:0;top:7px}
+.children{margin-left:9px;padding-left:8px;border-left:2px solid #c8d0f4}
+.doc{padding:7px 0;overflow-wrap:anywhere}.doc span{min-width:0}
+.commit{margin-top:11px;font-size:.87rem;color:#49478c}
+.commit summary{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.commit[open] summary{font-size:0}.commit[open] summary:after{content:'Ocultar comentario';font-size:.85rem}
+@media(max-width:535px){body{padding:18px 9px}main.history{padding:15px}.version{padding:11px}.actions{gap:7px}.stamp{display:flex;align-items:center;gap:9px;flex-wrap:wrap}.line{gap:12px}.actions span{margin-right:auto}.actions{width:100%}}
 </style>
-<main>
+<main class="<?=$view==='versions'?'history':''?>">
 <header>OmniControl · Actualizaciones</header>
 <?php if ($notice): ?><p class="ok"><?=h($notice)?></p><?php endif ?>
 <?php if ($error): ?><p class="bad" role="alert"><?=h($error)?></p><?php endif ?>
@@ -743,7 +765,8 @@ summary{cursor:pointer;font-weight:700}details small{display:block;overflow-wrap
 <button><?=$setup?'Crear cuenta':'Continuar'?></button>
 </form>
 <?php elseif ($view==='confirm'): ?>
-<h1>Restaurar versión</h1>
+<dialog id="confirm" aria-labelledby="question">
+<h2 id="question">¿Seguro que quieres restaurar esta versión?</h2>
 <p class="description"><?=h(versionText(readState(versionMeta($dir,$row[3]))))?></p>
 <p><?=h($row[1])?> · <?=count($diff)?> cambios</p>
 <ul><?php foreach ($diff as $path=>[$old,$next]): ?>
@@ -754,57 +777,81 @@ summary{cursor:pointer;font-weight:700}details small{display:block;overflow-wrap
 <input type="hidden" name="csrf" value="<?=h($token)?>">
 <input type="hidden" name="batch" value="<?=h($selected)?>">
 <input type="hidden" name="nonce" value="<?=h($nonce)?>">
-<button name="action" value="restore">Confirmar restauración</button></form>
-<a href="update.php?view=versions">Cancelar</a>
+<button name="action" value="restore">Sí, restaurar</button></form>
+<a href="update.php?view=versions">Cancelar</a></dialog><a href="update.php?view=versions">Volver al historial</a>
 <?php elseif ($view==='versions'): ?>
-<h1>Historial de versiones</h1>
+<?php
+function downloadIcon(): void { ?>
+<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>
+<?php }
+function showTree(array $nodes,string $prefix=''): void {
+    uksort($nodes,static fn($a,$b)=>(is_array($nodes[$b])<=>is_array($nodes[$a]))?:strnatcasecmp((string)$a,(string)$b));
+    foreach ($nodes as $leaf=>$entry):
+        $path=$prefix.$leaf;
+        if (is_array($entry)): ?>
+<details class="branch">
+<summary>📂 <?=h((string)$leaf)?></summary>
+<button class="ico zip" name="folder" value="<?=h($path.'/')?>" aria-label="Descargar <?=h($path)?> en ZIP"><?php downloadIcon() ?></button>
+<div class="children"><?php showTree($entry,$path.'/') ?></div>
+</details>
+<?php else: ?>
+<div class="doc"><span><?=h((string)$leaf)?><small><?=number_format($entry,0,',','.')?> bytes</small></span>
+<button class="ico" name="file" value="<?=h($path)?>" aria-label="Descargar <?=h($path)?>"><?php downloadIcon() ?></button></div>
+<?php endif; endforeach;
+}
+?>
+<div class="heading"><h1>Historial de versiones</h1>
+<button type="button" class="ico" data-open="about" aria-label="Información del historial">ⓘ</button></div>
+<dialog id="about" aria-labelledby="helpTitle">
+<div class="heading"><h2 id="helpTitle">Sobre las versiones</h2><button class="ico" data-close aria-label="Cerrar">×</button></div>
 <p>Cada versión incluye todos los archivos administrados del cliente, incluso los que no cambiaron. La configuración local, los datos, las credenciales y el actualizador quedan fuera.</p>
+<p>La carpeta <code>removed/</code> contiene los archivos retirados. Puedes descargarlos por separado. No se incluyen en el ZIP del cliente ni se reactivan al restaurar.</p>
 <small>Fecha y hora de Ecuador continental</small>
+</dialog>
 <?php if (!$error && !$batches): ?><p>Aún no hay versiones guardadas.</p><?php endif ?>
-<?php foreach (($batches??[]) as $key=>[$label,$where,$files,$base]):
+<?php $n=0; foreach (($batches??[]) as $key=>[$label,$where,$files,$base]):
 $full=dirname($base)===ROOT.'/versions' && is_file(versionMeta($dir,$base));
 $meta=$full?readState(versionMeta($dir,$base)):[];
-$current=$full && basename($base)===$active; ?>
-<details>
-<summary><?php if ($full): ?><strong class="<?=$current?'ok':''?>"><?=$current?'Actual':'Anterior'?></strong> · <?php endif ?><?=h($label)?> · <?=count($files)?> archivos
-<?php if ($full): ?><span class="summary"><?=h(explode("\n",description($meta['installed']??[]))[0])?></span><?php endif ?></summary>
-<small><?=h($where)?></small>
-<?php if ($full): ?>
-<p class="description"><?=h(versionText($meta))?></p>
-<?php if (!empty($meta['removed'])): ?>
-<p>Archivos retirados (<?=count($meta['removed'])?>) en <code>removed/</code>. Descárgalos por separado. Se excluyen del ZIP del cliente y de la restauración.</p>
-<?php endif ?>
-<?php if (!$current): ?>
-<form method="post" action="update.php">
-<input type="hidden" name="csrf" value="<?=h($token)?>">
-<input type="hidden" name="batch" value="<?=h($key)?>">
-<button name="action" value="preview">Restaurar versión</button>
-</form>
-<?php endif ?>
-<?php else: ?><small>Copia parcial · solo descarga</small><?php endif ?>
-<form method="post" action="update.php">
-<input type="hidden" name="csrf" value="<?=h($token)?>">
-<input type="hidden" name="action" value="download">
-<input type="hidden" name="batch" value="<?=h($key)?>">
-<button name="folder" value=""><?=$full?'Descargar versión ZIP':'Descargar carpeta ZIP'?></button>
-<?php $shown=[];
-foreach ($files as $name=>$bytes):
-    $parts=explode('/',$name);
-    array_pop($parts);
-    $sub='';
-    foreach ($parts as $part):
-        $sub.=$part.'/';
-        if (isset($shown[$sub])) continue;
-        $shown[$sub]=true;
+$current=$full && basename($base)===$active;
+$n++;
+$tree=[];
+foreach ($files as $path=>$size) {
+    $node=&$tree;
+    foreach (explode('/',$path) as $part) $node=&$node[$part];
+    $node=$size;
+    unset($node);
+}
 ?>
-<div class="item"><span><b><?=h($sub)?></b></span>
-<button type="submit" name="folder" value="<?=h($sub)?>">Descargar ZIP</button></div>
-<?php endforeach ?>
-<div class="item"><span><?=h($name)?><small><?=number_format($bytes,0,',','.')?> bytes</small></span>
-<button class="light" name="file" value="<?=h($name)?>">Descargar</button></div>
-<?php endforeach ?>
+<section class="version">
+<div class="line">
+<div class="stamp"><b class="<?=$current?'ok':''?>"><?=$current?'Actual':($full?'Anterior':'Parcial')?></b><small><?=h($label)?></small></div>
+<div class="actions"><span><?=count($files)?> archivos</span>
+<button class="ico" type="button" data-open="files<?=$n?>" aria-label="Explorar versión <?=h($label)?>" title="Explorar archivos">📂</button>
+<form method="post" action="update.php">
+<input type="hidden" name="csrf" value="<?=h($token)?>">
+<input type="hidden" name="batch" value="<?=h($key)?>">
+<input type="hidden" name="action" value="download">
+<button class="ico" name="folder" value="" title="Descargar ZIP" aria-label="Descargar ZIP de <?=h($label)?>"><?php downloadIcon() ?></button>
 </form>
-</details>
+<?php if ($full && !$current): ?>
+<form method="post" action="update.php">
+<input type="hidden" name="csrf" value="<?=h($token)?>">
+<input type="hidden" name="batch" value="<?=h($key)?>">
+<button class="restore" name="action" value="preview">Restaurar</button>
+</form>
+<?php endif ?>
+</div></div>
+<?php if ($full): ?><details class="commit"><summary><?=h(explode("\n",description($meta['installed']??[]))[0])?></summary>
+<div class="description"><?=h(versionText($meta))?></div></details><?php endif ?>
+</section>
+<dialog id="files<?=$n?>" aria-labelledby="label<?=$n?>">
+<div class="heading"><div><h2 id="label<?=$n?>">Archivos de la versión</h2><small><?=h($label)?></small></div><button class="ico" data-close aria-label="Cerrar">×</button></div>
+<form method="post" action="update.php">
+<input type="hidden" name="csrf" value="<?=h($token)?>">
+<input type="hidden" name="batch" value="<?=h($key)?>">
+<input type="hidden" name="action" value="download">
+<?php showTree($tree) ?>
+</form></dialog>
 <?php endforeach ?>
 <a href="update.php">Volver al actualizador</a>
 <form method="post" action="update.php"><input type="hidden" name="csrf" value="<?=h($token)?>">
@@ -835,4 +882,18 @@ foreach ($files as $name=>$bytes):
 <form method="post" action="update.php"><input type="hidden" name="csrf" value="<?=h($token)?>">
 <button class="light" name="action" value="exit">Cerrar sesión</button></form>
 <?php elseif ($error): ?><a href="update.php">Volver a abrir</a><?php endif ?>
-</main></html>
+</main>
+<script nonce="<?=h($scriptNonce)?>">
+document.querySelectorAll('[data-open]').forEach(button=>{
+ button.onclick=()=>document.getElementById(button.dataset.open).showModal();
+});
+document.querySelectorAll('[data-close]').forEach(button=>{
+ button.onclick=()=>button.closest('dialog').close();
+});
+const confirmation=document.getElementById('confirm');
+if(confirmation){
+ confirmation.oncancel=()=>location.replace('update.php?view=versions');
+ confirmation.showModal();
+ confirmation.querySelector('a').focus();
+}
+</script></html>
