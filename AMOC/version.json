@@ -3,9 +3,9 @@
   "repository": "mobatfb/archmoba-dev",
   "branch": "main",
   "prefix": "AMOC/WEBCLIENT/",
-  "sha": "b1b76ca4457d696c8867ea07f1a8099d48ff851a",
-  "message": "AMOC: mostrar las tres versiones más recientes y desplegar el resto con Ver más",
-  "timestamp": "2026-12-27T05:26:20Z",
+  "sha": "bbb9af3bb08b68b1265008a03f159cdb2f7018ed",
+  "message": "AMOC: actualizador híbrido con manifiesto Raw, SHA-256 y respaldo por API de GitHub",
+  "timestamp": "2026-12-27T05:35:49Z",
   "count": 42,
   "tree": [
     {
@@ -299,8 +299,8 @@
       "path": "AMOC/WEBCLIENT/update.php",
       "mode": "100644",
       "type": "blob",
-      "sha": "e965b27d3d0dfabdcf5417f7222d122cd802fa5f",
-      "sha256": "f6b5ef0b1c8c39c92b537b649e8e04b4bc1eb31d486b3f736747678f13dde42d"
+      "sha": "85310af1d35bc4b72ede2d5e3d58056e41f22e0b",
+      "sha256": "c371bc680fa8c823b0101e03bd1bcb5ce9defa0625d72e13de41f8c5b393c940"
     }
   ],
   "truncated": false
