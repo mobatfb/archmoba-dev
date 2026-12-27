@@ -230,6 +230,61 @@ def activar():
             subprocess.run(["xset", *args], capture_output=True, timeout=5, check=True)
 
 
+
+DESACTIVAR = r'''
+errores=0
+systemctl unmask sleep.target suspend.target hibernate.target hybrid-sleep.target suspend-then-hibernate.target || errores=1
+if [ -f /etc/systemd/logind.conf.d/90-omniia.conf ] &&
+   cmp -s /etc/systemd/logind.conf.d/90-omniia.conf - <<'EOF'
+[Login]
+HandleLidSwitch=ignore
+HandleLidSwitchExternalPower=ignore
+HandleLidSwitchDocked=ignore
+IdleAction=ignore
+EOF
+then
+  rm /etc/systemd/logind.conf.d/90-omniia.conf || errores=1
+fi
+if command -v nmcli >/dev/null 2>&1; then nmcli radio wifi on || errores=1
+elif command -v rfkill >/dev/null 2>&1; then rfkill unblock wlan || errores=1
+fi
+for p in /sys/devices/system/cpu/cpufreq/policy*; do
+  [ -f "$p/scaling_available_governors" ] || continue
+  if grep -qw schedutil "$p/scaling_available_governors"; then
+    echo schedutil > "$p/scaling_governor" || errores=1
+  elif grep -qw ondemand "$p/scaling_available_governors"; then
+    echo ondemand > "$p/scaling_governor" || errores=1
+  fi
+done
+if [ -w /sys/devices/system/cpu/intel_pstate/no_turbo ]; then
+  echo 0 > /sys/devices/system/cpu/intel_pstate/no_turbo || errores=1
+elif [ -w /sys/devices/system/cpu/cpufreq/boost ]; then
+  echo 1 > /sys/devices/system/cpu/cpufreq/boost || errores=1
+fi
+exit "$errores"
+'''
+
+
+def desactivar():
+    cmd = ["/bin/sh", "-c", DESACTIVAR]
+    if os.geteuid() != 0:
+        if not shutil.which("pkexec"):
+            raise RuntimeError("Falta pkexec para solicitar autorización.")
+        cmd = ["pkexec"] + cmd
+    proceso = subprocess.run(cmd, capture_output=True, text=True, errors="replace")
+    error = ""
+    if proceso.returncode:
+        error = "No se pudieron revertir todos los ajustes. Revisa la autorización y comprueba el estado."
+    if not wayland() and shutil.which("xset"):
+        for args in [("s", "default"), ("dpms", "0", "0", "0")]:
+            try:
+                subprocess.run(["xset", *args], capture_output=True, timeout=5, check=True)
+            except (OSError, subprocess.SubprocessError):
+                error = "No se pudieron revertir todos los ajustes de pantalla."
+    if error:
+        raise RuntimeError(error)
+
+
 class Panel:
     def __init__(self, root):
         self.root = root
@@ -269,7 +324,7 @@ class Panel:
         self.ver = tk.Button(pie, text="Comprobar estado", command=self.iniciar,
                              relief="flat", bg="#dce5f7", fg=tinta, padx=12, pady=9)
         self.ver.pack(side="left")
-        self.aplicar = tk.Button(pie, text="Activar modo ahorro", command=lambda:self.iniciar(True),
+        self.aplicar = tk.Button(pie, text="Activar modo ahorro", command=self.alternar,
                                  relief="flat", bg="#503ac6", fg="white", padx=12, pady=9)
         self.aplicar.pack(side="right")
         self.iniciar()
@@ -280,10 +335,20 @@ class Panel:
         else:
             messagebox.showinfo("Omni IA", "Espera a que termine la activación.", parent=self.root)
 
+    def alternar(self):
+        if getattr(self, "activo", False):
+            if messagebox.askyesno("Desactivar ahorro",
+                "Se habilitarán Wi-Fi, turbo y suspensión, y se quitará la configuración de tapa de Omni IA. "
+                "La configuración anterior no se guardó. Se aplicarán ajustes generales del sistema. "
+                "La tapa se actualizará después de reiniciar. ¿Continuar?", parent=self.root):
+                self.iniciar("desactivar")
+        else:
+            self.iniciar(True)
+
     def iniciar(self, aplicar=False):
         if self.ocupado:
             return
-        if aplicar and not self.cable and not messagebox.askyesno(
+        if aplicar is True and not self.cable and not messagebox.askyesno(
                 "Sin enlace Ethernet", "No se detectó un cable activo. Al apagar el Wi-Fi podrías perder la conexión remota. ¿Continuar?",
                 parent=self.root, default="no"):
             return
@@ -291,7 +356,7 @@ class Panel:
         self.cambiando = aplicar
         self.ver.config(state="disabled")
         self.aplicar.config(state="disabled")
-        self.estado.config(text="Activando…" if aplicar else "Comprobando…", fg="#503ac6")
+        self.estado.config(text=("Desactivando…" if aplicar == "desactivar" else "Activando…" if aplicar else "Comprobando…"), fg="#503ac6")
         self.resumen.config(text="Esperando autorización y aplicando ajustes" if aplicar else "Consultando Linux")
         self.aviso.config(text="")
         for fila in self.filas.values():
@@ -301,7 +366,7 @@ class Panel:
             error = ""
             if aplicar:
                 try:
-                    activar()
+                    desactivar() if aplicar == "desactivar" else activar()
                 except Exception as exc:
                     error = str(exc)
                 self.cola.put(None)
@@ -325,6 +390,7 @@ class Panel:
         resultados, error = dato
         self.ocupado = False
         self.cable = resultados["Ethernet"][0] == OK
+        self.activo = any(resultados[n][0] == OK for n in ("Turbo", "Wi-Fi", "Suspensión")) or TAPA.exists()
         marcas = {OK: "✓", NO: "✗", DUDA: "?", NA: "—"}
         for nombre, (codigo, texto) in resultados.items():
             self.filas[nombre].config(text=f"{marcas[codigo]}  {texto}", fg=COLORES[codigo])
@@ -351,7 +417,7 @@ class Panel:
             notas.append("Sin enlace Ethernet. Al activar se apaga el Wi-Fi.")
         self.aviso.config(text="\n".join(notas) or "Al activar se apaga el Wi-Fi. Comprueba de nuevo después de reiniciar.")
         self.ver.config(state="normal")
-        self.aplicar.config(state="normal", text="Reaplicar ajustes" if color == OK else "Activar modo ahorro")
+        self.aplicar.config(state="normal", text="Desactivar modo ahorro" if self.activo else "Activar modo ahorro")
 
 
 if __name__ == "__main__":
