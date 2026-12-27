@@ -1025,7 +1025,7 @@ class ErrorIA(Exception):
     pass
 
 
-# Solo la interfaz local puede elegir modelos. El cliente no define el servidor.
+# El cliente autenticado solo puede elegir modelos del catálogo local de Ollama.
 def api_ollama(ruta, modelo=None):
     with closing(HTTPConnection("127.0.0.1", 11434, timeout=3)) as api:
         if modelo is None:
@@ -1087,10 +1087,45 @@ def capacidades_ia(ficha):
 
 
 def orden_ia(etiquetas, preferido):
+    # Primero el modelo guardado. Sin preferencia, estimar por parámetros y luego por tamaño.
     def prioridad(nombre):
-        tam = etiquetas[nombre].get("size")
-        return (nombre != preferido, tam if type(tam) is int and tam > 0 else math.inf, nombre.casefold())
+        item = etiquetas[nombre]
+        tam = item.get("size")
+        tam = tam if type(tam) is int and tam > 0 else math.inf
+        detalles = item.get("details")
+        cifra = detalles.get("parameter_size") if isinstance(detalles, dict) else None
+        m = re.fullmatch(r"(\d+(?:[.,]\d+)?)\s*([KMBTG]?)", str(cifra).strip().upper())
+        escala = {"":1, "K":1e3, "M":1e6, "B":1e9, "G":1e9, "T":1e12}
+        parametros = float(m[1].replace(",", ".")) * escala[m[2]] if m else 0
+        return (nombre != preferido, parametros or tam, tam, nombre.casefold())
     return sorted(etiquetas, key=prioridad)
+
+
+def catalogo_chat_ia(inicio):
+    # Consultas acotadas para no agotar el tiempo del canal móvil en catálogos grandes.
+    if type(inicio) is not int or inicio < 0:
+        raise ValueError
+    limite = monotonic() + 3.5
+    etiquetas = etiquetas_ollama()
+    nombres = orden_ia(etiquetas, preferido_ia())
+    equipo = recursos_ia()
+    opciones = []
+    pos = inicio
+    while pos < len(nombres) and pos - inicio < 24:
+        if pos != inicio and monotonic() >= limite:
+            break
+        nombre = nombres[pos]
+        pos += 1
+        try:
+            ficha = ficha_ollama(nombre, etiquetas[nombre])
+        except ErrorIA:
+            continue
+        if not ficha["chat"]:
+            continue
+        _, aviso = parametros_ia(ficha, equipo)
+        opciones.append({"nombre": nombre, "bytes": ficha["bytes"],
+                         "capacidades": capacidades_ia(ficha), "aviso": aviso})
+    return {"modelos": opciones, "siguiente": pos if pos < len(nombres) else None}
 
 
 def modelo_chat_ia(preferido):
@@ -2152,7 +2187,7 @@ class ChatIA:
             if not isinstance(q, dict):
                 raise ValueError
             if q.get("op") == "estado":
-                meta = {"modelo": "Ollama", "historial": True,
+                meta = {"modelo": "Ollama", "selector": True, "historial": True,
                         "memoria": self.historial.memoria(), "entrega": "completa",
                         "gestion": "ocultar", "sugerencias": sugerencias_ia()}
                 try:
@@ -2163,6 +2198,25 @@ class ChatIA:
                     meta["aviso"] = str(exc)
                 except (OSError, HTTPException, ValueError):
                     meta["aviso"] = "Abre Ollama en la PC para enviar mensajes."
+            elif q.get("op") == "modelos":
+                meta = catalogo_chat_ia(q.get("desde", 0))
+            elif q.get("op") == "elegir_modelo":
+                nombre = q.get("modelo")
+                etiquetas = etiquetas_ollama()
+                if (not isinstance(nombre, str) or nombre not in etiquetas
+                        or not ficha_ollama(nombre, etiquetas[nombre])["chat"]):
+                    raise ErrorIA("Este modelo ya no está disponible para chat. Actualiza la lista.")
+                # No bloquear los sondeos ni las pausas durante las consultas a Ollama.
+                with self.lock:
+                    if self.epoca != epoca:
+                        return 410, b""
+                    if self.turno and not self.turno.listo:
+                        raise ErrorIA("Espera a que termine la respuesta.")
+                    try:
+                        escribir(DIRECTORIO / "modelo-ia.txt", nombre.encode("utf-8"))
+                    except OSError as exc:
+                        raise ErrorIA("No se pudo guardar el modelo en la PC.") from exc
+                    meta = {"modelo": nombre}
             else:
                 with self.lock:
                     if self.epoca != epoca:
@@ -2249,6 +2303,7 @@ class ChatIA:
         if not t.listo:
             return {"delta": "", "desde": 0, "listo": False, "generados": t.generados, "fase": t.fase}
         return {"delta": t.texto[pos:], "desde": len(t.texto), "listo": True,
+                "modelo": getattr(t, "modelo", {}).get("nombre"),
                 "nota": t.aviso, "recuerdos": t.recuerdos, "fuentes": t.fuentes}
 
     def terminar(self, t, aviso):
@@ -4604,120 +4659,6 @@ class Anfitrion:
         w.lift()
         w.focus_force()
 
-    def modelos_ia(self):
-        from tkinter import ttk
-        if getattr(self, "selector_ia", None) and self.selector_ia.winfo_exists():
-            self.selector_ia.lift()
-            return
-        w = self.selector_ia = tk.Toplevel(self.config)
-        w.title("Omni IA · Ollama local")
-        w.transient(self.config)
-        w.attributes("-topmost", True)
-        w.bind("<Escape>", lambda e: w.destroy())
-        panel = ttk.Frame(w, padding=14)
-        panel.pack(fill="both", expand=True)
-        equipo = recursos_ia(detallar=True)
-        ram = (f'{equipo["libre"]/_GIB:.1f} GiB disponibles de {equipo["ram"]/_GIB:.1f} GiB'
-               if equipo["ram"] else "Sin identificar")
-        ttk.Label(panel, text=f'CPU   {equipo["cpu"]} · {equipo["hilos"]} hilos\n'
-                  f'RAM   {ram}\nGPU   {equipo["gpu"]}', wraplength=420).pack(anchor="w", pady=(0,12))
-        etiqueta = tk.StringVar(master=w)
-        detalle = tk.StringVar(master=w)
-        ttk.Label(panel, textvariable=etiqueta, wraplength=420).pack(anchor="w")
-        lista = ttk.Combobox(panel, state="readonly", width=48)
-        lista.pack(fill="x", pady=6)
-        ttk.Label(panel, textvariable=detalle, wraplength=420, justify="left").pack(anchor="w", pady=6)
-        fichas = {}
-
-        def ver(*_):
-            ficha = fichas.get(lista.get())
-            usar.configure(state="disabled")
-            if not ficha:
-                return
-            if "error" in ficha:
-                detalle.set(ficha["error"])
-                return
-            texto = capacidades_ia(ficha)
-            if ficha["chat"]:
-                opciones, alerta = parametros_ia(ficha, equipo)
-                tam = f'{ficha["bytes"]/_GIB:.2f} GiB · ' if ficha["bytes"] else ""
-                texto += f'\n{tam}Contexto {opciones["num_ctx"]} · {opciones["num_thread"]} hilos'
-                if alerta:
-                    texto += "\n" + alerta
-                usar.configure(state="normal")
-            else:
-                texto += "\nEste modelo no ofrece chat."
-            detalle.set(texto)
-
-        def guardar():
-            nombre = lista.get()
-            if not fichas.get(nombre, {}).get("chat"):
-                return
-            try:
-                escribir(DIRECTORIO / "modelo-ia.txt", nombre.encode("utf-8"))
-            except OSError:
-                detalle.set("No se pudo guardar la selección en este perfil.")
-                return
-            etiqueta.set("Para la próxima pregunta · " + nombre)
-
-        def actualizar():
-            fichas.clear()
-            lista.set("")
-            lista.configure(values=(), state="disabled")
-            usar.configure(state="disabled")
-            recargar.configure(state="disabled")
-            etiqueta.set("Consultando Ollama…")
-            detalle.set("")
-            cola = Queue()
-
-            def leer():
-                try:
-                    modelos = etiquetas_ollama()
-                    resultado = {}
-                    for nombre in orden_ia(modelos, preferido_ia()):
-                        if fin.is_set():
-                            return
-                        try:
-                            resultado[nombre] = ficha_ollama(nombre, modelos[nombre])
-                        except ErrorIA as exc:
-                            resultado[nombre] = {"error": str(exc)}
-                    cola.put((resultado, "No hay modelos locales instalados."))
-                except (OSError, HTTPException):
-                    instalado = shutil.which("ollama")
-                    cola.put(({}, "Abre Ollama en el equipo." if instalado else
-                              "Ollama no responde en 127.0.0.1:11434. Comprueba que esté instalado y activo."))
-                except (ErrorIA, ValueError, TypeError, AttributeError):
-                    cola.put(({}, "No se pudo leer el catálogo de Ollama."))
-
-            def recibir():
-                try:
-                    datos, aviso = cola.get_nowait()
-                except Empty:
-                    w.after(100, recibir)
-                    return
-                recargar.configure(state="normal")
-                if not datos:
-                    etiqueta.set(aviso)
-                    return
-                fichas.update(datos)
-                activo = next((n for n, f in datos.items() if f.get("chat")), "")
-                etiqueta.set("Modelo de chat · " + activo if activo else "Sin modelo de chat compatible")
-                lista.configure(values=tuple(datos), state="readonly")
-                lista.set(activo or next(iter(datos)))
-                ver()
-
-            Thread(target=leer, daemon=True).start()
-            w.after(100, recibir)
-
-        fin = Event()
-        w.bind("<Destroy>", lambda e: fin.set() if e.widget is w else None)
-        lista.bind("<<ComboboxSelected>>", ver)
-        recargar = ttk.Button(panel, text="Actualizar lista", command=actualizar)
-        recargar.pack(side="left", pady=(10,0))
-        usar = ttk.Button(panel, text="Usar modelo", command=guardar)
-        usar.pack(side="right", pady=(10,0))
-        actualizar()
-
     def configuracion(self):
         w = self.config = tk.Toplevel(self.raiz)
         w.withdraw()
@@ -4778,8 +4719,7 @@ class Anfitrion:
             linea.place(x=indice * mitad, y=23, width=mitad, height=2)
             pestanas[indice].focus_set()
 
-        mitad = ANCHO_CONFIG // 3
-        boton(w, "Omni IA", 2 * mitad, 0, ANCHO_CONFIG - 2 * mitad, 25, self.modelos_ia)
+        mitad = ANCHO_CONFIG // len(paneles)
         for i, nombre in enumerate(("Cuenta", "Enlace")):
             pestanas.append(boton(w, nombre, i * mitad, 0, mitad, 25,
                                   lambda n=i: seleccionar(n)))

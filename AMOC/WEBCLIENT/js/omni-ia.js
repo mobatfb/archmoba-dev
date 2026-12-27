@@ -4,6 +4,8 @@ export function omniPanel(root) {
   const chat = el('chat'), log = el('messages'), menu = el('menu'), drawer = el('drawer');
   const badge = el('state'), toast = el('toast'), welcome = root.querySelector('.welcome');
   const suggestions = el('suggestions');
+  const picker = el('models'), modelButton = el('model'), modelList = el('model-list');
+  let hasSelector = false;
   const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(16)),
     v => v.toString(16).padStart(2,'0')).join('');
   let input = el('input'), channel = null, revision = -1, epoch = 0, chatId = '';
@@ -28,6 +30,9 @@ export function omniPanel(root) {
   }
   function controls() {
     const active = ready && !busy && !pending;
+    modelButton.disabled = !active;
+    el('model-refresh').disabled = !active || !hasSelector;
+    for (const row of modelList.querySelectorAll('button')) row.disabled = !active;
     input.disabled = !ready || busy || !!warning;
     el('previous').hidden = !before;
     el('previous').disabled = !active;
@@ -87,6 +92,10 @@ export function omniPanel(root) {
     pending?.finish?.(false);
     pending?.wake?.();
     memory = null;
+    if (picker.open) picker.close();
+    hasSelector = false;
+    modelList.replaceChildren();
+    showModel('');
     channel = pending = null;
     revision = -1;
     ready = busy = false;
@@ -167,6 +176,102 @@ export function omniPanel(root) {
     return n === epoch && !root.hidden && !document.hidden && channel?.ready &&
       !channel.signal.aborted && channel.revision === revision;
   }
+  function showModel(name) {
+    el('model-name').textContent = name || 'Elegir modelo';
+    modelButton.title = name ? 'Cambiar modelo · ' + name : 'Elegir modelo';
+    modelButton.setAttribute('aria-label',modelButton.title);
+  }
+  function modelFeedback(text) {
+    el('model-feedback').textContent = text;
+    el('model-feedback').hidden = !text;
+  }
+  function modelRow(item,active) {
+    const row = document.createElement('button');
+    row.type = 'button';
+    row.disabled = busy;
+    row.setAttribute('aria-pressed',String(active));
+    const name = document.createElement('b');
+    name.textContent = item.nombre;
+    const mark = document.createElement('strong');
+    mark.textContent = active ? '✓ En uso' : '';
+    const info = document.createElement('small');
+    const size = item.bytes > 0 ? (item.bytes / 1073741824).toLocaleString('es-EC',{maximumFractionDigits:2}) + ' GiB · ' : '';
+    info.textContent = size + (item.capacidades || 'Chat');
+    row.append(name,mark,info);
+    if (item.aviso) {
+      const note = document.createElement('em');
+      note.textContent = item.aviso;
+      row.append(note);
+    }
+    row.onclick = () => models(item.nombre);
+    return row;
+  }
+  async function models(choice = '') {
+    const n = epoch;
+    if (!valid(n) || !ready || busy || pending) return;
+    if (!hasSelector) {
+      modelFeedback('Actualiza el anfitrión de la PC para cambiar de modelo desde aquí.');
+      return;
+    }
+    busy = true;
+    controls();
+    modelFeedback(choice ? 'Cambiando de modelo…' : 'Consultando Ollama…');
+    try {
+      if (choice) {
+        const result = await channel.chatRequest({op:'elegir_modelo',modelo:choice});
+        if (!valid(n)) return;
+        if (result.modelo !== choice) throw new Error('No se confirmó el cambio. Actualiza la lista.');
+        showModel(choice);
+        warning = '';
+        state('Conectado','ready');
+        picker.close();
+        notice('Modelo activo · ' + choice);
+        return;
+      }
+      modelList.replaceChildren();
+      const available = new Map();
+      let from = 0;
+      do {
+        const result = await channel.chatRequest({op:'modelos',desde:from});
+        if (!valid(n) || !picker.open) return;
+        if (!Array.isArray(result.modelos)) throw new Error('Actualiza el anfitrión de la PC.');
+        for (const item of result.modelos) {
+          if (typeof item?.nombre === 'string' && item.nombre) available.set(item.nombre,item);
+        }
+        const next = result.siguiente;
+        if (!Number.isSafeInteger(next) || next <= from) break;
+        from = next;
+      } while (picker.open);
+      const selected = available.keys().next().value || '';
+      showModel(selected);
+      for (const item of available.values()) modelList.append(modelRow(item,item.nombre === selected));
+      warning = selected ? '' : 'No hay modelos de chat locales. Actualiza la lista cuando estén disponibles.';
+      modelFeedback(warning);
+      if (warning) state('Reintentar','error',warning);
+      else state('Conectado','ready');
+    } catch (error) {
+      if (!valid(n)) return;
+      if (error.status || error.name === 'OperationError') channel.failureIfCurrent(error);
+      else if (picker.open) modelFeedback(error.message);
+      else notice(error.message);
+    } finally {
+      if (n === epoch) { busy = false; controls(); }
+    }
+  }
+  modelButton.onclick = () => {
+    if (modelButton.disabled || picker.open) return;
+    modelList.replaceChildren();
+    picker.showModal();
+    models();
+  };
+  el('model-close').onclick = () => picker.close();
+  el('model-refresh').onclick = () => models();
+  picker.onclick = event => {
+    if (event.target !== picker) return;
+    const box = picker.getBoundingClientRect();
+    if (event.clientX < box.left || event.clientX > box.right ||
+        event.clientY < box.top || event.clientY > box.bottom) picker.close();
+  };
   async function verify() {
     const n = epoch;
     if (!valid(n) || busy) return;
@@ -177,7 +282,9 @@ export function omniPanel(root) {
     try {
       const info = await channel.chatRequest({op:'estado'});
       if (!valid(n)) return;
-      if (!info.historial || info.modelo !== 'qwen3.5:4b') throw new Error('Revisa la versión del anfitrión.');
+      if (!info.historial || typeof info.modelo !== 'string') throw new Error('Revisa la versión del anfitrión.');
+      hasSelector = info.selector === true;
+      showModel(info.aviso ? '' : info.modelo);
       if (typeof info.memoria !== 'boolean' || info.entrega !== 'completa' || info.gestion !== 'ocultar' ||
           !Array.isArray(info.sugerencias)) throw new Error('Actualiza el anfitrión y la web a la versión 018a.');
       suggestions.replaceChildren();
@@ -321,6 +428,7 @@ export function omniPanel(root) {
           if (!job.stop) await pausePoll(job);
           continue;
         }
+        if (typeof part.modelo === 'string') showModel(part.modelo);
         await showAnswer(reply,part.delta || '',job,n);
         if (!valid(n) || pending !== job) return;
         const scroll = atBottom();

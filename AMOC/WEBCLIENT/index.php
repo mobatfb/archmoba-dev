@@ -22,8 +22,8 @@ require __DIR__ . '/paneles/ui.php';
   <link rel="stylesheet" href="assets/oscuro.css?v=006a">
   <link rel="stylesheet" href="assets/archivos.css?v=012a">
   <link rel="stylesheet" href="assets/camara.css?v=011a">
-  <link rel="stylesheet" href="assets/omni-ia.css?v=022a">
-  <script type="module" src="js/cliente.js?v=022a"></script>
+  <link rel="stylesheet" href="assets/omni-ia.css?v=023b">
+  <script type="module" src="js/cliente.js?v=023b"></script>
 </head>
 <body>
 <main id="app" aria-label="OmniControl">

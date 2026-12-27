@@ -30,7 +30,25 @@
     </form>
     <div id="ia-toast" role="status" hidden></div>
   </div>
-  <footer><b>✦ Qwen 3.5 · 4B</b><span id="ia-memory-status">Historial en la PC</span></footer>
+  <footer>
+    <button type="button" id="ia-model" aria-haspopup="dialog" aria-controls="ia-models" disabled>
+      <span aria-hidden="true">✦</span><b id="ia-model-name">Modelo</b>
+      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+    </button>
+    <span id="ia-memory-status">Historial en la PC</span>
+  </footer>
+  <dialog id="ia-models" aria-labelledby="ia-model-title">
+    <div class="ia-model-head">
+      <h2 id="ia-model-title">Elegir modelo</h2>
+      <button type="button" class="square" id="ia-model-refresh" title="Actualizar lista" aria-label="Actualizar lista">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 10a8 8 0 1 0-1 6M20 4v6h-6"/></svg>
+      </button>
+      <button type="button" class="square" id="ia-model-close" aria-label="Cerrar" autofocus>×</button>
+    </div>
+    <p>Ollama en tu PC · Se recordará tu elección.</p>
+    <div id="ia-model-list"></div>
+    <p id="ia-model-feedback" role="status" hidden></p>
+  </dialog>
   <dialog id="ia-drawer" aria-labelledby="ia-heading">
     <div class="ia-sidebar">
       <h2 id="ia-heading">Omni IA <button id="ia-close" class="square" aria-label="Cerrar menú" autofocus>×</button></h2>

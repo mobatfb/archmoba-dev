@@ -55,7 +55,7 @@
 #omni-ia .ear.right {right:0}
 #omni-ia .spark {position:absolute;right:-7px;top:-11px;color:#00cdbd;font-size:34px;text-shadow:0 2px 0 #089995,0 -2px 0 white}
 #omni-ia .welcome h2 { font-size:clamp(23px,3.4vw,30px); letter-spacing:-1px; color:inherit }
-#omni-ia .welcome h2 span,#omni-ia .suggestions svg,#omni-ia footer b { color:var(--ai-accent) }
+#omni-ia .welcome h2 span,#omni-ia .suggestions svg { color:var(--ai-accent) }
 #omni-ia p { font-size:14px; line-height:1.55; color:var(--ai-muted) }
 #omni-ia .suggestions { display:flex; gap:15px; justify-content:center; flex-wrap:wrap; margin:18px 0 10px }
 #omni-ia .suggestions button { min-width:130px; padding:14px 19px; display:flex; align-items:center; justify-content:center; gap:9px; font-size:14px }
@@ -187,3 +187,38 @@
 #omni-ia .suggestions:empty { display:none }
 
 #ia-messages .ia-source { display:block; color:var(--ai-accent); margin-top:10px; border-top:1px solid var(--ai-grid); padding-top:7px; font-size:12px; line-height:1.5; overflow-wrap:anywhere; text-decoration:underline; text-underline-offset:3px }
+
+/* El modelo permanece visible debajo del compositor, también con teclado móvil. */
+#omni-ia footer { flex:none; padding-top:8px; min-width:0 }
+#omni-ia #ia-model {
+  display:flex; align-items:center; gap:5px; min-width:0; max-width:68%; min-height:34px;
+  padding:4px 9px; border:1px solid var(--ai-edge); border-radius:16px;
+  background:var(--ai-field); box-shadow:0 2px 5px #6377bb27;
+  color:var(--ai-accent); font-size:12px;
+}
+#ia-model-name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+#omni-ia #ia-model svg { width:15px; height:15px; flex:none; fill:none; stroke:currentColor }
+#ia-memory-status { min-width:0 }
+#ia-models {
+  position:fixed; inset:0; margin:auto; box-sizing:border-box; width:min(420px,92vw);
+  max-height:85vh; max-height:85dvh; overflow:auto; overscroll-behavior:contain;
+  padding:18px; border:1px solid var(--ai-edge); border-radius:26px;
+  background:var(--ai-paper); color:var(--ai-text); box-shadow:0 24px 64px #131a5059;
+}
+#ia-models::backdrop { background:#10153977 }
+#ia-models .ia-model-head { display:flex; align-items:center; gap:10px }
+#ia-model-title { font-size:18px; flex:1; line-height:1.2; margin:0 }
+#omni-ia #ia-models .square { width:36px; height:34px; border-radius:13px; font-size:21px }
+#ia-models .square svg { width:19px; height:19px; fill:none; stroke:currentColor }
+#ia-models p { font-size:12px; color:var(--ai-muted); margin:12px 0 4px; line-height:1.45 }
+#ia-model-list { display:grid; grid-template-columns:minmax(0,1fr); gap:12px; padding:10px 1px 8px }
+#omni-ia #ia-model-list button {
+  display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center;
+  gap:6px 9px; width:100%; padding:13px 14px; border-radius:17px;
+  white-space:normal; overflow-wrap:anywhere; text-align:left; font-size:14px;
+}
+#omni-ia #ia-model-list [aria-pressed=true] { border-color:var(--ai-accent); box-shadow:var(--ai-inset) }
+#ia-model-list strong { color:var(--ai-accent); font-size:11px }
+#ia-model-list small { grid-column:1/-1; font-size:11px; color:var(--ai-muted); font-weight:500; line-height:1.4 }
+#ia-model-list em { grid-column:1/-1; color:var(--ai-accent); font-style:normal; font-size:11px }
+@media(max-height:440px) { #omni-ia #ia-model { min-height:28px } #omni-ia footer { padding-top:4px } }
