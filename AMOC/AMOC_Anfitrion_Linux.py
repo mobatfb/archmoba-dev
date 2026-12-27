@@ -697,30 +697,13 @@ class Anfitrion(am.Anfitrion):
             self.mostrar()
 
     def ventana_camara(self, p):
-        # Consentimiento exclusivo de esta sesión, sin bloquear el ciclo de sondeo.
-        self.mostrar()
-        w = self.aviso_camara = tk.Toplevel(self.raiz)
-        w.title("OmniControl · Cámara y voz")
-        w.attributes("-topmost", True)
-        tk.Label(w, text="¿Compartir la cámara con la sesión de AM Link?", padx=18, pady=14).pack()
-
-        def decidir(audio=None):
-            if self.solicitud_pad is not p:
-                return
-            self.aviso_camara = None
-            w.destroy()
-            if audio is None or self.pausa.is_set() or not p.camara.activo():
-                p.fin.set()
-                return
-            p.camara.iniciar(audio)
-            p.aceptado.set()
-            self.actualizar_modo_local()
-
-        for titulo, accion in (("Cancelar", decidir), ("Solo cámara", lambda: decidir(False)),
-                               ("Cámara y voz", lambda: decidir(True))):
-            tk.Button(w, text=titulo, command=accion).pack(side="left", padx=6, pady=10)
-        w.protocol("WM_DELETE_WINDOW", decidir)
-        w.bind("<Escape>", lambda e: decidir())
+        # El acceso requiere una sesión AM Link autenticada.
+        if self.solicitud_pad is not p or self.pausa.is_set() or not p.camara.activo():
+            p.fin.set()
+            return
+        p.camara.iniciar(True)
+        p.aceptado.set()
+        self.actualizar_modo_local()
 
 
 def configurar():
