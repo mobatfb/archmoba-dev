@@ -24,14 +24,15 @@ sudo apt install xwayland xdg-desktop-portal pipewire gstreamer1.0-pipewire gstr
 
 El escritorio debe ofrecer los portales RemoteDesktop y ScreenCast. Usa el proveedor de tu entorno gráfico, por ejemplo `xdg-desktop-portal-gnome` en GNOME o `xdg-desktop-portal-kde` en Plasma. Cierra y vuelve a abrir la sesión si instalaste el portal por primera vez. En otras distribuciones instala los paquetes equivalentes.
 
-Desde la carpeta extraída, prepara el entorno una vez y abre el anfitrión **sin sudo**.
+Desde la carpeta extraída, abre el anfitrión **sin sudo** con el Python de la distribución.
 
 ```bash
-/usr/bin/python3 AMOC_Anfitrion_Linux.py --preparar
-/usr/bin/python3 AMOC_Anfitrion_Linux.py
+python3 AMOC_Anfitrion_Linux.py
 ```
 
-La preparación usa el Python de la distribución con acceso a PyGObject. Crea un entorno virtual privado y obtiene las dependencias de Python. Si falta `cloudflared`, descarga el binario oficial para tu arquitectura y comprueba su SHA-256 antes de activarlo. Si GitHub limita la descarga, instala [cloudflared desde Cloudflare](https://pkg.cloudflare.com/) y repite la preparación. El perfil queda en `~/.local/share/archmoba-omnicontrol/`. Para guardar la cuenta y el historial cifrado de Omni IA se necesita un llavero compatible con Secret Service desbloqueado. El inicio con Linux se habilita desde Configuración.
+Al abrirse, OmniControl comprueba las bibliotecas de Python y `cloudflared`. Si falta algo, muestra la lista y ofrece instalarlo. Al aceptar, instala las bibliotecas en un entorno privado, verifica el SHA-256 de la descarga de Cloudflare y continúa el inicio automáticamente. En los siguientes arranques reutiliza lo instalado. Los componentes de sistema indicados arriba se instalan por separado.
+
+Si GitHub limita la descarga, instala [cloudflared desde Cloudflare](https://pkg.cloudflare.com/) y vuelve a abrir OmniControl. El perfil queda en `~/.local/share/archmoba-omnicontrol/`. Para guardar la cuenta y el historial cifrado de Omni IA se necesita un llavero compatible con Secret Service desbloqueado. El inicio con Linux se habilita desde Configuración.
 
 ## Comprobación en el equipo
 

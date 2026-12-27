@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """OmniControl para Linux. Extrae el ZIP completo y ejecuta este archivo.
+Al iniciar se ofrece instalar las dependencias que falten.
 Usa --diagnostico para comprobar el equipo sin abrir dispositivos ni publicar enlaces.
 """
 import sys
@@ -729,6 +730,9 @@ def configurar():
     am.CUENTA = DATOS / "anfitrion.dat"
     am.POSICION = DATOS / "posicion.json"
     am.ruta_cloudflared = ruta_cloudflared
+    am.PAQUETES = PAQUETES
+    am.instalar_cloudflared = instalar_cloudflared
+    am.instalar_paquetes = instalar_paquetes
     am.PermisoPad = PermisoPad
     am.Bandeja = Bandeja
     am.escribir = escribir
@@ -745,6 +749,13 @@ def configurar():
 ENTORNO = DATOS / "venv"
 PYTHON = ENTORNO / "bin/python"
 CLOUDFLARED = DATOS / "bin/cloudflared"
+PAQUETES = {
+    "PIL": "Pillow",
+    "cryptography": "cryptography",
+    "cv2": "opencv-python-headless",
+    "cv2_enumerate_cameras": "cv2-enumerate-cameras>=1.2",
+    "sounddevice": "sounddevice",
+}
 
 
 def ruta_cloudflared():
@@ -778,18 +789,53 @@ def instalar_cloudflared():
     CLOUDFLARED.chmod(0o700)
 
 
+def instalar_paquetes(faltantes):
+    """Usar un entorno privado sin cambiar el Python de la distribución."""
+    if not PYTHON.is_file() or not (ENTORNO / "bin/pip").is_file():
+        try:
+            import venv
+            venv.EnvBuilder(with_pip=True, system_site_packages=True).create(ENTORNO)
+        except (ImportError, OSError, subprocess.SubprocessError) as exc:
+            raise OSError("No se pudo crear el entorno Python. En Debian instala python3-venv.") from exc
+    resultado = subprocess.run(
+        [str(PYTHON), "-I", "-m", "pip", "--isolated", "install", "--require-virtualenv",
+         "--no-input", "--disable-pip-version-check", "--only-binary=:all:",
+         "--index-url", "https://pypi.org/simple", *(PAQUETES[m] for m in faltantes)],
+        cwd=DATOS, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        timeout=600, encoding="utf-8", errors="replace")
+    if resultado.returncode:
+        raise OSError(resultado.stdout.strip()[-600:] or "No se pudieron instalar las bibliotecas.")
+
+
 def preparar():
-    import venv
-    print("Preparando un entorno Python privado en", ENTORNO, flush=True)
-    venv.EnvBuilder(with_pip=True, system_site_packages=True).create(ENTORNO)
-    paquetes = ["Pillow", "cryptography", "sounddevice", "cv2-enumerate-cameras>=1.2"]
-    if subprocess.run([str(PYTHON), "-c", "import cv2"], stderr=subprocess.DEVNULL).returncode:
-        paquetes.append("opencv-python-headless")
-    subprocess.run([str(PYTHON), "-m", "pip", "install", *paquetes], check=True)
+    """Modo opcional para preparar el equipo desde una terminal sin abrir la interfaz."""
+    from importlib.util import find_spec
+    faltantes = [m for m in PAQUETES if find_spec(m) is None]
+    if faltantes:
+        print("Preparando las bibliotecas de OmniControl…", flush=True)
+        instalar_paquetes(faltantes)
     if not ruta_cloudflared():
         print("Verificando cloudflared de Cloudflare…", flush=True)
         instalar_cloudflared()
-    return subprocess.call([str(PYTHON), str(PROGRAMA), "--diagnostico"])
+    return subprocess.call([sys.executable, str(PROGRAMA), "--diagnostico"])
+
+
+def preparar_al_abrir():
+    # El diálogo compartido ya comprueba los módulos y cloudflared antes de
+    # crear una ventana. Tras instalar, cargar las bibliotecas en un proceso limpio.
+    if os.environ.pop("AMOC_LINUX_REINICIO", "") != str(os.getpid()):
+        am.preparar_dependencias()
+        if PYTHON.is_file() and Path(sys.prefix) != ENTORNO:
+            entorno = dict(os.environ, AMOC_LINUX_REINICIO=str(os.getpid()))
+            os.execve(str(PYTHON), [str(PYTHON), str(PROGRAMA)], entorno)
+    try:
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+        from PIL import ImageGrab
+    except (ImportError, OSError) as exc:
+        from tkinter import messagebox
+        mensaje = "OmniControl requiere Pillow y cryptography. Vuelve a abrirlo para instalar lo que falta."
+        messagebox.showerror("OmniControl · Dependencias", mensaje)
+        raise SystemExit(mensaje) from exc
 
 
 def diagnostico():
@@ -838,37 +884,35 @@ def main():
     parser.add_argument("--preparar", action="store_true",
                         help="Instala los paquetes Python en un entorno privado y cloudflared si falta.")
     args = parser.parse_args()
-    if not args.preparar and PYTHON.is_file() and Path(sys.prefix) != ENTORNO:
+    if os.geteuid() == 0:
+        raise SystemExit("Inicia OmniControl con el usuario del escritorio, sin sudo.")
+    if PYTHON.is_file() and Path(sys.prefix) != ENTORNO:
+        if Path(sys.executable) == PYTHON:
+            raise SystemExit(f"El entorno Python de {ENTORNO} está incompleto. Revisa python3-venv.")
         os.execv(str(PYTHON), [str(PYTHON), str(PROGRAMA), *sys.argv[1:]])
     if args.diagnostico:
         return diagnostico()
-    if os.geteuid() == 0:
-        raise SystemExit("Inicia OmniControl con el usuario del escritorio, sin sudo.")
     os.umask(0o077)
     DATOS.mkdir(mode=0o700, parents=True, exist_ok=True)
     if DATOS.is_symlink() or DATOS.stat().st_uid != os.getuid():
         raise SystemExit("Directorio de perfil no válido.")
     DATOS.chmod(0o700)
-    if args.preparar:
-        try:
-            return preparar()
-        except (OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
-            raise SystemExit(f"No se pudo completar la instalación. {exc}") from exc
-    if not os.getenv("DISPLAY"):
+    if not args.preparar and not os.getenv("DISPLAY"):
         raise SystemExit("Abre el anfitrión en el escritorio. Tk requiere X11 o XWayland.")
-    try:
-        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-        from PIL import ImageGrab
-    except ImportError as exc:
-        raise SystemExit("Ejecuta python3 AMOC_Anfitrion_Linux.py --preparar primero.") from exc
     import fcntl
     with open(DATOS / "sesion.lock", "a") as bloqueo:
         try:
             fcntl.flock(bloqueo, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             raise SystemExit("OmniControl ya está abierto en tu cuenta.")
+        if args.preparar:
+            try:
+                return preparar()
+            except (OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
+                raise SystemExit(f"No se pudo completar la instalación. {exc}") from exc
         configurar()
         ct.CDLL("libX11.so.6").XInitThreads()
+        preparar_al_abrir()
         raiz = tk.Tk()
         app = Anfitrion(raiz)
         try:
