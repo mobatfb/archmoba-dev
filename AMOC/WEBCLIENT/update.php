@@ -51,11 +51,56 @@ function redirectSelf(): never {
     header('Location: update.php', true, 303);
     exit;
 }
+function retryTime(int $until): string {
+    return (new DateTimeImmutable('@'.$until))->setTimezone(new DateTimeZone('America/Guayaquil'))->format('d/m H:i:s').' (Ecuador)';
+}
+function gitFailure(string $url,int $code,array $headers,string $data): never {
+    $api=str_starts_with($url,API.'/');
+    $stage=match(true) {
+        str_contains($url,'/git/trees/')=>'listado de archivos',
+        str_contains($url,'/commits')=>'consulta de versión',
+        str_contains($url,'/config/amoc.json')=>'configuración',
+        default=>'descarga de '.basename($url)
+    };
+    $reason=json_decode($data,true)['message']??'';
+    $empty=($headers['x-ratelimit-remaining']??'')==='0';
+    $wait=(int)($headers['retry-after']??0);
+    if ($code===429 || ($code===403 && ($empty || $wait>0 ||
+        (is_string($reason) && stripos($reason,'rate limit')!==false)))) {
+        $now=time();
+        $until=max($now+$wait,$empty?(int)($headers['x-ratelimit-reset']??0):0);
+        if ($until<=$now) $until=$now+60;
+        if ($api) {
+            $path=privateDir().'/github-pause.json';
+            saveFile($path,json_encode(['until'=>$until],JSON_THROW_ON_ERROR));
+        }
+        throw new RuntimeException("GitHub limitó las consultas (HTTP $code, $stage). Reintenta desde ".retryTime($until).'.');
+    }
+    $host=$api?'api.github.com':'raw.githubusercontent.com';
+    if ($code===403) throw new RuntimeException("Acceso denegado en $host (HTTP 403, $stage). No se confirmó un límite de consultas. Revisa el acceso al repositorio y la conexión saliente del hosting.");
+    throw new RuntimeException("Falló la respuesta de $host durante la $stage (HTTP $code).");
+}
 function requestGit(string $url, int $max, string $accept='application/vnd.github+json'): string {
+    if (str_starts_with($url,API.'/')) {
+        $pause=privateDir().'/github-pause.json';
+        if (is_file($pause)) {
+            $until=(int)(readState($pause)['until']??0);
+            if ($until>time()) throw new RuntimeException('Límite de consultas de GitHub. Reintenta desde '.retryTime($until).'.');
+        }
+    }
+    $headers=[];
     $c = curl_init($url);
     $data = '';
     curl_setopt_array($c, [
-        CURLOPT_USERAGENT=>'OmniControl-WebUpdater/1.0',
+        CURLOPT_USERAGENT=>'OmniControl-WebUpdater/1.1',
+        CURLOPT_HEADERFUNCTION=>static function($ch,$line) use (&$headers) {
+            if (str_starts_with($line,'HTTP/')) $headers=[];
+            if (str_contains($line,':')) {
+                [$name,$value]=explode(':',$line,2);
+                $headers[strtolower(trim($name))]=trim($value);
+            }
+            return strlen($line);
+        },
         CURLOPT_HTTPHEADER=>['Accept: '.$accept],
         CURLOPT_FOLLOWLOCATION=>false, CURLOPT_CONNECTTIMEOUT=>6, CURLOPT_TIMEOUT=>25,
         CURLOPT_SSL_VERIFYPEER=>true, CURLOPT_SSL_VERIFYHOST=>2,
@@ -67,7 +112,7 @@ function requestGit(string $url, int $max, string $accept='application/vnd.githu
     ]);
     $ok = curl_exec($c);
     $code = curl_getinfo($c, CURLINFO_RESPONSE_CODE);
-    check($ok && $code===200, "GitHub no respondió correctamente (HTTP $code). Revisa la conexión o el límite de consultas.");
+    if (!$ok || $code!==200) gitFailure($url,$code,$headers,$data);
     return $data;
 }
 function allowed(string $name): bool {
@@ -132,10 +177,23 @@ function description(array $info): string {
 function versionText(array $meta): string {
     return description($meta['installed']??[])."\n".($meta['reason']??'');
 }
-function revision(string $branch): string {
-    $ref=trim(requestGit(API.'/commits/'.$branch,128,'application/vnd.github.sha'));
-    check(preg_match('/^[a-f0-9]{40}$/D',$ref)===1, 'Versión de GitHub no válida.');
-    return $ref;
+function clientTree(string $dir,string $ref,string $prefix): array {
+    // Una revisión Git es inmutable. Comparar siempre contra los archivos locales actuales.
+    $cache=$dir.'/github-client-tree.json';
+    if (is_file($cache) && !is_link($cache)) {
+        $saved=json_decode((string)@file_get_contents($cache),true);
+        if (($saved['ref']??null)===$ref && ($saved['prefix']??null)===$prefix && is_array($saved['tree']??null)) {
+            $tree=$saved['tree'];
+            if (hash('sha256',serialize($tree))===($saved['digest']??null)) return $tree;
+        }
+    }
+    $tree=json_decode(requestGit(API.'/git/trees/'.$ref.'?recursive=1',10000000),true);
+    check(is_array($tree) && ($tree['sha']??null)===$ref && ($tree['truncated']??true)===false &&
+        is_array($tree['tree']??null),'Listado de GitHub incompleto o incorrecto.');
+    $tree['tree']=array_values(array_filter($tree['tree'],static fn($item)=>str_starts_with($item['path'],$prefix)));
+    $digest=hash('sha256',serialize($tree));
+    saveFile($cache,json_encode(compact('ref','prefix','tree','digest'),JSON_THROW_ON_ERROR));
+    return $tree;
 }
 // Revisar únicamente el código y los recursos del cliente web. No seguir enlaces
 // ni recorrer otras aplicaciones, directorios de datos o carpetas de respaldo.
@@ -733,19 +791,19 @@ try {
             unset($_SESSION['review']);
             check(isset($review['info']) && $review['source']===[$branch,$prefix] && $review['until']>=time()
                 && hash_equals($review['nonce'],field('review')),'Revisa los cambios de nuevo antes de aplicar.');
-            check(revision($branch)===$review['ref'],'GitHub cambió desde la última revisión. Vuelve a comprobar.');
+            check(commitInfo($branch,$prefix)['sha']===$review['ref'],'GitHub cambió desde la última revisión. Vuelve a comprobar.');
             session_write_close();
             @set_time_limit(240);
             $backup=publish($dir,$review['ref'],$prefix,$review['changes'],$web,$lot,null,$review['info']);
             session_start();
             $_SESSION['notice']='Instalada: '.description($review['info']).($lot?' · Nueva versión en versions/'.$lot:'');
-            redirectSelf();
+            header('Location: update.php?view=versions',true,303);
+            exit;
         }
         unset($_SESSION['review']);
-        $ref=revision($branch);
-        $info=commitInfo($ref,$prefix);
-        $tree=json_decode(requestGit(API.'/git/trees/'.$ref.'?recursive=1',10000000),true);
-        check(is_array($tree),'GitHub devolvió un listado no válido.');
+        $info=commitInfo($branch,$prefix);
+        $ref=$info['sha'];
+        $tree=clientTree($dir,$ref,$prefix);
         [$changes,$same]=plan($tree,$prefix);
         if (!$changes && !activeVersion($dir)) {
             $info['inventory']=hash('sha256',serialize(extras([])));
