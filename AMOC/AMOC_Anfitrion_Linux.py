@@ -970,7 +970,14 @@ def diagnostico():
         except (ImportError, OSError):
             problemas.append(nombre)
     print("Nodos de vídeo:", len(list(Path("/dev").glob("video[0-9]*"))))
-    print("Modelo local de Omni IA:", am.MODELO_IA)
+    try:
+        modelos = am.etiquetas_ollama()
+        print("Ollama · modelos locales:", ", ".join(sorted(modelos)) or "ninguno")
+        print("Omni IA · chat:", am.modelo_chat_ia(am.preferido_ia())["nombre"])
+    except am.ErrorIA as exc:
+        problemas.append(str(exc))
+    except (OSError, am.HTTPException, ValueError):
+        problemas.append("Ollama no responde en 127.0.0.1:11434")
     print("Falta o requiere revisión: " + ", ".join(problemas) if problemas else "Dependencias disponibles.")
     return int(bool(problemas))
 
