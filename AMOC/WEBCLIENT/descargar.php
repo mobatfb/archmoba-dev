@@ -2,6 +2,7 @@
 declare(strict_types=1);
 require __DIR__ . '/php/base.php';
 session_write_close();
+require_once __DIR__ . '/php/config.php';
 
 if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
     header('Allow: GET');
@@ -32,7 +33,12 @@ if ($archivo === 'apk') {
     fail('Archivo no disponible.', 404);
 }
 
-$url = 'https://raw.githubusercontent.com/mobatfb/archmoba-dev/main/AMOC/' . $nombre;
+// La raíz de AMOC contiene los dos instaladores. Nunca aceptar una URL del cliente.
+$base = readConfig('amoc.json')['update_url'] ?? null;
+if (!is_string($base) || !preg_match('~\Ahttps://raw\.githubusercontent\.com/mobatfb/archmoba-dev/[A-Za-z0-9][A-Za-z0-9_.-]*(?:/[A-Za-z0-9_-]+)+/?\z~D', $base)) {
+    fail('Origen de descargas no válido en config/amoc.json.', 503);
+}
+$url = rtrim($base, '/') . '/' . $nombre;
 [$code, $contenido] = requestHttps($url, ['Accept: application/octet-stream'], null,
     $archivo === 'apk' ? 32 * 1024 * 1024 : 8388608, $archivo === 'apk' ? 45 : 20);
 if ($code !== 200 || $contenido === '') {
