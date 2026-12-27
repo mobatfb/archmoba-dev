@@ -336,6 +336,31 @@ function versionsFolder(): string {
     check(@mkdir(ROOT.'/versions/'.$name,0700),'No se pudo crear la carpeta con fecha y hora.');
     return $name;
 }
+function deleteVersion(string $dir,string $base): void {
+    $lot=basename($base);
+    check(dirname($base)===ROOT.'/versions' && realpath($base)===$base &&
+        preg_match('/^\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}(?:-\d+)?$/D',$lot)===1,'Ruta no válida.');
+    $index=versionMeta($dir,$base);
+    $meta=readState($index);
+    $installed=readState($dir.'/installed.json');
+    check(!empty($installed['lot']) && $installed['lot']!==$lot,'No se puede eliminar la versión instalada.');
+    check(empty($meta['locked']),'Desbloquea la versión antes de eliminarla.');
+    $entries=$meta['files']+($meta['removed']??[]);
+    $paths=[];
+    $tree=new RecursiveDirectoryIterator($base,FilesystemIterator::SKIP_DOTS);
+    foreach (new RecursiveIteratorIterator($tree,RecursiveIteratorIterator::CHILD_FIRST) as $entry) {
+        $path=$entry->getPathname();
+        $name=substr($path,strlen($base)+1);
+        check(!$entry->isLink() && realpath($path)===$path && ($entry->isDir() ||
+            ($entry->isFile() && isset($entries[$name]))),'Hay archivos ajenos a la versión. Se canceló el borrado.');
+        $paths[$path]=$entry->isDir();
+    }
+    foreach ($paths as $path=>$folder) {
+        check(realpath($path)===$path && ($folder ? @rmdir($path) : @unlink($path)),
+            'No se pudo completar el borrado. Revisa los permisos.');
+    }
+    check(@rmdir($base) && @unlink($index),'Revisa los permisos de la versión.');
+}
 function versionList(): array {
     $batches=[];
     $base=ROOT.'/versions';
@@ -634,12 +659,32 @@ try {
             $_SESSION=['admin'=>$admin['id'],'until'=>time()+900];
             redirectSelf();
         }
-    } elseif ((!$post && ($_GET['view']??'')==='versions') || in_array($action,['download','preview','restore'],true)) {
+    } elseif ((!$post && ($_GET['view']??'')==='versions') || in_array($action,['download','preview','restore','lock','unlock','remove'],true)) {
         $view='versions';
         $notice=$_SESSION['notice']??'';
         unset($_SESSION['notice']);
         $active=activeVersion($dir);
+        $installedLot=is_file($dir.'/installed.json')?(readState($dir.'/installed.json')['lot']??''):'';
         $batches=versionList();
+        if (in_array($action,['lock','unlock','remove'],true)) {
+            $selected=field('batch');
+            check(isset($batches[$selected]),'Versión no disponible.');
+            $base=$batches[$selected][3];
+            $index=versionMeta($dir,$base);
+            $meta=readState($index);
+            check(hash_equals(hash_file('sha256',$index),field('revision')),'El estado cambió. Vuelve a revisar la versión.');
+            if ($action==='remove') {
+                check(field('confirm')===$selected,'Confirma la versión que deseas eliminar.');
+                deleteVersion($dir,$base);
+                $_SESSION['notice']='Versión eliminada · '.$batches[$selected][0];
+            } else {
+                $meta['locked']=$action==='lock';
+                saveFile($index,json_encode($meta,JSON_THROW_ON_ERROR));
+                $_SESSION['notice']=($meta['locked']?'Protegida':'Desbloqueada').' · '.$batches[$selected][0];
+            }
+            header('Location: update.php?view=versions',true,303);
+            exit;
+        }
         if ($action==='preview' || $action==='restore') {
             @set_time_limit(240);
             $selected=field('batch');
@@ -742,6 +787,19 @@ h2{font-size:1.15rem;margin:0}#confirm{padding-top:20px}
 .commit summary{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .commit[open] summary{font-size:0}.commit[open] summary:after{content:'Ocultar comentario';font-size:.85rem}
 @media(max-width:535px){body{padding:18px 9px}main.history{padding:15px}.version{padding:11px}.actions{gap:7px}.stamp{display:flex;align-items:center;gap:9px;flex-wrap:wrap}.line{gap:12px}.actions span{margin-right:auto}.actions{width:100%}}
+body{font-size:14px;padding-top:3vh}main{padding:18px}h1,.heading h1{font-size:1.18rem}h2{font-size:1rem}
+button,a{padding:10px;margin-top:12px;font-size:.88rem}
+.history .heading{margin-bottom:5px}.heading h1{margin:6px 0}
+.version{margin:9px 0;padding:10px 12px;border-radius:14px}.line{gap:6px}
+.stamp{font-size:.81rem}.stamp small,.actions,.commit,.commit[open] summary{font-size:.75rem}
+.commit{margin-top:7px}.actions{gap:6px}.actions .ico,.restore{height:35px;border-radius:11px}
+.actions .ico{width:35px;font-size:1rem}.restore{font-size:.75rem;padding:0 8px}
+.erase{color:#ae2346}.erase:disabled{opacity:.35;cursor:not-allowed}
+.lock[aria-pressed=true]{background:#fff0c2}
+dialog[id^=delete]{padding-top:18px;font-size:.88rem}
+button.danger{background:#af2548;box-shadow:0 3px 0 #801d3a}
+@media(max-width:560px){main.history{padding:12px}.version{padding:9px}.stamp{display:flex;gap:8px;align-items:center}.actions{width:100%;justify-content:flex-end}.actions span{margin-right:auto}.line{gap:8px}}
+@media(max-width:380px){.actions{gap:4px}.actions span{max-width:49px;line-height:1.1}.actions .ico{width:32px}.restore{padding:0 5px}}
 </style>
 <main class="<?=$view==='versions'?'history':''?>">
 <header>OmniControl · Actualizaciones</header>
@@ -806,6 +864,7 @@ function showTree(array $nodes,string $prefix=''): void {
 <div class="heading"><h2 id="helpTitle">Sobre las versiones</h2><button class="ico" data-close aria-label="Cerrar">×</button></div>
 <p>Cada versión incluye todos los archivos administrados del cliente, incluso los que no cambiaron. La configuración local, los datos, las credenciales y el actualizador quedan fuera.</p>
 <p>La carpeta <code>removed/</code> contiene los archivos retirados. Puedes descargarlos por separado. No se incluyen en el ZIP del cliente ni se reactivan al restaurar.</p>
+<p>Usa 🔓 para proteger una versión y 🔒 para desbloquearla. La versión instalada nunca se puede eliminar.</p>
 <small>Fecha y hora de Ecuador continental</small>
 </dialog>
 <?php if (!$error && !$batches): ?><p>Aún no hay versiones guardadas.</p><?php endif ?>
@@ -813,6 +872,9 @@ function showTree(array $nodes,string $prefix=''): void {
 $full=dirname($base)===ROOT.'/versions' && is_file(versionMeta($dir,$base));
 $meta=$full?readState(versionMeta($dir,$base)):[];
 $current=$full && basename($base)===$active;
+$installed=$full && basename($base)===($installedLot??'');
+$locked=!empty($meta['locked']);
+$revision=$full?hash_file('sha256',versionMeta($dir,$base)):'';
 $n++;
 $tree=[];
 foreach ($files as $path=>$size) {
@@ -840,6 +902,30 @@ foreach ($files as $path=>$size) {
 <button class="restore" name="action" value="preview">Restaurar</button>
 </form>
 <?php endif ?>
+<?php if ($full): ?>
+<form method="post" action="update.php">
+<input type="hidden" name="csrf" value="<?=h($token)?>">
+<input type="hidden" name="batch" value="<?=h($key)?>">
+<input type="hidden" name="revision" value="<?=h($revision)?>">
+<button class="ico lock" name="action" value="<?=$locked?'unlock':'lock'?>" aria-pressed="<?=$locked?'true':'false'?>" aria-label="<?=$locked?'Desbloquear versión':'Proteger versión'?>" title="<?=$locked?'Desbloquear versión':'Proteger versión'?>"><?=$locked?'🔒':'🔓'?></button>
+</form>
+<?php if (!$current && !$installed && !empty($installedLot)): ?>
+<button type="button" class="ico erase" data-open="delete<?=$n?>" <?=$locked?'disabled':''?> aria-label="Eliminar versión <?=h($label)?>" title="<?=$locked?'Versión protegida':'Eliminar versión'?>">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></svg></button>
+<?php if (!$locked): ?>
+<dialog id="delete<?=$n?>" aria-labelledby="deleteTitle<?=$n?>">
+<h2 id="deleteTitle<?=$n?>">¿Eliminar esta versión?</h2>
+<p><b><?=h($label)?></b></p><p class="description"><?=h(description($meta['installed']??[]))?></p>
+<p>Se borrarán los <?=count($files)?> archivos de esta copia, incluidos los de <code>removed/</code>. Esta acción es irreversible.</p>
+<form method="post" action="update.php">
+<input type="hidden" name="csrf" value="<?=h($token)?>">
+<input type="hidden" name="batch" value="<?=h($key)?>">
+<input type="hidden" name="revision" value="<?=h($revision)?>">
+<input type="hidden" name="action" value="remove">
+<button type="button" class="light" data-close autofocus>Cancelar</button>
+<button class="danger" name="confirm" value="<?=h($key)?>">Sí, eliminar</button>
+</form></dialog>
+<?php endif; endif; endif ?>
 </div></div>
 <?php if ($full): ?><details class="commit"><summary><?=h(explode("\n",description($meta['installed']??[]))[0])?></summary>
 <div class="description"><?=h(versionText($meta))?></div></details><?php endif ?>
