@@ -25,7 +25,7 @@ from time import monotonic
 from urllib.parse import urlsplit
 try:
     import tkinter as tk
-    import AMOC_Anfitrion as am
+    import AMOC_Anfitrion_Windows as am
 except ImportError as exc:
     raise SystemExit(f"Falta {exc.name}. Instala python3-tk y extrae los dos .py y herramientas/ juntos.") from exc
 

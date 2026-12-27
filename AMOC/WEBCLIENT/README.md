@@ -4,7 +4,7 @@
 
 1. Usa un dominio o subdominio con certificado SSL y PHP 8.1 o posterior. Activa cURL y las sesiones de PHP.
 2. Sube el contenido actualizado de `AMOC/WEBCLIENT/` a la carpeta pública del sitio, por ejemplo `public_html/amoc/`. Conserva las subcarpetas y deja `index.php` en la raíz del cliente. Actualiza el PHP, los scripts y las hojas de estilo juntos.
-3. Abre la carpeta con HTTPS desde un navegador actualizado. En el PC inicia `AMOC_Anfitrion.py` y publica su enlace de AM Link.
+3. Abre la carpeta con HTTPS desde un navegador actualizado. En el PC inicia `AMOC_Anfitrion_Windows.py` y publica su enlace de AM Link.
 4. Ingresa tu usuario y contraseña de AM Link y pulsa **Continuar**. Con **Recordar cuenta**, la próxima vez verás solo el indicador de carga mientras se valida el acceso. Si falla, podrás volver a ingresar los datos. Abre un panel. **Conectado** indica que el anfitrión confirmó la sesión del control.
 
 La instalación funciona sin base de datos, Composer, Node ni servicios residentes en cPanel. El hosting necesita salida HTTPS hacia `raw.githubusercontent.com`, `api.github.com`, `api.isupol.edu.ec` y el subdominio de `trycloudflare.com` devuelto por AM Link. La latencia y los límites de solicitudes del hosting influyen especialmente en el mando.
@@ -25,7 +25,7 @@ Inicio y Archivos se adaptan al espacio disponible. El botón de giro junto a Ac
 ### Controles
 
 - **Inicio** permite actualizar el enlace con la flecha circular o F5. Si no guardaste la cuenta, vuelve a ingresar la contraseña. Toca el estado de la conexión para abrir Configuración y olvidar la cuenta.
-- **Opciones** reúne pantalla completa (F11), mostrar u ocultar nombres, tema oscuro, vibración, descargas para Android y PC y cierre de sesión. Las descargas provienen de `AMOC/OmniControl.apk` y `AMOC/ANFITRIONPC/AMOC_Anfitrion.py` en GitHub.
+- **Opciones** reúne pantalla completa (F11), mostrar u ocultar nombres, tema oscuro, vibración, descargas para Android y PC y cierre de sesión. Las descargas provienen de `AMOC/OmniControl.apk` y `AMOC/ANFITRIONPC/AMOC_Anfitrion_Windows.py` en GitHub.
 - El navegador recuerda el tema y la vibración por dispositivo. Ambos empiezan desactivados. La vibración utiliza `navigator.vibrate(20)` al activar la opción, pulsar botones o hacer clic con el panel táctil. Depende del soporte del navegador o WebView y de los ajustes del teléfono. No se activa al arrastrar.
 - **Cerrar sesión** desconecta el enlace y elimina el acceso automático de este navegador. Para volver a entrar, escribe tus credenciales.
 - **Mouse** admite desplazamiento relativo, toque para clic izquierdo, pulsación de 550 ms para clic derecho, rueda y volumen. También acepta flechas, espacio, Intro, tecla de menú, Re Pág, Av Pág, +, − y M.
@@ -36,7 +36,7 @@ Inicio y Archivos se adaptan al espacio disponible. El botón de giro junto a Ac
 
 ## Control remoto de Windows
 
-1. En Windows, usa la versión de `AMOC_Anfitrion.py` que acompaña a este cliente. Para usar la captura MSS de FUTUREO, instala `py -m pip install Pillow cryptography mss` en el mismo Python del anfitrión. Si ya tienes Pillow y cryptography, basta con `py -m pip install mss`. Sin MSS la captura usa Pillow con el mismo codificador SMART. Reinicia el anfitrión. Mouse, teclado y mando independientes funcionan sin estas dependencias.
+1. En Windows, usa la versión de `AMOC_Anfitrion_Windows.py` que acompaña a este cliente. Para usar la captura MSS de FUTUREO, instala `py -m pip install Pillow cryptography mss` en el mismo Python del anfitrión. Si ya tienes Pillow y cryptography, basta con `py -m pip install mss`. Sin MSS la captura usa Pillow con el mismo codificador SMART. Reinicia el anfitrión. Mouse, teclado y mando independientes funcionan sin estas dependencias.
 2. Una vez conectado AM Link, entra en **Control remoto**. La sesión se abre directamente con la cuenta AM Link.
 3. El indicador del anfitrión y su menú contextual permiten pausar, reanudar y finalizar la sesión. Al pausar se oculta la imagen y se liberan las teclas. Al volver al menú, ocultar la página o terminar la sesión, puedes volver a conectarte desde el panel.
 4. En **Mando** se usa el perfil activo. En **Mouse**, desliza en el panel táctil o toca un punto de la pantalla. Una pulsación larga hace clic derecho. Los botones de sensibilidad van de 10 a 100 %. En **Teclado**, enfoca primero el destino en la PC, escribe hasta 2048 caracteres y pulsa **Enviar**. Ctrl+C, Ctrl+V y Ctrl+X usan el portapapeles de Windows. El volumen se controla abajo a la izquierda en los tres modos.
@@ -73,12 +73,12 @@ Los paneles se encuentran en `paneles/`, la comunicación PHP en `php/`, `cuenta
 
 ## Descargas en WebView
 
-Los enlaces terminan en `OmniControl.apk` y `AMOC_Anfitrion.py`. Si la app fija el nombre al guardar, usa el último segmento de la URL sin añadir extensiones. Android puede numerar las copias repetidas.
+Los enlaces terminan en `OmniControl.apk` y `AMOC_Anfitrion_Windows.py`. Si la app fija el nombre al guardar, usa el último segmento de la URL sin añadir extensiones. Android puede numerar las copias repetidas.
 
 Si el hosting no admite rutas adicionales tras un archivo PHP (`PATH_INFO`) y las descargas devuelven 404, añade estas reglas antes de las demás en el `.htaccess` de la carpeta del cliente web:
 
 ```apache
 RewriteEngine On
 RewriteRule ^descargar\.php/OmniControl\.apk$ descargar.php?archivo=apk [L]
-RewriteRule ^descargar\.php/AMOC_Anfitrion\.py$ descargar.php?archivo=anfitrion [L]
+RewriteRule ^descargar\.php/AMOC_Anfitrion_Windows\.py$ descargar.php?archivo=anfitrion [L]
 ```

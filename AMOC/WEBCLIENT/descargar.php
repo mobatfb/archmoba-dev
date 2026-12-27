@@ -19,8 +19,8 @@ if ($ruta === '') {
 }
 $archivo = match ($ruta) {
     '/OmniControl.apk' => 'apk',
-    '/AMOC_Anfitrion.py' => 'anfitrion',
-    '/AMOC_Anfitrion_PC_zip.zip' => 'paquete',
+    '/AMOC_Anfitrion.py', '/AMOC_Anfitrion_Windows.py' => 'anfitrion',
+    '/AMOC_Anfitrion_PC_zip.zip', '/AMOC_Anfitrion_PC.zip' => 'paquete',
     '' => $_GET['archivo'] ?? 'anfitrion',
     default => null,
 };
@@ -28,10 +28,10 @@ if ($archivo === 'apk') {
     $nombre = 'OmniControl.apk';
     $tipo = 'application/vnd.android.package-archive';
 } elseif ($archivo === 'paquete') {
-    $nombre = 'AMOC_Anfitrion_PC_zip.zip';
+    $nombre = 'AMOC_Anfitrion_PC.zip';
     $tipo = 'application/zip';
 } elseif ($archivo === 'anfitrion') {
-    $nombre = 'AMOC_Anfitrion.py';
+    $nombre = 'AMOC_Anfitrion_Windows.py';
     $tipo = 'application/octet-stream';
 } else {
     fail('Archivo no disponible.', 404);
@@ -68,7 +68,7 @@ if ($archivo === 'paquete') {
         $path = $entry['path'] ?? '';
         if (!is_string($path) || !str_starts_with($path, $prefix)) continue;
         $relative = substr($path, strlen($prefix));
-        if (!in_array($relative, ['AMOC_Anfitrion.py', 'AMOC_Anfitrion_Linux.py', 'Instalador_Omni_AI.py', 'OmniIA_Modo_Ahorro_Ethernet.py'], true)
+        if (!in_array($relative, ['AMOC_Anfitrion_Windows.py', 'AMOC_Anfitrion_Linux.py', 'Instalador_Omni_AI.py', 'OmniIA_Modo_Ahorro_Ethernet.py'], true)
             && !preg_match('~\\Aherramientas/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+\\.py\\z~D', $relative)) continue;
         if (($entry['type'] ?? '') !== 'blob' || !in_array($entry['mode'] ?? '', ['100644','100755'], true)
             || !preg_match('/^[a-f0-9]{40}$/D', $entry['sha'] ?? '') || isset($files[$relative])) {
@@ -76,7 +76,7 @@ if ($archivo === 'paquete') {
         }
         $files[$relative] = $entry['sha'];
     }
-    foreach (['AMOC_Anfitrion.py','AMOC_Anfitrion_Linux.py','Instalador_Omni_AI.py','OmniIA_Modo_Ahorro_Ethernet.py','herramientas/__init__.py','herramientas/registro.py',
+    foreach (['AMOC_Anfitrion_Windows.py','AMOC_Anfitrion_Linux.py','Instalador_Omni_AI.py','OmniIA_Modo_Ahorro_Ethernet.py','herramientas/__init__.py','herramientas/registro.py',
               'herramientas/reloj.py','herramientas/buscador.py','herramientas/calculo.py',
               'herramientas/lector_web.py','herramientas/python_limitado.py'] as $required) {
         if (!isset($files[$required])) fail('Falta un archivo necesario para el anfitrión.', 502);
