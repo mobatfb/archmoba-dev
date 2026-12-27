@@ -77,7 +77,7 @@ function allowed(string $name): bool {
         && !preg_match('~\.(?:php\d*|phtml|phar|cgi)\.~i',$name);
 }
 function targetPath(string $name, bool $create=false): string {
-    check(allowed($name), 'Ruta excluida de la actualización.');
+    check($name==='update.php' || allowed($name), 'Ruta excluida de la actualización.');
     $dir=ROOT;
     $parts=explode('/',$name);
     $leaf=array_pop($parts);
@@ -250,7 +250,7 @@ function plan(array $tree,string $prefix): array {
         if (!str_starts_with($item['path'],$prefix) || $item['type']!=='blob') continue;
         $name=substr($item['path'],strlen($prefix));
         $remote[$name]=true;
-        if (!managed($name) && $name!=='php/config.php') continue;
+        if (!managed($name) && !in_array($name,['php/config.php','update.php'],true)) continue;
         check(in_array($item['mode'],['100644','100755'],true) && preg_match('/^[0-9a-f]{40}$/D',$item['sha'])===1,
             'Tipo de archivo o versión no admitidos.');
         $path=targetPath($name);
@@ -408,8 +408,24 @@ function downloadTrash(array $batches,string $private): never {
     fclose($stream);
     exit;
 }
+function validateUpdater(string $data): void {
+    check(function_exists('token_get_all'),'Activa tokenizer en PHP para verificar update.php.');
+    check(str_starts_with($data,'<?php') && str_contains($data,'function publish(')
+        && str_contains($data,'function validateUpdater(') && str_contains($data,REPO),
+        'El archivo recibido no corresponde al actualizador de OmniControl.');
+    try {
+        token_get_all($data,TOKEN_PARSE);
+    } catch (ParseError) {
+        throw new RuntimeException('El nuevo update.php no es compatible con la sintaxis de este PHP.');
+    }
+}
 function publish(string $dir, string $ref, string $prefix, array $changes, string $web='', ?string &$lot=null, ?string $source=null,array $target=[]): string {
     check(preg_match('/^[0-9a-f]{40}$/D',$ref)===1 && count($changes)>0, 'Revisa primero los cambios.');
+    // El propio actualizador solo puede sustituirse desde el commit revisado.
+    if (isset($changes['update.php'])) {
+        check($source===null && isset($changes['update.php'][0],$changes['update.php'][1]),
+            'No se puede retirar ni restaurar el actualizador desde el historial.');
+    }
     $id=gmdate('Ymd-His').'-'.bin2hex(random_bytes(4));
     $backup=$dir.'/'.$id;
     folder($backup);
@@ -454,6 +470,7 @@ function publish(string $dir, string $ref, string $prefix, array $changes, strin
                 check(realpath($from)===$from && is_string($data=@file_get_contents($from)),'No se pudo leer la versión.');
             }
             check(hash_equals($sha,blobId($data)), 'La descarga no coincide con GitHub: '.$name);
+            if ($name==='update.php') validateUpdater($data);
             if ($old!==null) {
                 $copy=@file_get_contents($path);
                 check(is_string($copy) && blobId($copy)===$old, 'No se pudo respaldar '.$name);
@@ -467,13 +484,16 @@ function publish(string $dir, string $ref, string $prefix, array $changes, strin
             $pending[$name]=$backup.'/'.hash('sha256',$name).'.new';
             saveFile($pending[$name],$data,0644);
         }
-        foreach ($pending as $name=>$tmp) {
+        $install=static function(string $name,string $tmp) use (&$done,$changes): void {
             clearstatcache();
             $path=targetPath($name,true);
             check(oldId($path)===$changes[$name][0] && stat(dirname($path))['dev']===stat($tmp)['dev']
                 && @rename($tmp,$path), 'No se pudo sustituir '.$name);
             $done[$name]=$path;
             if (function_exists('opcache_invalidate')) @opcache_invalidate($path,true);
+        };
+        foreach ($pending as $name=>$tmp) {
+            if ($name!=='update.php') $install($name,$tmp);
         }
         if ($moves) {
             // Solo se mueve lo mostrado en la revisión. Sin borrados ni purga automática.
@@ -486,6 +506,8 @@ function publish(string $dir, string $ref, string $prefix, array $changes, strin
                 if (function_exists('opcache_invalidate')) @opcache_invalidate($path,true);
             }
         }
+        // El proceso actual termina con el código anterior. La redirección carga el nuevo.
+        if (isset($pending['update.php'])) $install('update.php',$pending['update.php']);
         clearstatcache();
         foreach ($changes as $name=>[$old,$sha]) {
             check(oldId(targetPath($name))===$sha,'No se pudo verificar la instalación de '.$name);
@@ -776,6 +798,9 @@ foreach ($files as $name=>$bytes):
 <small><?=h($branch.' · '.substr($ref,0,10))?> · <?=$same?> sin cambios</small>
 <?php if ($changes): ?>
 <p><?=count($changes)?> archivos pendientes</p>
+<?php if (isset($changes['update.php'])): ?>
+<p>Se actualizará también <code>update.php</code> al final de la instalación. Su copia anterior quedará en la carpeta privada.</p>
+<?php endif ?>
 <ul><?php foreach ($changes as $path=>[$previous,$next]): ?>
 <li><strong class="<?=$next===null?'bad':''?>"><?=$next===null?'Retirar':($previous===null?'Nuevo':'Reemplazar')?></strong> <?=h($path)?></li>
 <?php endforeach ?></ul>
