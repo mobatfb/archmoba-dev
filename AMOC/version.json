@@ -3,9 +3,9 @@
   "repository": "mobatfb/archmoba-dev",
   "branch": "main",
   "prefix": "AMOC/WEBCLIENT/",
-  "sha": "f6a6f2ce450b3307dfecf1f09e9bdb93c8a111b9",
-  "message": "AMOC: mantener enlace con señales autenticadas y recuperar túnel ante fallos",
-  "timestamp": "2026-12-27T14:48:00Z",
+  "sha": "5ced3ed53ed4b4591e8f4c6d59fa3d28b566539d",
+  "message": "AMOC: integrar herramientas Omni IA 022a y conservar recuperación del enlace",
+  "timestamp": "2026-12-27T14:52:55Z",
   "count": 45,
   "tree": [
     {
@@ -54,8 +54,8 @@
       "path": "AMOC/WEBCLIENT/assets/omni-ia.css",
       "mode": "100644",
       "type": "blob",
-      "sha": "0693b8e5a568c76a030dd16b78a41134dc2d2213",
-      "sha256": "6e988c47ed83a2e940b131e27849555dfba60d2ebc1aebbd457b60c8390e348f"
+      "sha": "e884e01819cfb2958d4cff6f74a7b173d1816998",
+      "sha256": "51cd52d5edcf07bac4d0dd0bbb6ff0d38c5d88d83c4df4e3a48f568483532385"
     },
     {
       "path": "AMOC/WEBCLIENT/assets/oscuro.css",
@@ -96,8 +96,8 @@
       "path": "AMOC/WEBCLIENT/index.php",
       "mode": "100644",
       "type": "blob",
-      "sha": "798087782f0dcc18a4ea219dd00eee9cb3c2c479",
-      "sha256": "2f85b9b4921c4411e563397c26ac024ffc3e12fc17c96df2925495c539783423"
+      "sha": "8a5305e6ee048c7a2477badfc53d0ef58f80aac6",
+      "sha256": "9216b71a67f2f28705efcc5710d9b3e23a4132452ffe988daf4c8e4347eabd94"
     },
     {
       "path": "AMOC/WEBCLIENT/js/archivos.js",
@@ -124,8 +124,8 @@
       "path": "AMOC/WEBCLIENT/js/cliente.js",
       "mode": "100644",
       "type": "blob",
-      "sha": "1a86f24b5e0634b9b1aa8916b3ffe5885f78b76f",
-      "sha256": "cd1f69720a70dceca00c2dddf2bfa5aab658672cdbf1f21791ac4cd839f9c13d"
+      "sha": "b233d64bdcb7ca83dbf37facb00b2187ea879d2e",
+      "sha256": "ff2df5269818213f69458ac962980ebd35fde95ca14a800f3e7a9afeddd7ab41"
     },
     {
       "path": "AMOC/WEBCLIENT/js/cuenta.js",
@@ -159,8 +159,8 @@
       "path": "AMOC/WEBCLIENT/js/omni-ia.js",
       "mode": "100644",
       "type": "blob",
-      "sha": "053deff123696cdd837fe3119478f71dab226add",
-      "sha256": "e496a2d1e7e0e88743241aded4eeefae62a7d0a40af33e71818bae9e37950ca7"
+      "sha": "e4f9bc80d3f253af6aa16a3d48a5a0a0439abab2",
+      "sha256": "42f50001c7b08da6457815062ef636396db6a62a7503d57ffecefdb2ee4e4e97"
     },
     {
       "path": "AMOC/WEBCLIENT/js/pantalla.js",
