@@ -1,10 +1,10 @@
 # OmniControl · Anfitrión para PC
 
-«Descargar para PC» genera `AMOC_Anfitrion_PC_zip.zip` desde una misma revisión de GitHub y verifica cada archivo. Extrae el ZIP completo en una carpeta de tu usuario. En Windows, abre `Iniciar_Anfitrion_Windows.pyw` para iniciar sin consola. Conserva **ambos archivos Python** y la carpeta `herramientas/` juntos. El ZIP también incluye `Instalador_Omni_AI.py` y `OmniIA_Modo_Ahorro_Ethernet.py`. Linux importa el protocolo y la interfaz de `AMOC_Anfitrion.py`.
+«Descargar para PC» genera `AMOC_Anfitrion_PC_zip.zip` desde una misma revisión de GitHub y verifica cada archivo. Extrae el ZIP completo en una carpeta de tu usuario. En Windows, abre `AMOC_Anfitrion.py`. La consola propia se oculta al iniciar y puede aparecer un instante. Conserva **ambos archivos Python** y la carpeta `herramientas/` juntos. El ZIP también incluye `Instalador_Omni_AI.py` y `OmniIA_Modo_Ahorro_Ethernet.py`. Linux importa el protocolo y la interfaz de `AMOC_Anfitrion.py`.
 
 | Sistema | Archivo que debes ejecutar |
 | --- | --- |
-| Windows 10 y 11 | `Iniciar_Anfitrion_Windows.pyw` |
+| Windows 10 y 11 | `AMOC_Anfitrion.py` |
 | Linux con escritorio y Python 3.10 o posterior | `AMOC_Anfitrion_Linux.py` |
 
 ## Debian y Ubuntu

@@ -26,6 +26,24 @@ La pestaña Enlace muestra la URL al generarse. La luz verde requiere tanto
 la confirmación de AM Link como la respuesta del anfitrión por el enlace.
 """
 import sys
+# Al abrir el .py con doble clic, ocultar solo la consola propia.
+# No ocultar una terminal compartida cuando se ejecuta desde ella.
+if sys.platform == "win32" and __name__ == "__main__":
+    try:
+        import ctypes as _ct
+        _kernel = _ct.WinDLL("kernel32", use_last_error=True)
+        _consola = _kernel.GetConsoleWindow
+        _consola.restype = _ct.c_void_p
+        _ventana = _consola()
+        if _ventana:
+            _procesos = (_ct.c_uint32 * 2)()
+            _numero = _kernel.GetConsoleProcessList(_procesos, 2)
+            if _numero == 1:
+                _mostrar = _ct.WinDLL("user32", use_last_error=True).ShowWindow
+                _mostrar.argtypes = (_ct.c_void_p, _ct.c_int)
+                _mostrar(_ventana, 0)
+    except (OSError, AttributeError):
+        pass
 # Linux importa el protocolo y la interfaz desde su propio punto de entrada.
 WINDOWS = sys.platform == "win32"
 if not WINDOWS and __name__ == "__main__":
