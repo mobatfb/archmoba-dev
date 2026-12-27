@@ -132,8 +132,9 @@ class Sesion:
     def ejecutar(self,nombre,args,estado):
         if self.cancelar.is_set() or self.cantidad>=MAX_LLAMADAS:
             raise ValueError("Límite de herramientas alcanzado.")
-        self.cantidad+=1
-        if not isinstance(nombre,str) or nombre not in self.posibles_previas():
+        habilitadas = self.posibles()
+        self.cantidad += 1
+        if not isinstance(nombre, str) or nombre not in habilitadas:
             raise ValueError("Herramienta no autorizada o límite alcanzado.")
         param=FICHAS[nombre][1]
         if not isinstance(args,dict) or set(args)!=({param} if param else set()):
