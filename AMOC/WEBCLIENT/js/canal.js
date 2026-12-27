@@ -20,7 +20,7 @@ async function verify(key, role, data, mac) {
   }
 }
 
-const modes = {mouse:1, teclado:2, mando:3, remoto:4, archivos:5, camara:6};
+const modes = {mouse:1, teclado:2, mando:3, remoto:4, archivos:5, camara:6, 'omni-ia':7};
 const faults = {
   400:'Versión incompatible', 401:'Sesión vencida · Recarga la página',
   403:'Cuenta o sesión no válida', 409:'Orden vencida', 410:'Sesión finalizada',
@@ -39,13 +39,14 @@ async function post(ticket, route, body, mac, extra = {}, signal, keepalive = fa
   const remote = route.startsWith('remoto') || (route === 'modo' && body[0] === modes.remoto);
   const files = route.startsWith('archivos') || (route === 'modo' && body[0] === modes.archivos);
   const camera = route.startsWith('camara') || (route === 'modo' && body[0] === modes.camara);
-  const deadline = mouse || remote || files || camera ? new AbortController() : null;
+  const ai = route.startsWith('omni-ia') || (route === 'modo' && body[0] === modes['omni-ia']);
+  const deadline = mouse || remote || files || camera || ai ? new AbortController() : null;
   const cancel = () => deadline.abort();
   let timer;
   if (deadline) {
     if (signal?.aborted) cancel();
     else signal?.addEventListener('abort',cancel,{once:true});
-    timer = setTimeout(cancel,route === 'archivos/datos' ? 30000 : read ? 10500 : 7000);
+    timer = setTimeout(cancel,ai ? 10500 : route === 'archivos/datos' ? 30000 : read ? 10500 : 7000);
   }
   try {
     const response = await fetch('canal.php?ruta=' + encodeURIComponent(route), {
@@ -53,6 +54,9 @@ async function post(ticket, route, body, mac, extra = {}, signal, keepalive = fa
       headers:{'Content-Type':'application/octet-stream','X-AM-CSRF':csrf,
                'X-AM-Ticket':ticket,'X-AM-Firma':hex(mac),...extra}
     });
+    if (ai && response.status === 403) throw networkError(403,'Revisa la cuenta y actualiza el anfitrión');
+    if (ai && [400,404].includes(response.status)) throw networkError(400,'Actualiza el anfitrión y el cliente web');
+    if (ai && response.status === 424) throw networkError(424,'Falta cryptography en la PC');
     if (camera && response.status === 424) throw networkError(424,'Instala cryptography en la PC');
     if (camera && [400,404].includes(response.status)) throw networkError(400,'Actualiza la web y el anfitrión');
     if (camera && response.status === 410) throw networkError(410,'Sesión de cámara finalizada');
@@ -79,7 +83,9 @@ export class Link {
     const seed = await crypto.subtle.importKey('raw', utf(password), 'PBKDF2', false, ['deriveBits']);
     const salt = utf('OmniControl/panel/v1\n' + info.app + '\n' + info.url);
     const root = await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt,iterations:600000},seed,256);
-    return new Link(info.ticket, await keyOf(root), notify, release);
+    const link = new Link(info.ticket, await keyOf(root), notify, release);
+    link.cuentaIA = info.cuentaIA;
+    return link;
   }
   constructor(ticket, key, notify, release) {
     Object.assign(this, {ticket,key,notify,release,id:random(12),order:0,active:null});
@@ -121,6 +127,11 @@ class Channel {
     if (this.panel !== 'archivos' || !this.ready || this.signal.aborted) throw new Error('Archivos sin conexión');
     return this.dataRequest(utf(JSON.stringify(query)),signal);
   }
+  async chatRequest(query) {
+    if (this.panel !== 'omni-ia' || !this.ready || this.signal.aborted) throw new Error('Chat desconectado');
+    const {meta} = await this.dataRequest(utf(JSON.stringify(query)),this.signal);
+    return meta;
+  }
   async cameraRequest(plain) {
     if (this.panel !== 'camara' || !this.ready || this.signal.aborted) throw new Error('Cámara desconectada');
     return this.dataRequest(plain,this.signal);
@@ -129,7 +140,7 @@ class Channel {
     const revision = this.revision, iv = new Uint8Array(12), seq = new DataView(iv.buffer);
     seq.setUint32(0,revision);
     seq.setBigUint64(4,BigInt(++this.fileNumber));
-    if (plain.length > (this.panel === 'camara' ? 32768 : 8192) - 28) throw new Error('Solicitud demasiado larga.');
+    if (plain.length > (['camara','omni-ia'].includes(this.panel) ? 32768 : 8192) - 28) throw new Error('Solicitud demasiado larga.');
     const body = bytes(iv,new Uint8Array(await crypto.subtle.encrypt(
       {name:'AES-GCM',iv,additionalData:utf(this.panel+'-v1')},this.fileOut,plain)));
     const mac = await proof(this.key,this.panel,body);
@@ -203,7 +214,10 @@ class Channel {
     l.notify(this.attempt ? 'Reconectando mouse…' : 'Conectando…');
     await l.mode(this.code,order,this.signal);
     if (this.signal.aborted) return;
-    const base = this.panel === 'mouse' ? l.key :
+    if (this.panel === 'omni-ia' && !l.cuentaIA) throw new Error('Vuelve a iniciar sesión con AM Link');
+    const base = this.panel === 'omni-ia' ?
+      await keyOf(await proof(l.key,'omni-ia-v2',bytes(Uint8Array.of(this.code),utf(l.cuentaIA)))) :
+      this.panel === 'mouse' ? l.key :
       await keyOf(await proof(l.key,this.panel + '-v1',Uint8Array.of(this.code)));
     const hello = bytes(l.id,new Uint8Array(8),random(16));
     new DataView(hello.buffer).setBigUint64(12,BigInt(order));
@@ -213,7 +227,7 @@ class Channel {
     const context = bytes(hello,reply.slice(0,24));
     await verify(base,'host',context,reply.subarray(24));
     this.key = await keyOf(await proof(base,'sesion',context));
-    if (this.panel === 'archivos' || this.panel === 'camara') {
+    if (['archivos','camara','omni-ia'].includes(this.panel)) {
       this.fileNumber = 0;
       const derive = async (role,op) => crypto.subtle.importKey('raw',
         await proof(this.key,role,Uint8Array.of(this.code)), 'AES-GCM', false, [op]);
@@ -228,7 +242,7 @@ class Channel {
       this.inputKey = await derive('entrada-v1','encrypt');
     }
     if (this.signal.aborted) return;
-    this.clock = setInterval(() => this.pump(),this.panel === 'archivos' || this.panel === 'camara' ? 250 : 16);
+    this.clock = setInterval(() => this.pump(),['archivos','camara','omni-ia'].includes(this.panel) ? 250 : 16);
     this.pump();
     this.renew = setInterval(() => {
       l.mode(this.code,++l.order,this.signal).catch(e => this.failureIfCurrent(e));
@@ -285,7 +299,7 @@ class Channel {
     // entre envíos sin mezclarlo con los clics o el desplazamiento de la rueda.
     const interval = this.remote ? Math.max(40,Math.min(220,Math.round(this.latency / 3))) : this.mouse ? Math.max(40,Math.min(400,Math.round(this.latency / 2))) : 16;
     this.next = now + interval;
-    this.poll = now + (this.panel === 'archivos' || (this.panel === 'camara' && this.ready) ? 2000 : this.ready ? (this.mouse ? 1200 : 450) : 300);
+    this.poll = now + (this.panel === 'archivos' || (['camara','omni-ia'].includes(this.panel) && this.ready) ? 2000 : this.ready ? (this.mouse ? 1200 : 450) : 300);
     this.busy++;
     this.exchange(number,batch,body,now).catch(e => {
       if (number >= this.confirmed) this.failureIfCurrent(e);

@@ -1,5 +1,5 @@
 import { $, releaseKeys } from './pulsaciones.js';
-import { Link } from './canal.js?v=010a';
+import { Link } from './canal.js?v=016a';
 import { settings } from './cuenta.js?v=010a';
 import { keyboard } from './teclado.js?v=004r1';
 import { mouse } from './mouse.js?v=006a';
@@ -11,7 +11,7 @@ import { explorer } from './archivos.js?v=008a';
 
 import { cameraPanel } from './camara.js?v=010a';
 
-import { omniPanel } from './omni-ia.js?v=001';
+import { omniPanel } from './omni-ia.js?v=019a';
 
 const app = $('#app');
 const omni = omniPanel($('#omni-ia'));
@@ -65,13 +65,17 @@ const keys = keyboard(send);
 const editor = profiles(() => go('mando'));
 const control = gamepad(send,editor);
 const remote = remotePanel(send,editor,() => link?.active?.restartVideo(),() => link?.active?.stopVideo?.());
-const interactive = () => ['mouse','teclado','mando','remoto','archivos'].includes(panel);
+const interactive = () => ['mouse','teclado','mando','remoto','archivos','omni-ia'].includes(panel);
 function status(element,text,style = '') {
   element.textContent = text;
   element.className = 'status ' + style;
   element.title = text;
 }
 function header(text,style) {
+  if (panel === 'omni-ia') {
+    omni.session(style === 'ready' ? link?.active : null,text,style);
+    return;
+  }
   if (panel === 'camara') camera.status(link?.active,text,style);
   if (panel === 'archivos') files.session(style === 'ready' ? link?.active : null,text);
   if (panel === 'remoto' && style !== 'ready') remote.clear(text);
@@ -210,6 +214,7 @@ const account = settings({
   },
   async disconnect() {
     if (panel === 'camara') camera.stop();
+    if (panel === 'omni-ia') omni.reset();
     const previous = link;
     link = null;
     header('Conectar AM Link');
@@ -259,6 +264,7 @@ window.addEventListener('keydown',e => {
   // Esc nunca navega. Solo el botón Esc del panel manda esa tecla a Windows.
 });
 function suspend() {
+  if (panel === 'omni-ia') omni.reset();
   if (panel === 'camara') camera.stop();
   release();
   link?.close();
@@ -266,9 +272,12 @@ function suspend() {
 }
 window.addEventListener('blur',release);
 window.addEventListener('pagehide',suspend);
+window.addEventListener('pageshow',e => {
+  if (e.persisted && panel === 'omni-ia' && link && !link.active && !document.hidden) start();
+});
 document.addEventListener('visibilitychange',() => {
   if (document.hidden) suspend();
-  else if (panel === 'archivos' && link && !link.active) start();
+  else if (['archivos','omni-ia'].includes(panel) && link && !link.active) start();
 });
 new ResizeObserver(() => { release(); resize(); }).observe(app);
 updateFullscreen();

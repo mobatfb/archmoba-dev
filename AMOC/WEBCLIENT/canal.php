@@ -3,7 +3,7 @@ declare(strict_types=1);
 require __DIR__ . '/php/base.php';
 
 $route = $_GET['ruta'] ?? '';
-$data = checkPost('application/octet-stream', $route === 'camara/datos' ? 32768 : (in_array($route, ['remoto', 'archivos/datos'], true) ? 8192 : 320));
+$data = checkPost('application/octet-stream', in_array($route, ['camara/datos', 'omni-ia/datos'], true) ? 32768 : (in_array($route, ['remoto', 'archivos/datos'], true) ? 8192 : 320));
 $url = $_SESSION['target'] ?? '';
 if (!tunnel($url) || !isset($_SESSION['ticket'])
     || !hash_equals($_SESSION['ticket'], $_SERVER['HTTP_X_AM_TICKET'] ?? '')) {
@@ -11,17 +11,28 @@ if (!tunnel($url) || !isset($_SESSION['ticket'])
 }
 // Liberar la sesión antes de esperar al túnel permite solapar los lotes.
 session_write_close();
-$allowed = ['camara', 'camara/abrir', 'camara/datos', 'archivos', 'archivos/abrir', 'archivos/datos', 'remoto', 'remoto/abrir', 'remoto/pantalla', 'modo', 'mouse', 'teclado', 'mando', 'mouse/abrir', 'teclado/abrir', 'mando/abrir'];
+$allowed = ['omni-ia', 'omni-ia/abrir', 'omni-ia/datos', 'camara', 'camara/abrir', 'camara/datos', 'archivos', 'archivos/abrir', 'archivos/datos', 'remoto', 'remoto/abrir', 'remoto/pantalla', 'modo', 'mouse', 'teclado', 'mando', 'mouse/abrir', 'teclado/abrir', 'mando/abrir'];
 if (!in_array($route, $allowed, true)) fail('Ruta inválida.', 404);
 $signature = $_SERVER['HTTP_X_AM_FIRMA'] ?? '';
 if (!preg_match('/^[a-f0-9]{64}$/D', $signature)) fail('Firma inválida.', 403);
 $headers = ['Content-Type: application/octet-stream', 'Accept: application/octet-stream', "X-AM-Firma: $signature"];
 if ($route === 'modo') {
     $order = $_SERVER['HTTP_X_AM_ORDEN'] ?? '';
-    if (strlen($data) !== 1 || ord($data) > 6 || !preg_match('/^[a-f0-9]{24}\.[1-9a-f][a-f0-9]{0,15}$/D', $order)) {
+    if (strlen($data) !== 1 || ord($data) > 7 || !preg_match('/^[a-f0-9]{24}\.[1-9a-f][a-f0-9]{0,15}$/D', $order)) {
         fail('Orden inválida.');
     }
     $headers[] = "X-AM-Orden: $order";
+} elseif ($route === 'omni-ia/datos') {
+    // El cuerpo y la respuesta son bloques cifrados. La sesión PHP ya está cerrada.
+    if (strlen($data) < 30) fail('Solicitud de Omni IA inválida.');
+    header('Cache-Control: private, no-store, no-transform');
+    [$code, $response] = requestHttps("$url/$route", $headers, $data, 1024 * 1024, 8);
+    if ($code !== 200 || strlen($response) < 20) {
+        fail('Omni IA no disponible.', in_array($code, [400,403,404,409,410,424,429], true) ? $code : 502);
+    }
+    header('Content-Type: application/octet-stream');
+    echo $response;
+    exit;
 } elseif ($route === 'camara/datos') {
     if (strlen($data) < 30) fail('Solicitud de cámara inválida.');
     [$code, $response] = requestHttps("$url/$route", $headers, $data, 512 * 1024, 6);

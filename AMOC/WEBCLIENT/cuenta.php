@@ -24,7 +24,7 @@ $payload = json_encode(['app_name' => $config['app'], 'username' => trim($user),
 if (in_array($code, [401, 403, 422], true)) reply(['error' => 'Revisa el usuario y la contraseña de AM Link.', 'code' => 'invalid_credentials'], 403);
 if ($code === 429) fail('Demasiados intentos. Espera un momento.', 429);
 if ($code !== 200) fail('No se obtuvo conexión con AM Link.', 502);
-$answer = json_decode($body, true, 16);
+$answer = json_decode($body, true, 16, JSON_BIGINT_AS_STRING);
 if (!is_array($answer) || ($answer['status'] ?? null) !== 'success'
     || ($answer['action'] ?? 'read') !== 'read' || !array_key_exists('url_remote', $answer)) {
     fail('AM Link no autorizó la consulta. Revisa tu cuenta.', 403);
@@ -35,4 +35,15 @@ $url = strtolower(rtrim(trim($remote), '/'));
 if ($url !== '' && !tunnel($url)) fail('AM Link devolvió un túnel no compatible.', 502);
 $_SESSION['target'] = $url;
 $_SESSION['ticket'] = bin2hex(random_bytes(16));
-reply(['url' => $url, 'ticket' => $_SESSION['ticket'], 'app' => $config['app']]);
+// Vincula la apertura del historial a la identidad devuelta por AM Link.
+$accountId = $answer['user_id'] ?? $answer['id'] ?? null;
+$accountName = ($answer['username'] ?? '') !== '' ? $answer['username'] : trim($user);
+$identity = null;
+if ($accountId !== null) {
+    if ((is_string($accountId) || is_int($accountId)) && trim((string)$accountId) !== '') {
+        $identity = 'id:' . trim((string)$accountId);
+    }
+} elseif (is_string($accountName) && trim($accountName) !== '') {
+    $identity = 'usuario:' . trim($accountName);
+}
+reply(['url' => $url, 'ticket' => $_SESSION['ticket'], 'app' => $config['app'], 'cuentaIA' => $identity]);
