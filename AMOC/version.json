@@ -3,9 +3,9 @@
   "repository": "mobatfb/archmoba-dev",
   "branch": "main",
   "prefix": "AMOC/WEBCLIENT/",
-  "sha": "9332b9a4d3d6ab03318411746ecacbc01c2c9b53",
-  "message": "AMOC: integrar actualizaciones web acumuladas de Omni IA hasta 019a",
-  "timestamp": "2026-12-27T13:15:47Z",
+  "sha": "f6a6f2ce450b3307dfecf1f09e9bdb93c8a111b9",
+  "message": "AMOC: mantener enlace con señales autenticadas y recuperar túnel ante fallos",
+  "timestamp": "2026-12-27T14:48:00Z",
   "count": 45,
   "tree": [
     {
@@ -75,8 +75,8 @@
       "path": "AMOC/WEBCLIENT/canal.php",
       "mode": "100644",
       "type": "blob",
-      "sha": "0dbef29411d7b398e39fb10ca5c5eef1507f019a",
-      "sha256": "6675080d7023863fe8bf9b990498301d796bd6e28247f787785c75462910e338"
+      "sha": "6aac41e5fbe309b42fa2d3780d8d77f2c70be9df",
+      "sha256": "3d6587b3542d5079e0c84da6ccfd64046a984956bc8712e26098cbe18c8554a2"
     },
     {
       "path": "AMOC/WEBCLIENT/cuenta.php",
@@ -96,8 +96,8 @@
       "path": "AMOC/WEBCLIENT/index.php",
       "mode": "100644",
       "type": "blob",
-      "sha": "93de5c4114f7480c89fad092c9591ce1755174f1",
-      "sha256": "395abfca508994b68bea7bfca1c8ceff91476e1fffd6b361c65ff8fce841b393"
+      "sha": "798087782f0dcc18a4ea219dd00eee9cb3c2c479",
+      "sha256": "2f85b9b4921c4411e563397c26ac024ffc3e12fc17c96df2925495c539783423"
     },
     {
       "path": "AMOC/WEBCLIENT/js/archivos.js",
@@ -117,22 +117,22 @@
       "path": "AMOC/WEBCLIENT/js/canal.js",
       "mode": "100644",
       "type": "blob",
-      "sha": "328dfc80314ee79601d72805b41d31a567095db6",
-      "sha256": "9474b832608844d20ea9b70f2e3e45e1c66567aaaa050f56be6d64e38e808d81"
+      "sha": "121397f8d2229a866cd480503aac83d50b080531",
+      "sha256": "4106c491d00583575fa2c5832128554aff8f981fa680bc8fb654dda6255e579d"
     },
     {
       "path": "AMOC/WEBCLIENT/js/cliente.js",
       "mode": "100644",
       "type": "blob",
-      "sha": "1a63230ef0459a180b00f809dc33c9857e34ef66",
-      "sha256": "3f8e9c01dbc1aa1c2611d1bca007344a99e622526249dbd6f84047214071762b"
+      "sha": "1a86f24b5e0634b9b1aa8916b3ffe5885f78b76f",
+      "sha256": "cd1f69720a70dceca00c2dddf2bfa5aab658672cdbf1f21791ac4cd839f9c13d"
     },
     {
       "path": "AMOC/WEBCLIENT/js/cuenta.js",
       "mode": "100644",
       "type": "blob",
-      "sha": "9268ec40a9d8050b94c910b9edb0562bd2ee2b46",
-      "sha256": "7ed2b7bf500eee2c863b3aea9cea6f8e213861c6984c218005535942ce9a47c6"
+      "sha": "8506f7c56405d9a671e02d8abe4ca652f23c2cee",
+      "sha256": "aa146afec5b765dfe90c0cc8a50dd8fc8ab803f9ec56feee4574fbb212a866de"
     },
     {
       "path": "AMOC/WEBCLIENT/js/documentos.js",
