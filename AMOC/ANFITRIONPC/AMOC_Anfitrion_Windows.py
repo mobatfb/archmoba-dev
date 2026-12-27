@@ -26,28 +26,46 @@ La pestaña Enlace muestra la URL al generarse. La luz verde requiere tanto
 la confirmación de AM Link como la respuesta del anfitrión por el enlace.
 """
 import sys
-# Al abrir el .py con doble clic, ocultar solo la consola propia.
-# No ocultar una terminal compartida cuando se ejecuta desde ella.
-if sys.platform == "win32" and __name__ == "__main__":
-    try:
-        import ctypes as _ct
-        _kernel = _ct.WinDLL("kernel32", use_last_error=True)
-        _consola = _kernel.GetConsoleWindow
-        _consola.restype = _ct.c_void_p
-        _ventana = _consola()
-        if _ventana:
-            _procesos = (_ct.c_uint32 * 2)()
-            _numero = _kernel.GetConsoleProcessList(_procesos, 2)
-            if _numero == 1:
-                _mostrar = _ct.WinDLL("user32", use_last_error=True).ShowWindow
-                _mostrar.argtypes = (_ct.c_void_p, _ct.c_int)
-                _mostrar(_ventana, 0)
-    except (OSError, AttributeError):
-        pass
+import subprocess
+from pathlib import Path
+
 # Linux importa el protocolo y la interfaz desde su propio punto de entrada.
 WINDOWS = sys.platform == "win32"
 if not WINDOWS and __name__ == "__main__":
     raise SystemExit("En Linux ejecuta python3 AMOC_Anfitrion_Linux.py")
+
+PROGRAMA = Path(__file__).resolve()
+CONGELADO = getattr(sys, "frozen", False)
+
+
+def ejecutable():
+    exe = Path(sys.executable)
+    if not CONGELADO and exe.with_name("pythonw.exe").is_file():
+        exe = exe.with_name("pythonw.exe")
+    return str(exe)
+
+
+def argumentos():
+    return [] if CONGELADO else [str(PROGRAMA)]
+
+
+# Windows Terminal mantiene la pestaña mientras siga vivo el proceso inicial.
+# Pasar el lanzador completo a Python gráfico antes de cargar Tk y tomar el mutex.
+# Si falta pythonw.exe, CREATE_NO_WINDOW permite usar el mismo python.exe.
+if (WINDOWS and __name__ == "__main__" and not CONGELADO
+        and not Path(sys.executable).stem.lower().startswith("pythonw")
+        and "--lanzador-gui" not in sys.argv[1:] and "--interfaz" not in sys.argv[1:]):
+    try:
+        subprocess.Popen(
+            [ejecutable(), *argumentos(), "--lanzador-gui", *sys.argv[1:]],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            creationflags=subprocess.CREATE_NO_WINDOW,
+        )
+    except OSError as error:
+        # Si Windows impide el relevo, conservar el arranque normal y el diagnóstico.
+        print(f"OmniControl: no se pudo iniciar sin consola. {error}", file=sys.stderr)
+    else:
+        sys.exit(0)
 
 from herramientas import Sesion, indicacion
 import struct
@@ -66,10 +84,8 @@ import secrets
 import socket
 import ssl
 import shutil
-import subprocess
 from contextlib import contextmanager, suppress, closing
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
 from time import monotonic, time
 from http.client import HTTPException, HTTPConnection
 from queue import Empty, Queue
@@ -3738,8 +3754,6 @@ import uuid
 NOMBRE = "ArchMoba OmniControl - Anfitrión"
 ANCHO, ALTO = 25, 80
 ANCHO_CONFIG, ALTO_CONFIG = 200, 250
-PROGRAMA = Path(__file__).resolve()
-CONGELADO = getattr(sys, "frozen", False)
 DIRECTORIO = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "ArchMobaOmniControl"
 CUENTA = DIRECTORIO / "anfitrion.dat"
 POSICION = DIRECTORIO / "posicion.json"
@@ -4020,17 +4034,6 @@ def carpeta_inicio():
     if obtener(None, 7, None, 0, ruta) < 0 or not ruta.value:
         raise OSError("No se pudo localizar la carpeta Inicio.")
     return Path(ruta.value) / (NOMBRE + ".lnk")
-
-
-def ejecutable():
-    exe = Path(sys.executable)
-    if not CONGELADO and exe.with_name("pythonw.exe").is_file():
-        exe = exe.with_name("pythonw.exe")
-    return str(exe)
-
-
-def argumentos():
-    return [] if CONGELADO else [str(PROGRAMA)]
 
 
 def crear_acceso(ruta):
@@ -5144,6 +5147,7 @@ def instalar_paquetes(faltantes):
         proceso = subprocess.run(
             [sys.executable, *args], cwd=DIRECTORIO, stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=600,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             encoding="utf-8", errors="replace")
         if proceso.returncode:
             raise RuntimeError(proceso.stdout.strip()[-600:] or "Error al instalar las bibliotecas.")
@@ -5245,7 +5249,10 @@ def lanzar():
         preparar_dependencias()
         reinicios = []
         while True:
-            codigo = subprocess.call([ejecutable(), *argumentos(), "--interfaz"])
+            codigo = subprocess.call(
+                [ejecutable(), *argumentos(), "--interfaz"],
+                creationflags=subprocess.CREATE_NO_WINDOW,
+            )
             estado = codigo & 0xffffffff
             if estado not in (70, 0xC0000005, 0xC000001D, 0xC00000FD, 0xC0000374,
                               0xC0000409, 0xE06D7363, 0x40000015):
