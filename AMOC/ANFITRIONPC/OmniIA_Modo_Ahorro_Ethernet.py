@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Omni IA · Ahorro para un equipo Linux conectado por Ethernet."""
+import json
 import os
+import tempfile
 import queue
 import re
 import shutil
@@ -162,7 +164,144 @@ def wayland():
     return os.getenv("XDG_SESSION_TYPE", "").lower() == "wayland" or bool(os.getenv("WAYLAND_DISPLAY"))
 
 
+SEGUNDOS = 30
+RESPALDO = Path(os.getenv("XDG_STATE_HOME") or Path.home() / ".local/state") / "omniia" / "pantalla.json"
+# Solo se cambia el bloqueo automático. No tocar la contraseña, el inicio
+# de sesión, el bloqueo manual ni las políticas de suspensión del escritorio.
+AJUSTES = {
+    "light-locker": ("apps.light-locker", "lock-after-screensaver", "0"),
+    "xfce": ("xfce4-screensaver", "/saver/idle-activation/enabled", "false"),
+    "mate": ("org.mate.screensaver", "idle-activation-enabled", "false"),
+    "cinnamon": ("org.cinnamon.desktop.screensaver", "lock-enabled", "false"),
+    "gnome": ("org.gnome.desktop.screensaver", "lock-enabled", "false"),
+    "tiempo-gnome": ("org.gnome.desktop.session", "idle-delay", str(SEGUNDOS)),
+}
+
+
+def escritorio():
+    return os.getenv("XDG_CURRENT_DESKTOP", "").lower().split(":")
+
+
+def ajustes_sesion():
+    # Identificar el protector en uso, no solo los paquetes instalados.
+    procesos = (consultar("ps", "-u", str(os.getuid()), "-o", "comm=") or "").splitlines()
+    detectados = [clave for prefijo, clave in (
+        ("light-locker", "light-locker"), ("xfce4-screensav", "xfce"),
+        ("mate-screensave", "mate"), ("cinnamon-screen", "cinnamon"),
+    ) if any(p.startswith(prefijo) for p in procesos)]
+    if "gnome" in escritorio():
+        detectados.extend(("tiempo-gnome", "gnome"))
+    if not detectados or "xscreensaver" in procesos:
+        raise RuntimeError("No se identificó un protector compatible. Revisa el bloqueo automático en tu escritorio.")
+    if wayland() and "tiempo-gnome" not in detectados:
+        raise RuntimeError("Este escritorio Wayland gestiona el apagado. Configúralo en sus opciones de energía.")
+    return detectados
+
+
+def leer_ajuste(clave):
+    esquema, propiedad, _ = AJUSTES[clave]
+    if clave == "xfce":
+        rutas = consultar("xfconf-query", "-c", esquema, "-l")
+        if rutas is not None and propiedad not in rutas.splitlines():
+            return None  # Usaba el valor predeterminado de Xfce.
+        valor = consultar("xfconf-query", "-c", esquema, "-p", propiedad)
+    else:
+        valor = consultar("gsettings", "get", esquema, propiedad)
+    if valor is None or not re.fullmatch(r"true|false|(?:uint32 )?\d+", valor):
+        raise RuntimeError(f"No se pudo leer {esquema} · {propiedad}.")
+    return valor.split()[-1]
+
+
+def escribir_ajuste(clave, valor):
+    esquema, propiedad, _ = AJUSTES[clave]
+    if clave == "xfce":
+        cmd = ["xfconf-query", "-c", esquema, "-p", propiedad]
+        cmd += ["-r"] if valor is None else ["-n", "-t", "bool", "-s", valor]
+    else:
+        cmd = ["gsettings", "set", esquema, propiedad, valor]
+    if consultar(*cmd) is None or leer_ajuste(clave) != valor:
+        raise RuntimeError(f"El escritorio no confirmó el cambio en {esquema} · {propiedad}.")
+
+
+def respaldo_pantalla():
+    try:
+        datos = json.loads(RESPALDO.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
+    if not isinstance(datos, dict) or not datos or any(
+            k not in AJUSTES or not ((k == "xfce" and v is None) or
+            (isinstance(v, str) and re.fullmatch(r"true|false|\d+", v))) for k, v in datos.items()):
+        raise ValueError("El respaldo de pantalla no es válido.")
+    return datos
+
+
+def restaurar_bloqueo():
+    originales = respaldo_pantalla()
+    if not originales:
+        return
+    for clave, anterior in originales.items():
+        actual = leer_ajuste(clave)
+        # Respetar los cambios que hizo el usuario desde otro panel.
+        if actual == AJUSTES[clave][2] and actual != anterior:
+            escribir_ajuste(clave, anterior)
+    RESPALDO.unlink()
+
+
+def apagar_pantalla():
+    if not wayland() and "gnome" not in escritorio():
+        for args in [("+dpms",), ("dpms", "0", "0", str(SEGUNDOS))]:
+            if consultar("xset", *args) is None:
+                raise RuntimeError("No se pudo configurar el apagado de pantalla con xset.")
+
+
+def sin_bloqueo():
+    if os.geteuid() == 0:
+        raise RuntimeError("Abre el panel con tu usuario de escritorio, sin sudo.")
+    claves = ajustes_sesion()
+    anteriores = respaldo_pantalla()
+    if anteriores and set(anteriores) != set(claves):
+        raise RuntimeError("Restaura primero los ajustes del escritorio anterior.")
+    if not anteriores:
+        anteriores = {k: leer_ajuste(k) for k in claves}
+        RESPALDO.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile("w", dir=RESPALDO.parent, delete=False, encoding="utf-8") as f:
+            json.dump(anteriores, f)
+        os.replace(f.name, RESPALDO)
+    try:
+        for clave in claves:
+            destino = AJUSTES[clave][2]
+            if leer_ajuste(clave) != destino:
+                escribir_ajuste(clave, destino)
+        apagar_pantalla()
+        if pantalla()[0] != OK:
+            raise RuntimeError("No se confirmó el apagado a los 30 s.")
+    except Exception:
+        restaurar_bloqueo()
+        raise
+
+
+def bloqueo():
+    if not RESPALDO.exists():
+        return NA, "Según tu escritorio"
+    try:
+        claves = ajustes_sesion()
+        if set(claves) == set(respaldo_pantalla()) and all(
+                leer_ajuste(c) == AJUSTES[c][2] for c in claves):
+            return OK, "Sin bloqueo por inactividad"
+    except (RuntimeError, OSError, ValueError):
+        pass
+    return DUDA, "No se confirmó el ajuste del escritorio"
+
+
 def pantalla():
+    if "gnome" in escritorio():
+        try:
+            segundos = leer_ajuste("tiempo-gnome")
+        except RuntimeError:
+            return DUDA, "GNOME · apagado sin confirmar"
+        if segundos == str(SEGUNDOS):
+            return OK, f"Apagado configurado a los {SEGUNDOS} s"
+        return NO, f"GNOME · inactividad configurada en {segundos} s"
     if wayland():
         return DUDA, "Wayland · revisa el apagado en el escritorio"
     salida = consultar("xset", "q")
@@ -175,11 +314,9 @@ def pantalla():
         return NO, "Apagado automático desactivado"
     if "DPMS is Enabled" not in salida:
         return DUDA, "No se confirmó DPMS"
-    if tiempos.groups() != ("0", "0", "60"):
+    if tiempos.groups() != ("0", "0", str(SEGUNDOS)):
         return NO, f"DPMS distinto · apagado en {tiempos[3]} s"
-    if not re.search(r"timeout:\s*0\b", salida):
-        return DUDA, "60 s · salvapantallas sin confirmar"
-    return OK, "Apagado configurado a los 60 s"
+    return OK, f"Apagado configurado a los {SEGUNDOS} s"
 
 
 def tapa():
@@ -201,7 +338,8 @@ def tapa():
 
 REVISION = (("CPU", gobernador), ("Turbo", turbo), ("Wi-Fi", wifi),
             ("Ethernet", ethernet), ("Suspensión", suspension),
-            ("Pantalla", pantalla), ("Tapa e inactividad", tapa))
+            ("Pantalla", pantalla), ("Bloqueo automático", bloqueo),
+            ("Tapa e inactividad", tapa))
 
 
 def comprobar():
@@ -228,10 +366,12 @@ def activar():
         if proceso.returncode == 127 and not detalle:
             raise RuntimeError("No se pudo obtener autorización de administrador. Revisa el agente gráfico de Polkit.")
         raise RuntimeError("No se completó la activación. " + (detalle[-500:] or f"Código {proceso.returncode}."))
-    if not wayland() and shutil.which("xset"):
-        for args in [("s", "off"), ("+dpms",), ("dpms", "0", "0", "60")]:
-            subprocess.run(["xset", *args], capture_output=True, timeout=5, check=True)
-
+    try:
+        sin_bloqueo()
+    except Exception:
+        # Aun sin acceso al protector, intentar ahorrar energía en X11.
+        apagar_pantalla()
+        raise
 
 
 DESACTIVAR = r'''
@@ -275,10 +415,11 @@ def desactivar():
             raise RuntimeError("Falta pkexec para solicitar autorización.")
         cmd = ["pkexec"] + cmd
     proceso = subprocess.run(cmd, capture_output=True, text=True, errors="replace")
-    error = ""
     if proceso.returncode:
-        error = "No se pudieron revertir todos los ajustes. Revisa la autorización y comprueba el estado."
-    if not wayland() and shutil.which("xset"):
+        raise RuntimeError("No se pudieron revertir todos los ajustes. Revisa la autorización y comprueba el estado.")
+    restaurar_bloqueo()
+    error = ""
+    if not wayland() and "gnome" not in escritorio() and shutil.which("xset"):
         for args in [("s", "default"), ("dpms", "0", "0", "0")]:
             try:
                 subprocess.run(["xset", *args], capture_output=True, timeout=5, check=True)
@@ -322,6 +463,14 @@ class Panel:
         self.aviso = tk.Label(marco, text="", bg=fondo, fg="#88431b", anchor="w",
                               justify="left", wraplength=490, font=("Sans", 10))
         self.aviso.pack(fill="x", pady=(10, 4))
+        self.pantalla = tk.Button(marco, text="Aplicar 30 s sin bloqueo",
+                                  command=lambda: self.iniciar("pantalla"), relief="flat",
+                                  bg="#dce5f7", fg=tinta, pady=5)
+        self.pantalla.pack(fill="x", pady=(0, 2))
+        self.restaurar = tk.Button(marco, text="Restaurar bloqueo anterior",
+                                   command=lambda: self.iniciar("restaurar"), relief="flat",
+                                   bg=fondo, fg=tinta, pady=3)
+        self.restaurar.pack(fill="x")
         pie = tk.Frame(marco, bg=fondo)
         pie.pack(fill="x", pady=(6, 0))
         self.ver = tk.Button(pie, text="Comprobar estado", command=self.iniciar,
@@ -336,7 +485,7 @@ class Panel:
         if not self.ocupado or not self.cambiando:
             self.root.destroy()
         else:
-            messagebox.showinfo("Omni IA", "Espera a que termine la activación.", parent=self.root)
+            messagebox.showinfo("Omni IA", "Espera a que termine el cambio.", parent=self.root)
 
     def alternar(self):
         if getattr(self, "activo", False):
@@ -346,21 +495,30 @@ class Panel:
                 "La tapa se actualizará después de reiniciar. ¿Continuar?", parent=self.root):
                 self.iniciar("desactivar")
         else:
-            self.iniciar(True)
+            self.iniciar("activar")
 
     def iniciar(self, aplicar=False):
         if self.ocupado:
             return
-        if aplicar is True and not self.cable and not messagebox.askyesno(
+        if aplicar == "activar" and not self.cable and not messagebox.askyesno(
                 "Sin enlace Ethernet", "No se detectó un cable activo. Al apagar el Wi-Fi podrías perder la conexión remota. ¿Continuar?",
                 parent=self.root, default="no"):
+            return
+        if aplicar in ("activar", "pantalla") and not messagebox.askyesno(
+                "Apagar pantalla sin bloquear",
+                "La pantalla se apagará a los 30 s sin actividad. Cualquiera con acceso al equipo "
+                "podrá volver al escritorio sin clave. El bloqueo manual seguirá disponible.\n\n"
+                "El ajuste de bloqueo se conserva al cerrar el panel y se restaura al desactivar "
+                "el ahorro. ¿Aplicar?", parent=self.root, default="no"):
             return
         self.ocupado = True
         self.cambiando = aplicar
         self.ver.config(state="disabled")
         self.aplicar.config(state="disabled")
-        self.estado.config(text=("Desactivando…" if aplicar == "desactivar" else "Activando…" if aplicar else "Comprobando…"), fg="#503ac6")
-        self.resumen.config(text="Esperando autorización y aplicando ajustes" if aplicar else "Consultando Linux")
+        self.pantalla.config(state="disabled")
+        self.restaurar.config(state="disabled")
+        self.estado.config(text="Aplicando cambios…" if aplicar else "Comprobando…", fg="#503ac6")
+        self.resumen.config(text="Configurando el equipo" if aplicar else "Consultando Linux")
         self.aviso.config(text="")
         for fila in self.filas.values():
             fila.config(text="…", fg="#526584")
@@ -369,7 +527,9 @@ class Panel:
             error = ""
             if aplicar:
                 try:
-                    desactivar() if aplicar == "desactivar" else activar()
+                    acciones = {"activar": activar, "desactivar": desactivar,
+                                "pantalla": sin_bloqueo, "restaurar": restaurar_bloqueo}
+                    acciones[aplicar]()
                 except Exception as exc:
                     error = str(exc)
                 self.cola.put(None)
@@ -400,7 +560,7 @@ class Panel:
         estados = [c for nombre, (c, _) in resultados.items() if nombre != "Ethernet" and c != NA]
         confirmados = estados.count(OK)
         if error:
-            titulo, color = "Activación incompleta", NO
+            titulo, color = "Cambio incompleto", NO
         elif estados and confirmados == len(estados):
             titulo, color = "Ahorro activo", OK
         elif confirmados:
@@ -413,12 +573,18 @@ class Panel:
         self.resumen.config(text=f"{confirmados} de {len(estados)} ajustes confirmados  ·  Revisado a las {time.strftime('%H:%M:%S')}")
         notas = []
         if error:
-            notas.append(error)
+            notas.append(error[:145])
+        if resultados["Bloqueo automático"][0] == OK:
+            notas.append("Cualquiera con acceso físico puede usar esta sesión sin clave.")
         if resultados["Tapa e inactividad"][0] == DUDA:
             notas.append("Deja la tapa abierta hasta confirmar el cambio tras reiniciar.")
         if not self.cable:
             notas.append("Sin enlace Ethernet. Al activar se apaga el Wi-Fi.")
         self.aviso.config(text="\n".join(notas) or "Al activar se apaga el Wi-Fi. Comprueba de nuevo después de reiniciar.")
+        listo = resultados["Bloqueo automático"][0] == OK and resultados["Pantalla"][0] == OK
+        self.pantalla.config(state="disabled" if listo else "normal",
+                             text="30 s sin bloqueo · aplicado" if listo else "Aplicar 30 s sin bloqueo")
+        self.restaurar.config(state="normal" if RESPALDO.exists() else "disabled")
         self.ver.config(state="normal")
         self.aplicar.config(state="normal", text="Desactivar modo ahorro" if self.activo else "Activar modo ahorro")
         if error:
