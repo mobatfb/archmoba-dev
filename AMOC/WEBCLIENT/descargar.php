@@ -88,7 +88,7 @@ if ($archivo === 'paquete') {
     foreach ($files as $relative => $sha) {
         $url = 'https://raw.githubusercontent.com/mobatfb/archmoba-dev/' . $commit . '/' . $prefix . $relative;
         [$code, $data] = requestHttps($url, ['Accept: application/octet-stream'], null, 8388608, 20);
-        if ($code !== 200 || sha1('blob ' . strlen($data) . "\\0" . $data) !== $sha) {
+        if ($code !== 200 || sha1('blob ' . strlen($data) . "\0" . $data) !== $sha) {
             fail('No se pudo verificar un archivo del anfitrión. Inténtalo de nuevo.', 502);
         }
         $size = strlen($data);
