@@ -873,6 +873,11 @@ dialog[id^=delete]{padding-top:18px;font-size:.88rem}
 button.danger{background:#af2548;box-shadow:0 3px 0 #801d3a}
 @media(max-width:560px){main.history{padding:12px}.version{padding:9px}.stamp{display:flex;gap:8px;align-items:center}.actions{width:100%;justify-content:flex-end}.actions span{margin-right:auto}.line{gap:8px}}
 @media(max-width:380px){.actions{gap:4px}.actions span{max-width:49px;line-height:1.1}.actions .ico{width:32px}.restore{padding:0 5px}}
+.more-versions{padding:0;margin:12px 0;background:none}
+.more-versions>summary{list-style:none;text-align:center;padding:9px;color:#5136a4;font-size:.84rem;background:#f7f9ff;border-radius:13px;box-shadow:0 3px 5px #ccd6ef}
+.more-versions>summary::-webkit-details-marker{display:none}
+.more-versions:not([open])>summary span:last-child,.more-versions[open]>summary span:first-child{display:none}
+.more-versions small{margin:0}
 </style>
 <main class="<?=$view==='versions'?'history':''?>">
 <header>OmniControl · Actualizaciones</header>
@@ -961,6 +966,10 @@ foreach ($files as $path=>$size) {
     unset($node);
 }
 ?>
+<?php if ($n===4): ?>
+<details class="more-versions">
+<summary><span>Ver más (<?=count($batches)-3?>)</span><span>Ver menos</span></summary>
+<?php endif ?>
 <section class="version">
 <div class="line">
 <div class="stamp"><b class="<?=$current?'ok':($latest?'latest':'')?>"><?=h($status)?></b><small><?=h($label)?></small></div>
@@ -1016,6 +1025,7 @@ foreach ($files as $path=>$size) {
 <?php showTree($tree) ?>
 </form></dialog>
 <?php endforeach ?>
+<?php if ($n>3): ?></details><?php endif ?>
 <a href="update.php">Volver al actualizador</a>
 <form method="post" action="update.php"><input type="hidden" name="csrf" value="<?=h($token)?>">
 <button class="light" name="action" value="exit">Cerrar sesión</button></form>
