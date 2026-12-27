@@ -1,0 +1,404 @@
+{
+  "sugerencias": [
+    {
+      "titulo": "Redactar",
+      "prompt": "Ayúdame a redactar un mensaje claro. Pregúntame a quién va dirigido y qué quiero comunicar."
+    },
+    {
+      "titulo": "Explorar",
+      "prompt": "Muéstrame formas útiles de aprovechar Omni IA según lo que quiera aprender o hacer."
+    },
+    {
+      "titulo": "Correo profesional",
+      "prompt": "Ayúdame a redactar un correo profesional. Pregúntame el propósito, el destinatario y el tono."
+    },
+    {
+      "titulo": "Mejorar redacción",
+      "prompt": "Pídeme un texto y mejora su claridad, coherencia y ortografía sin cambiar su sentido."
+    },
+    {
+      "titulo": "Resumen de texto",
+      "prompt": "Pídeme un texto y resume los puntos principales y las acciones pendientes."
+    },
+    {
+      "titulo": "Traducir un texto",
+      "prompt": "Pídeme el texto y el idioma de destino. Traduce preservando el sentido y el tono."
+    },
+    {
+      "titulo": "Carta formal",
+      "prompt": "Ayúdame a preparar una carta formal. Pregúntame quién la envía, quién la recibe y su propósito."
+    },
+    {
+      "titulo": "Informe ejecutivo",
+      "prompt": "Ayúdame a estructurar un informe ejecutivo con antecedentes, resultados y recomendaciones."
+    },
+    {
+      "titulo": "Mensaje breve",
+      "prompt": "Ayúdame a convertir un mensaje largo en uno breve y amable."
+    },
+    {
+      "titulo": "Preparar una presentación",
+      "prompt": "Ayúdame a estructurar una presentación. Pregúntame el tema, el público y la duración."
+    },
+    {
+      "titulo": "Aprender un tema",
+      "prompt": "Pregúntame qué tema quiero aprender y mi nivel. Explícamelo paso a paso con ejemplos."
+    },
+    {
+      "titulo": "Explicar una palabra",
+      "prompt": "Pídeme una palabra o expresión y explica su significado con ejemplos sencillos."
+    },
+    {
+      "titulo": "Practicar inglés",
+      "prompt": "Ayúdame a practicar inglés según mi nivel con una conversación y correcciones útiles."
+    },
+    {
+      "titulo": "Preparar un examen",
+      "prompt": "Pregúntame qué materia debo estudiar y ayúdame a organizar un repaso."
+    },
+    {
+      "titulo": "Crear tarjetas de estudio",
+      "prompt": "Pídeme un tema o material y crea preguntas y respuestas breves para memorizarlo."
+    },
+    {
+      "titulo": "Resolver un ejercicio",
+      "prompt": "Pídeme el ejercicio y guíame para entender la solución paso a paso."
+    },
+    {
+      "titulo": "Aprender matemáticas",
+      "prompt": "Pregúntame qué concepto matemático quiero entender y enséñamelo con ejemplos."
+    },
+    {
+      "titulo": "Aprender historia",
+      "prompt": "Pregúntame qué periodo histórico me interesa y explica sus hechos, contexto y consecuencias."
+    },
+    {
+      "titulo": "Aprender ciencias",
+      "prompt": "Pregúntame qué fenómeno científico quiero comprender y explícalo de forma accesible."
+    },
+    {
+      "titulo": "Evaluar fuentes",
+      "prompt": "Enséñame a evaluar la confiabilidad de una fuente de información y a verificar sus afirmaciones."
+    },
+    {
+      "titulo": "Planificar mi día",
+      "prompt": "Ayúdame a organizar mi día según mis compromisos, prioridades y tiempo disponible."
+    },
+    {
+      "titulo": "Lista de tareas",
+      "prompt": "Pídeme mis tareas y ordénalas por prioridad, plazo y esfuerzo."
+    },
+    {
+      "titulo": "Organizar la semana",
+      "prompt": "Ayúdame a elaborar un plan semanal realista con descansos y prioridades."
+    },
+    {
+      "titulo": "Dividir un proyecto",
+      "prompt": "Pregúntame sobre un proyecto y divídelo en etapas, tareas y entregables."
+    },
+    {
+      "titulo": "Preparar una reunión",
+      "prompt": "Ayúdame a definir la agenda, los objetivos y las preguntas para una reunión."
+    },
+    {
+      "titulo": "Redactar un acta",
+      "prompt": "Pídeme los datos de una reunión y ayúdame a redactar un acta con acuerdos y responsables."
+    },
+    {
+      "titulo": "Establecer metas",
+      "prompt": "Ayúdame a convertir una meta en objetivos concretos y medibles."
+    },
+    {
+      "titulo": "Comparar opciones",
+      "prompt": "Pídeme las alternativas y los criterios para construir una comparación razonada."
+    },
+    {
+      "titulo": "Identificar riesgos",
+      "prompt": "Pregúntame sobre un proyecto y ayúdame a identificar riesgos, causas y medidas preventivas."
+    },
+    {
+      "titulo": "Seguimiento de avances",
+      "prompt": "Ayúdame a preparar una plantilla para registrar avances, pendientes y responsables."
+    },
+    {
+      "titulo": "Revisar código",
+      "prompt": "Pídeme un fragmento de código, el lenguaje y el problema. Ayúdame a revisarlo y explicarlo."
+    },
+    {
+      "titulo": "Aprender a programar",
+      "prompt": "Pregúntame mi experiencia y qué quiero crear. Propón una ruta de aprendizaje práctica."
+    },
+    {
+      "titulo": "Escribir una función",
+      "prompt": "Pregúntame el lenguaje, la entrada y el resultado esperado para crear una función."
+    },
+    {
+      "titulo": "Depurar un error",
+      "prompt": "Pídeme el mensaje de error y el contexto técnico para diagnosticarlo paso a paso."
+    },
+    {
+      "titulo": "Entender un algoritmo",
+      "prompt": "Pregúntame qué algoritmo me interesa y explícalo mediante un ejemplo."
+    },
+    {
+      "titulo": "Diseñar una base de datos",
+      "prompt": "Ayúdame a modelar entidades y relaciones según las necesidades de un proyecto."
+    },
+    {
+      "titulo": "Crear una consulta SQL",
+      "prompt": "Pídeme el esquema de tablas y lo que necesito consultar. Ayúdame a escribir SQL."
+    },
+    {
+      "titulo": "Automatizar tareas",
+      "prompt": "Pregúntame qué tarea repetitiva quiero automatizar y qué herramientas tengo disponibles."
+    },
+    {
+      "titulo": "Documentar software",
+      "prompt": "Ayúdame a elaborar documentación de instalación, uso y mantenimiento de un programa."
+    },
+    {
+      "titulo": "Probar una aplicación",
+      "prompt": "Pídeme sus funciones principales y propón casos de prueba, incluidos errores y límites."
+    },
+    {
+      "titulo": "Entender mi PC",
+      "prompt": "Pregúntame por las especificaciones de mi equipo y explica para qué tareas resulta adecuado."
+    },
+    {
+      "titulo": "Organizar archivos",
+      "prompt": "Ayúdame a definir una estructura de carpetas y nombres para mis archivos."
+    },
+    {
+      "titulo": "Elegir componentes",
+      "prompt": "Pídeme mi presupuesto y las características del equipo para identificar posibles mejoras compatibles."
+    },
+    {
+      "titulo": "Configurar un entorno",
+      "prompt": "Pregúntame qué sistema operativo y herramientas utilizo para guiarme en una configuración."
+    },
+    {
+      "titulo": "Entender redes",
+      "prompt": "Explícame los conceptos básicos de redes informáticas con ejemplos cotidianos."
+    },
+    {
+      "titulo": "Proteger mis cuentas",
+      "prompt": "Oriéntame sobre buenas prácticas para contraseñas, autenticación y detección de mensajes sospechosos."
+    },
+    {
+      "titulo": "Copias de seguridad",
+      "prompt": "Ayúdame a diseñar un plan de copias de seguridad para mis archivos importantes."
+    },
+    {
+      "titulo": "Solucionar problemas de PC",
+      "prompt": "Pregúntame los síntomas y características de mi computadora para probar soluciones seguras."
+    },
+    {
+      "titulo": "Aprender a usar hojas de cálculo",
+      "prompt": "Pregúntame qué necesito hacer en una hoja de cálculo y explícame el procedimiento."
+    },
+    {
+      "titulo": "Crear una fórmula",
+      "prompt": "Pídeme la estructura de mis datos y el cálculo que necesito para proponer una fórmula."
+    },
+    {
+      "titulo": "Ideas para un proyecto",
+      "prompt": "Pregúntame qué quiero conseguir y plantea ideas prácticas con distintos niveles de dificultad."
+    },
+    {
+      "titulo": "Crear un título",
+      "prompt": "Pídeme el tema y el público para proponer títulos claros y atractivos."
+    },
+    {
+      "titulo": "Preparar un discurso",
+      "prompt": "Ayúdame a escribir un discurso según la ocasión, el público y el tiempo disponible."
+    },
+    {
+      "titulo": "Desarrollar una historia",
+      "prompt": "Pregúntame el género y la idea inicial. Ayúdame a crear personajes y una trama original."
+    },
+    {
+      "titulo": "Crear un guion",
+      "prompt": "Pídeme el propósito, audiencia y duración para preparar un guion."
+    },
+    {
+      "titulo": "Diseñar una actividad",
+      "prompt": "Ayúdame a crear una actividad educativa según el objetivo, el público y los recursos."
+    },
+    {
+      "titulo": "Generar ideas de contenido",
+      "prompt": "Pregúntame qué tema quiero comunicar y su público para generar ideas relevantes."
+    },
+    {
+      "titulo": "Crear un nombre",
+      "prompt": "Pídeme el tipo de proyecto y sus valores para sugerir nombres originales."
+    },
+    {
+      "titulo": "Ordenar una lluvia de ideas",
+      "prompt": "Pídeme mis ideas y ayúdame a agruparlas, evaluarlas y priorizarlas."
+    },
+    {
+      "titulo": "Preparar preguntas",
+      "prompt": "Pregúntame el tema y la finalidad para preparar preguntas abiertas y concretas."
+    },
+    {
+      "titulo": "Calcular porcentajes",
+      "prompt": "Pídeme los valores y ayúdame a calcular porcentajes explicando la fórmula."
+    },
+    {
+      "titulo": "Convertir unidades",
+      "prompt": "Pregúntame la cantidad y las unidades de origen y destino. Muéstrame la conversión."
+    },
+    {
+      "titulo": "Estimar un presupuesto",
+      "prompt": "Pídeme las categorías, cantidades y valores para preparar una tabla de costos estimados."
+    },
+    {
+      "titulo": "Organizar gastos",
+      "prompt": "Ayúdame a clasificar mis gastos y construir un registro mensual a partir de los datos que comparta."
+    },
+    {
+      "titulo": "Interpretar una tabla",
+      "prompt": "Pídeme los datos de una tabla y explica las tendencias y las posibles limitaciones."
+    },
+    {
+      "titulo": "Preparar indicadores",
+      "prompt": "Ayúdame a definir indicadores medibles con fórmula, fuente y frecuencia de seguimiento."
+    },
+    {
+      "titulo": "Calcular tiempos",
+      "prompt": "Pídeme las fechas o duraciones y ayúdame a calcular los tiempos necesarios."
+    },
+    {
+      "titulo": "Organizar datos",
+      "prompt": "Pídeme los datos y su finalidad para proponer una estructura de tabla práctica."
+    },
+    {
+      "titulo": "Entender estadísticas",
+      "prompt": "Explícame un concepto estadístico que elija y muéstrame un ejemplo."
+    },
+    {
+      "titulo": "Verificar un cálculo",
+      "prompt": "Pídeme la operación y los datos originales. Revisa el procedimiento y el resultado."
+    },
+    {
+      "titulo": "Planificar compras",
+      "prompt": "Ayúdame a organizar una lista de compras según necesidades y presupuesto."
+    },
+    {
+      "titulo": "Organizar una mudanza",
+      "prompt": "Pregúntame las fechas y necesidades para preparar una lista de actividades de mudanza."
+    },
+    {
+      "titulo": "Preparar una receta",
+      "prompt": "Pídeme los ingredientes disponibles y mis preferencias para proponer una receta."
+    },
+    {
+      "titulo": "Planificar un viaje",
+      "prompt": "Pregúntame el destino, fechas y presupuesto para elaborar un borrador de itinerario."
+    },
+    {
+      "titulo": "Preparar una maleta",
+      "prompt": "Pregúntame el destino, actividades y duración para crear una lista de equipaje."
+    },
+    {
+      "titulo": "Organizar el hogar",
+      "prompt": "Ayúdame a planificar la organización de un espacio según mis necesidades."
+    },
+    {
+      "titulo": "Preparar un evento",
+      "prompt": "Pídeme el tipo de evento, presupuesto y número de invitados para crear una lista de organización."
+    },
+    {
+      "titulo": "Cuidar mis equipos",
+      "prompt": "Ayúdame a preparar una lista de mantenimiento preventivo de un equipo que describa."
+    },
+    {
+      "titulo": "Crear hábitos",
+      "prompt": "Ayúdame a definir un hábito pequeño, sostenible y una forma de medir mi constancia."
+    },
+    {
+      "titulo": "Optimizar mi tiempo",
+      "prompt": "Pregúntame cómo distribuyo mi tiempo y ayúdame a reducir tareas innecesarias."
+    },
+    {
+      "titulo": "Preparar una entrevista",
+      "prompt": "Pregúntame el puesto o propósito y simula una entrevista con retroalimentación."
+    },
+    {
+      "titulo": "Actualizar mi currículum",
+      "prompt": "Pídeme mi experiencia y el puesto objetivo. Ayúdame a estructurar mi currículum sin inventar datos."
+    },
+    {
+      "titulo": "Preparar una negociación",
+      "prompt": "Pregúntame la situación y mis objetivos para organizar argumentos y alternativas."
+    },
+    {
+      "titulo": "Dar retroalimentación",
+      "prompt": "Ayúdame a preparar comentarios constructivos para una situación que te describa."
+    },
+    {
+      "titulo": "Resolver un desacuerdo",
+      "prompt": "Pregúntame sobre la situación y ayúdame a plantear una conversación respetuosa."
+    },
+    {
+      "titulo": "Preparar una solicitud",
+      "prompt": "Pídeme lo que necesito solicitar y a quién para redactar una petición clara."
+    },
+    {
+      "titulo": "Diseñar un proceso",
+      "prompt": "Pídeme el objetivo, entradas y responsables para identificar pasos y resultados."
+    },
+    {
+      "titulo": "Crear una lista de verificación",
+      "prompt": "Pregúntame qué actividad necesito revisar y crea una lista de comprobación."
+    },
+    {
+      "titulo": "Analizar un problema",
+      "prompt": "Ayúdame a describir un problema, identificar sus posibles causas y evaluar soluciones."
+    },
+    {
+      "titulo": "Planificar una capacitación",
+      "prompt": "Pregúntame el tema, participantes y tiempo para proponer una estructura de capacitación."
+    },
+    {
+      "titulo": "Aprender un idioma",
+      "prompt": "Pregúntame qué idioma deseo aprender, mi nivel y objetivo. Propón ejercicios prácticos."
+    },
+    {
+      "titulo": "Practicar comunicación",
+      "prompt": "Propón un ejercicio para expresarme con claridad y adaptar mi mensaje a distintas audiencias."
+    },
+    {
+      "titulo": "Pensamiento crítico",
+      "prompt": "Pídeme una afirmación y ayúdame a distinguir hechos, supuestos y evidencias."
+    },
+    {
+      "titulo": "Organizar apuntes",
+      "prompt": "Pídeme mis apuntes y ordénalos por temas, conceptos y pendientes."
+    },
+    {
+      "titulo": "Explicar un concepto técnico",
+      "prompt": "Pídeme un concepto técnico y explícalo sin jerga innecesaria, con una analogía."
+    },
+    {
+      "titulo": "Crear un mapa conceptual",
+      "prompt": "Pregúntame el tema y ayúdame a organizar conceptos y relaciones."
+    },
+    {
+      "titulo": "Preparar una exposición",
+      "prompt": "Pídeme el tema, público y duración para crear una estructura de exposición."
+    },
+    {
+      "titulo": "Revisar argumentos",
+      "prompt": "Pídeme mi argumento y ayúdame a detectar puntos fuertes, debilidades y posibles mejoras."
+    },
+    {
+      "titulo": "Convertir notas en acciones",
+      "prompt": "Pídeme notas de trabajo y extrae tareas, responsables y fechas cuando estén indicados."
+    },
+    {
+      "titulo": "Aprender algo nuevo",
+      "prompt": "Pregúntame mis intereses y tiempo disponible. Sugiere un reto breve de aprendizaje práctico."
+    }
+  ]
+}
