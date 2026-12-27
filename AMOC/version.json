@@ -3,10 +3,10 @@
   "repository": "mobatfb/archmoba-dev",
   "branch": "main",
   "prefix": "AMOC/WEBCLIENT/",
-  "sha": "bbb9af3bb08b68b1265008a03f159cdb2f7018ed",
-  "message": "AMOC: actualizador híbrido con manifiesto Raw, SHA-256 y respaldo por API de GitHub",
-  "timestamp": "2026-12-27T05:35:49Z",
-  "count": 42,
+  "sha": "b535104c6ece8a9969a0f7c2e1bf7b3c8dc2f401",
+  "message": "Omni IA: panel de prueba con chat, historial de sesión y mando interactivo en OmniControl",
+  "timestamp": "2026-12-27T06:17:04Z",
+  "count": 45,
   "tree": [
     {
       "path": "AMOC/WEBCLIENT/README.md",
@@ -51,6 +51,13 @@
       "sha256": "d5c26d916d660ec4fab56efe9515298c830d09365120ae75030b1db669c9b09d"
     },
     {
+      "path": "AMOC/WEBCLIENT/assets/omni-ia.css",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "7306cab084fdf7a7960ddf4cd127eda55aec0c06",
+      "sha256": "12073524fb275861511add05c88e39131e09580f60a7bc48a97a28d8d73300b7"
+    },
+    {
       "path": "AMOC/WEBCLIENT/assets/oscuro.css",
       "mode": "100644",
       "type": "blob",
@@ -89,8 +96,8 @@
       "path": "AMOC/WEBCLIENT/index.php",
       "mode": "100644",
       "type": "blob",
-      "sha": "73732c7126cf00ea23cae13f64f9c6cce42bc01e",
-      "sha256": "9f0b94726232fc94327159bc57c5cf96c3cca6977e7a9d633b99428cf0357c67"
+      "sha": "4688e259324b973a9d5980feccaa7407c802a6bf",
+      "sha256": "054bc0c8fb32b0c2c66140e7270fe1daba267db5e5b366e585af8dbc0fe1a52e"
     },
     {
       "path": "AMOC/WEBCLIENT/js/archivos.js",
@@ -117,8 +124,8 @@
       "path": "AMOC/WEBCLIENT/js/cliente.js",
       "mode": "100644",
       "type": "blob",
-      "sha": "ae08d7406c8b748b59b4ddf87c161e76406bf28a",
-      "sha256": "17b1ee3db28b727065c9ad5045d32c6f964cf45ab9798ba97a016f67f7b515c5"
+      "sha": "2f6f1cf063926a4d3d9992f146e62db50e774139",
+      "sha256": "12ebc9fb894459b309f190fbe312437fce851a7d265962bc1fcfc43b795d681a"
     },
     {
       "path": "AMOC/WEBCLIENT/js/cuenta.js",
@@ -147,6 +154,13 @@
       "type": "blob",
       "sha": "f5f984b1b94601453e263c78ff7cfbb351323482",
       "sha256": "39aca85fb0c293172e23724917f235d103eae8162cd85f28c06aaa6f2c9a1140"
+    },
+    {
+      "path": "AMOC/WEBCLIENT/js/omni-ia.js",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "de1435a1c8181d6591aceefb8b75e569ab942252",
+      "sha256": "08879119970190d3c1dcf3df6e52d941dcfdfa4a84add0f02e8b853be1ce7c30"
     },
     {
       "path": "AMOC/WEBCLIENT/js/pantalla.js",
@@ -236,8 +250,8 @@
       "path": "AMOC/WEBCLIENT/paneles/inicio.php",
       "mode": "100644",
       "type": "blob",
-      "sha": "03cd29899260c5d56596a5f101ca58ec1690c943",
-      "sha256": "5793ccc14a7af5b3de9ca3dc372f9a3c4fa6bd644450baf13bd78166b54af888"
+      "sha": "20f99c427802960da9a4136c8c45227b9df888cd",
+      "sha256": "a25e6c3a911fd68e1649f9a8dac00be31411f44f3a1ec47ba53dc8225dc2322d"
     },
     {
       "path": "AMOC/WEBCLIENT/paneles/mando.php",
@@ -252,6 +266,13 @@
       "type": "blob",
       "sha": "5c4a64ae5b2a8d88d85293f52663f3887e6cbeb3",
       "sha256": "e36888230bf9e6db85ce1a1d7546baa581128c3166c4b70df078dfcde267b24f"
+    },
+    {
+      "path": "AMOC/WEBCLIENT/paneles/omni-ia.php",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "6583edb1898b691dbae02ed7bb63e85da9a5dfcf",
+      "sha256": "e3bc8565d612808639838c453746f18442696da035a153977ff195786ef6cbc5"
     },
     {
       "path": "AMOC/WEBCLIENT/paneles/perfiles.php",
