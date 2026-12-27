@@ -20,7 +20,7 @@ El control se cierra al salir del panel o detener el túnel.
 El icono pausa el control. El menú contextual permite terminar la sesión.
 Archivos usa cryptography y muestra ubicaciones y unidades locales accesibles.
 Cámara y Voz requiere autorización local por sesión.
-Omni IA usa Qwen local con Ollama, sin persistir conversaciones.
+Omni IA usa Qwen local con Ollama y guarda los mensajes por cuenta en SQLite con protección de Windows.
 La pestaña Enlace muestra la URL al generarse. La luz verde requiere tanto
 la confirmación de AM Link como la respuesta del anfitrión por el enlace.
 """
@@ -29,6 +29,7 @@ if sys.platform != "win32":
     raise SystemExit("Esta edición del anfitrión requiere Windows 10 u 11.")
 
 import struct
+import sqlite3
 import stat
 import io
 from collections import Counter
@@ -170,7 +171,7 @@ def post_amlink(destino, usuario, clave, url=None):
     if (not isinstance(resultado, dict) or resultado.get("status") != "success"
             or "url_remote" not in resultado):
         raise ValueError("Respuesta de AM Link no válida")
-    return resultado["url_remote"]
+    return resultado["url_remote"], identidad_ia(resultado, usuario)
 
 
 def capturar_url(proceso, salida, conectado):
@@ -942,7 +943,7 @@ class CamaraVoz:
         return 200, self.salida.encrypt(iv, bloque, firma)
 
 
-# Omni IA. Los mensajes viven únicamente en la sesión autenticada de este panel.
+# Omni IA. Historial privado por cuenta en la PC que publica el enlace.
 ABRIR_IA, RUTA_IA, DATOS_IA = "/omni-ia/abrir", "/omni-ia", "/omni-ia/datos"
 MODELO_IA = "qwen3.5:4b"
 SISTEMA_IA = ("Eres Omni IA, un asistente local basado en Qwen. Contesta en español salvo "
@@ -971,6 +972,119 @@ def comprobar_modelo_ia():
             raise ErrorIA("Se requiere la versión local de Qwen.")
 
 
+def identidad_ia(resultado, usuario):
+    """La identidad proviene del inicio de sesión AM Link confirmado por la PC."""
+    valor = resultado.get("user_id")
+    if valor is None:
+        valor = resultado.get("id")
+    if valor is not None:
+        if type(valor) not in (int, str) or not 1 <= len(str(valor).strip()) <= 128:
+            return None
+        return "id:" + str(valor).strip()
+    nombre = resultado.get("username") or usuario
+    if isinstance(nombre, str) and 1 <= len(nombre.strip()) <= 90:
+        return "usuario:" + nombre.strip()
+    return None
+
+
+def id_local_ia(destino, identidad):
+    # Espacios independientes por API y aplicación. Un cambio de URL de túnel no cambia el ID.
+    if not identidad:
+        raise ErrorIA("AM Link no confirmó la cuenta.")
+    origen = json.dumps([destino, APP_NAME, identidad], ensure_ascii=False, separators=(",", ":"))
+    return hashlib.sha256(origen.encode("utf-8")).hexdigest()
+
+
+class HistorialIA:
+    """Cada fila es un turno. El ID del propietario se fija al autenticar, nunca por solicitud."""
+    def __init__(self, propietario):
+        self.propietario = propietario
+        self.ruta = DIRECTORIO / "omni_ia.sqlite3"
+        self.inicializado = False
+
+    @contextmanager
+    def abrir(self):
+        try:
+            if not self.propietario:
+                raise ErrorIA("La sesión de AM Link no tiene una cuenta identificada.")
+            self.ruta.parent.mkdir(parents=True, exist_ok=True)
+            with closing(sqlite3.connect(self.ruta, timeout=2)) as db, db:
+                db.execute("PRAGMA secure_delete=ON")
+                db.execute("PRAGMA temp_store=MEMORY")
+                if not self.inicializado:
+                    db.execute("""CREATE TABLE IF NOT EXISTS turnos (
+                        numero INTEGER PRIMARY KEY AUTOINCREMENT,
+                        usuario_id TEXT NOT NULL, chat TEXT NOT NULL, turno TEXT NOT NULL,
+                        pregunta BLOB NOT NULL, respuesta BLOB,
+                        UNIQUE(usuario_id, chat, turno))""")
+                    db.execute("""CREATE INDEX IF NOT EXISTS idx_ia_historial
+                        ON turnos(usuario_id, chat, numero)""")
+                    self.inicializado = True
+                yield db
+        except (sqlite3.Error, OSError) as exc:
+            raise ErrorIA("No se pudo acceder al historial en la PC. Revisa el disco y los permisos.") from exc
+
+    def codificar(self, msg):
+        try:
+            return proteger(json.dumps(msg, ensure_ascii=False).encode(), True)
+        except OSError as exc:
+            raise ErrorIA("Windows no pudo proteger el mensaje. Comprueba tu perfil de Windows.") from exc
+
+    def leer(self, dato):
+        if dato is None:
+            return {"role": "assistant", "content": "", "nota": "Se interrumpió la generación."}
+        try:
+            return json.loads(proteger(dato, False))
+        except (OSError, ValueError) as exc:
+            raise ErrorIA("Windows no pudo leer este mensaje. Usa el perfil que creó el historial.") from exc
+
+    @staticmethod
+    def cursor(antes):
+        if antes is None:
+            return 9223372036854775807
+        if type(antes) is not int or not 0 < antes < 9223372036854775807:
+            raise ValueError
+        return antes
+
+    def lista(self, antes=None):
+        with self.abrir() as db:
+            filas = db.execute("""SELECT r.chat, r.ultimo, t.pregunta
+                FROM (SELECT chat, MIN(numero) primero, MAX(numero) ultimo FROM turnos
+                      WHERE usuario_id=? GROUP BY chat HAVING MAX(numero) < ?
+                      ORDER BY ultimo DESC LIMIT 31) r
+                JOIN turnos t ON t.numero=r.primero AND t.usuario_id=?
+                ORDER BY r.ultimo DESC""",
+                (self.propietario, self.cursor(antes), self.propietario)).fetchall()
+        return {"chats": [{"chat": chat, "titulo": self.leer(pregunta)["content"][:80]}
+                          for chat, _, pregunta in filas[:30]],
+                "antes": filas[29][1] if len(filas) > 30 else None}
+
+    def pagina(self, chat, antes=None):
+        with self.abrir() as db:
+            filas = db.execute("""SELECT numero, pregunta, respuesta FROM turnos
+                WHERE usuario_id=? AND chat=? AND numero<? ORDER BY numero DESC LIMIT 9""",
+                (self.propietario, chat, self.cursor(antes))).fetchall()
+        return {"mensajes": [self.leer(blob) for _, p, r in reversed(filas[:8]) for blob in (p,r)],
+                "antes": filas[7][0] if len(filas) > 8 else None}
+
+    def iniciar(self, t, pregunta):
+        with self.abrir() as db:
+            db.execute("""INSERT INTO turnos(usuario_id,chat,turno,pregunta) VALUES(?,?,?,?)""",
+                       (self.propietario,t.chat,t.ident,self.codificar(pregunta)))
+
+    def terminar(self, t, respuesta):
+        with self.abrir() as db:
+            cambio = db.execute("""UPDATE turnos SET respuesta=?
+                WHERE usuario_id=? AND chat=? AND turno=? AND respuesta IS NULL""",
+                (self.codificar(respuesta),self.propietario,t.chat,t.ident))
+            if not cambio.rowcount:
+                raise ErrorIA("No se pudo actualizar la conversación en la PC.")
+
+    def borrar(self, chat):
+        with self.abrir() as db:
+            db.execute("DELETE FROM turnos WHERE usuario_id=? AND chat=?", (self.propietario,chat))
+
+
 class TurnoIA:
     def __init__(self, chat, ident):
         self.chat, self.ident = chat, ident
@@ -985,7 +1099,7 @@ class TurnoIA:
 
 
 class ChatIA:
-    def __init__(self, llave):
+    def __init__(self, llave, propietario):
         from cryptography.hazmat.primitives.ciphers.aead import AESGCM
         from cryptography.exceptions import InvalidTag
         self.entrada = AESGCM(prueba_pad(llave, b"omni-ia-in", MODOS["omni-ia"]))
@@ -993,17 +1107,17 @@ class ChatIA:
         self.error = InvalidTag
         self.numero = 0
         self.lock = Lock()
-        self.chats = {}
+        self.historial = HistorialIA(propietario)
         self.turno = None
         self.epoca = 0
 
     def limpiar(self):
         with self.lock:
             self.epoca += 1
-            if self.turno:
+            if self.turno and not self.turno.listo:
                 self.turno.detener()
+                self.terminar(self.turno, "Respuesta interrumpida al cerrar la sesión.")
             self.turno = None
-            self.chats.clear()
 
     def atender(self, datos, firma, epoca):
         iv = datos[:CAB_ARCHIVO.size]
@@ -1012,8 +1126,15 @@ class ChatIA:
             if not isinstance(q, dict):
                 raise ValueError
             if q.get("op") == "estado":
-                comprobar_modelo_ia()
-                meta = {"modelo": MODELO_IA}
+                with self.historial.abrir():
+                    pass
+                meta = {"modelo": MODELO_IA, "historial": True}
+                try:
+                    comprobar_modelo_ia()
+                except ErrorIA as exc:
+                    meta["aviso"] = str(exc)
+                except (OSError, HTTPException, ValueError):
+                    meta["aviso"] = "Abre Ollama en la PC para enviar mensajes."
             else:
                 with self.lock:
                     if self.epoca != epoca:
@@ -1033,20 +1154,20 @@ class ChatIA:
     def consultar(self, q):
         op, chat, ident = q.get("op"), q.get("chat"), q.get("turno")
         if op == "lista":
-            return {"chats": [{"chat": k, "titulo": v[0]["content"][:64]}
-                              for k, v in reversed(self.chats.items())]}
+            return self.historial.lista(q.get("antes"))
         if not isinstance(chat, str) or not re.fullmatch("[0-9a-f]{32}", chat):
             raise ValueError
         t = self.turno
         if op == "ver":
-            if chat not in self.chats:
-                raise ErrorIA("Esta conversación ya terminó.")
-            return {"mensajes": self.chats[chat][:]}
+            pagina = self.historial.pagina(chat, q.get("antes"))
+            if not pagina["mensajes"] and not q.get("antes"):
+                raise ErrorIA("No se encontró esta conversación en tu cuenta.")
+            return pagina
         if op == "borrar":
+            self.historial.borrar(chat)
             if t and t.chat == chat:
                 t.detener()
                 self.turno = None
-            self.chats.pop(chat, None)
             return {}
         if not isinstance(ident, str) or not re.fullmatch("[0-9a-f]{32}", ident):
             raise ValueError
@@ -1056,11 +1177,9 @@ class ChatIA:
             texto = q.get("texto")
             if not isinstance(texto, str) or not texto.strip() or len(texto) > 4000:
                 raise ErrorIA("Escribe entre 1 y 4000 caracteres.")
-            if chat not in self.chats and len(self.chats) >= 8:
-                raise ErrorIA("Hay ocho chats temporales. Borra uno para crear otro.")
             texto = texto.strip()
             texto.encode("utf-8")
-            hist = self.chats.setdefault(chat, [])
+            hist = self.historial.pagina(chat)["mensajes"]
             # Contexto reciente de turnos completos, independiente de lo visible en la web.
             previos = []
             saldo = 4600 - len(texto)
@@ -1084,17 +1203,13 @@ class ChatIA:
                     break
             usuario = {"role": "user", "content": texto}
             mensajes = [{"role": "system", "content": SISTEMA_IA}, *previos, usuario]
-            hist.append(usuario)
-            del hist[:-23]
-            t = self.turno = TurnoIA(chat, ident)
+            t = TurnoIA(chat, ident)
+            self.historial.iniciar(t, usuario)
+            self.turno = t
             try:
                 Thread(target=self.generar, args=(t, mensajes), daemon=True).start()
             except RuntimeError:
-                hist.pop()
-                if not hist:
-                    del self.chats[chat]
-                self.turno = None
-                raise ErrorIA("No se pudo iniciar la generación. Revisa los recursos del anfitrión.")
+                self.terminar(t, "No se pudo iniciar la generación. Comprueba los recursos del anfitrión.")
             return {"aceptado": True}
         if not t or (t.ident, t.chat) != (ident, chat):
             if op == "parar":
@@ -1119,7 +1234,10 @@ class ChatIA:
             msg["nota"] = aviso
             if t.limitado:
                 msg["limitado"] = True
-        self.chats[t.chat].append(msg)
+        try:
+            self.historial.terminar(t, msg)
+        except ErrorIA:
+            t.aviso = "La respuesta no se guardó. Revisa el espacio y los permisos en la PC."
 
     def generar(self, t, mensajes):
         # Ollama va entregando texto. Cada consulta web recoge solo el fragmento nuevo.
@@ -1184,7 +1302,7 @@ class ChatIA:
 
 class PermisoPad:
     """Sesión del panel autenticada con la cuenta AM Link."""
-    def __init__(self, cliente, llave, modo):
+    def __init__(self, cliente, llave, modo, propietario_ia=None):
         self.modo, self.mascara, self.ventana_juego = modo, 0, None
         self.ultimo_mando = 0.0
         self.cliente, self.llave = cliente, llave
@@ -1194,7 +1312,7 @@ class PermisoPad:
         elif modo == MODOS["archivos"]:
             self.archivos = Archivos(llave)
         elif modo == MODOS["omni-ia"]:
-            self.ia = ChatIA(llave)
+            self.ia = ChatIA(llave, propietario_ia)
         if modo == MODOS["camara"]:
             self.camara = CamaraVoz(llave, self.fin)
         else:
@@ -1310,11 +1428,20 @@ class IndicadorModo:
         self.pausa, self.lock = pausa, Lock()
         self.ordenes, self.inicios = {}, {}
         self.permiso = self.llave = self.actual = None
+        self.cuenta_ia = None
         self.codigo, self.vence = INACTIVO, 0
+
+    def identificar_ia(self, destino, identidad):
+        cuenta = (identidad, id_local_ia(destino, identidad)) if identidad else None
+        with self.lock:
+            if self.cuenta_ia != cuenta and self.permiso and self.permiso.modo == MODOS["omni-ia"]:
+                self._cerrar_pad()
+            self.cuenta_ia = cuenta
 
     def activar(self, llave):
         with self.lock:
             self.llave = llave
+            self.cuenta_ia = None
             self.ordenes.clear()
             self.inicios.clear()
             self._cerrar_pad()
@@ -1489,7 +1616,9 @@ class IndicadorModo:
                 if self.pausa.is_set(): return 409, b""
                 llave = prueba_pad(llave, b"camara-v1", modo)
             elif llave and modo == MODOS["omni-ia"]:
-                llave = prueba_pad(llave, b"omni-ia-v1", modo)
+                if not self.cuenta_ia:
+                    return 409, b""
+                llave = prueba_pad(llave, b"omni-ia-v2", modo + self.cuenta_ia[0].encode("utf-8"))
             elif llave and modo == MODOS["archivos"]:
                 llave = prueba_pad(llave, b"archivos-v1", modo)
             if not llave or not hmac.compare_digest(firma, prueba_pad(llave, b"inicio", datos)):
@@ -1502,7 +1631,8 @@ class IndicadorModo:
             reto = secrets.token_bytes(24)
             contexto = datos + reto
             try:
-                self.permiso = PermisoPad(cliente, prueba_pad(llave, b"sesion", contexto), modo)
+                propietario = self.cuenta_ia[1] if modo == MODOS["omni-ia"] else None
+                self.permiso = PermisoPad(cliente, prueba_pad(llave, b"sesion", contexto), modo, propietario)
             except (ImportError, OSError):
                 return 424, b""
             return 200, reto + prueba_pad(llave, b"host", contexto)
@@ -1925,6 +2055,7 @@ class Tunel(Thread):
         self.inicial = None
         self.detalle_405 = ""
         self.consulta_previa = ""
+        self.identidad_confirmada = None
 
     @property
     def permiso(self):
@@ -1944,7 +2075,12 @@ class Tunel(Thread):
         else:
             etapa = "al publicar con URL. Consulta previa " + self.consulta_previa
         try:
-            return post_amlink(self.destino, self.usuario, self.clave, url)
+            remoto, identidad = post_amlink(self.destino, self.usuario, self.clave, url)
+            if url is None:
+                self.identidad_confirmada = identidad
+            elif url and self.identidad_confirmada is None:
+                self.identidad_confirmada = identidad
+            return remoto
         except HTTPError as error:
             if error.code == 405:
                 cabeceras = error.headers or {}
@@ -1979,6 +2115,7 @@ class Tunel(Thread):
         except HTTPError as error:
             if error.code == 404 and not self.publicado:
                 self.consulta_previa = "HTTP 404"
+                self.identidad_confirmada = None
                 return None  # El primer envío con URL registra la cuenta.
             raise
 
@@ -2046,6 +2183,8 @@ class Tunel(Thread):
             raise ValueError("La API no confirmó la URL.")
         self.inicial = None
         self.publicado, self.pendiente = url, None
+        # La cuenta de lectura de AM Link debe coincidir con la del cliente.
+        self.indicador.identificar_ia(self.destino, self.identidad_confirmada)
 
     def iniciar_proceso(self, ejecutable, origen):
         self.avisar("Creando el túnel de Cloudflare…")
