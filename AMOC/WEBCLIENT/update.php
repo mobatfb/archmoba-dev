@@ -150,7 +150,7 @@ function extras(array $remote, string $sub=''): array {
         if (is_dir($dir.'/'.$leaf)) {
             if ($sub==='' && !in_array($leaf,['paneles','php','assets','js'],true)) continue;
             if (!preg_match('/^[A-Za-z0-9_-]+$/D',$leaf) ||
-                in_array(strtolower($leaf),['trash','uploads','backup','backups','datos','data','cache','storage','vendor','node_modules'],true)) continue;
+                in_array(strtolower($leaf),['versions','uploads','backup','backups','datos','data','cache','storage','vendor','node_modules'],true)) continue;
             $found+=extras($remote,$name);
             continue;
         }
@@ -164,7 +164,7 @@ function extras(array $remote, string $sub=''): array {
 function managed(string $name): bool {
     return allowed($name)
         && !in_array(strtolower(basename($name)),['config.php','update.php','wp-config.php'],true)
-        && !preg_match('~/(trash|uploads|backup|backups|datos|data|cache|storage|vendor|node_modules)/~i',$name);
+        && !preg_match('~/(versions|uploads|backup|backups|datos|data|cache|storage|vendor|node_modules)/~i',$name);
 }
 function versionMeta(string $dir,string $base): string {
     return $dir.'/version-'.basename($base).'.json';
@@ -173,8 +173,8 @@ function snapshot(string $dir,string $web,string $reason,array $installed): stri
     $inventory=extras([]);
     check((bool)$inventory && hash('sha256',serialize($inventory))===$installed['inventory'],
         'El cliente cambió antes de crear la versión.');
-    $lot=trashFolder();
-    $base=ROOT.'/trash/'.$lot;
+    $lot=versionsFolder();
+    $base=ROOT.'/versions/'.$lot;
     $files=[];
     try {
         foreach ($inventory as $name=>[$old]) {
@@ -211,7 +211,7 @@ function activeVersion(string $dir): string {
     $state=readState($dir.'/installed.json');
     $lot=$state['lot']??'';
     if (!preg_match('/^\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}(?:-\d+)?$/D',$lot)) return '';
-    $base=ROOT.'/trash/'.$lot;
+    $base=ROOT.'/versions/'.$lot;
     if (!is_file(versionMeta($dir,$base)) || realpath($base)!==$base) return '';
     if (($state['inventory']??'')!==hash('sha256',serialize(extras([])))) return '';
     $meta=readState(versionMeta($dir,$base));
@@ -223,7 +223,7 @@ function activeVersion(string $dir): string {
 }
 function restorePlan(string $dir,array $row): array {
     [,,$files,$base]=$row;
-    check(dirname($base)===ROOT.'/trash','Respaldo parcial.');
+    check(dirname($base)===ROOT.'/versions','Respaldo parcial.');
     $meta=readState(versionMeta($dir,$base));
     $expected=$meta['files']??[];
     check(is_array($expected) && $expected && count($files)===count($expected),'Versión incompleta.');
@@ -274,88 +274,79 @@ function plan(array $tree,string $prefix): array {
     }
     return [$changes,$same];
 }
-// El acceso HTTP a la papelera está prohibido incluso para el administrador.
+// El acceso HTTP a el historial está prohibido incluso para el administrador.
 // La pantalla del actualizador solo lee metadatos desde el sistema de archivos.
-function trashStatus(string $url): int {
+function versionsStatus(string $url): int {
     $ch=curl_init($url);
     curl_setopt_array($ch,[
         CURLOPT_PROTOCOLS=>CURLPROTO_HTTPS, CURLOPT_FOLLOWLOCATION=>false,
         CURLOPT_CONNECTTIMEOUT=>4, CURLOPT_TIMEOUT=>8,
         CURLOPT_SSL_VERIFYPEER=>true, CURLOPT_SSL_VERIFYHOST=>2,
-        CURLOPT_USERAGENT=>'OmniControl-TrashCheck/1.0',
+        CURLOPT_USERAGENT=>'OmniControl-VersionsCheck/1.0',
         CURLOPT_WRITEFUNCTION=>static fn($handle,$chunk)=>strlen($chunk)
     ]);
     return curl_exec($ch) ? (int)curl_getinfo($ch,CURLINFO_RESPONSE_CODE) : 0;
 }
-function protectTrash(string $web): void {
+function protectVersions(string $web): void {
     $host=strtolower((string)($_SERVER['HTTP_HOST']??''));
     $host=preg_replace('/:443$/D','',$host);
     $script=$_SERVER['SCRIPT_NAME']??'';
     check(preg_match('~\Ahttps://([a-zA-Z0-9.-]+)(/[a-zA-Z0-9_./-]*)?\z~D',$web,$parts)===1
         && strtolower($parts[1])===$host && rtrim($parts[2]??'','/').'/update.php'===$script,
-        'Para verificar la protección de trash, url_webview debe coincidir con la dirección HTTPS de este cliente.');
-    $root=ROOT.'/trash';
+        'Para verificar la protección de versions, url_webview debe coincidir con la dirección HTTPS de este cliente.');
+    $root=ROOT.'/versions';
     folder($root);
     $rules=$root.'/.htaccess';
     $deny="Require all denied\n";
-    check(!is_link($rules),'No se permiten enlaces en la protección de trash.');
+    check(!is_link($rules),'No se permiten enlaces en la protección de versions.');
     if (!file_exists($rules)) saveFile($rules,$deny,0644);
     check(is_file($rules) && trim((string)@file_get_contents($rules))===trim($deny),
-        'Verifica la regla Require all denied en trash/.htaccess.');
+        'Verifica la regla Require all denied en versions/.htaccess.');
     // Comprobar archivos estáticos y PHP por si el hosting usa un proxy frontal.
     foreach (['css','php'] as $ext) {
         $name='check-'.bin2hex(random_bytes(12)).'.'.$ext;
         $probe=$root.'/'.$name;
         saveFile($probe,'/* OmniControl */',0644);
         try {
-            $status=trashStatus(rtrim($web,'/').'/trash/'.$name);
-            check($status===403,'No se pudo confirmar el bloqueo web de trash (HTTP '.$status.'). Se canceló la actualización.');
+            $status=versionsStatus(rtrim($web,'/').'/versions/'.$name);
+            check($status===403,'No se pudo confirmar el bloqueo web de versions (HTTP '.$status.'). Se canceló la actualización.');
         } finally {
             @unlink($probe);
         }
     }
 }
-function trashFolder(): string {
+function versionsFolder(): string {
     $stamp=(new DateTimeImmutable('now',new DateTimeZone('America/Guayaquil')))->format('Y-m-d_H-i-s');
     $name=$stamp;
-    for ($i=2;file_exists(ROOT.'/trash/'.$name) || is_link(ROOT.'/trash/'.$name);++$i) {
+    for ($i=2;file_exists(ROOT.'/versions/'.$name) || is_link(ROOT.'/versions/'.$name);++$i) {
         $name=$stamp.'-'.$i;
     }
-    check(@mkdir(ROOT.'/trash/'.$name,0700),'No se pudo crear la carpeta con fecha y hora.');
+    check(@mkdir(ROOT.'/versions/'.$name,0700),'No se pudo crear la carpeta con fecha y hora.');
     return $name;
 }
-function trashList(string $private): array {
+function versionList(): array {
     $batches=[];
-    foreach ([ROOT.'/trash',$private.'/trash'] as $i=>$base) {
-        if (is_link($base) || !is_dir($base)) continue;
-        $dirs=@scandir($base);
-        check(is_array($dirs),'No se pudo leer la papelera.');
-        foreach ($dirs as $batch) {
-            $path=$base.'/'.$batch;
-            if (is_link($path) || !is_dir($path)) continue;
-            if ($i===0) {
-                if (!preg_match('/^\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}(?:-\d+)?$/D',$batch)) continue;
-                $stamp=substr($batch,0,19);
-            } else {
-                // Lotes de la edición anterior, que usaba hora UTC fuera del sitio.
-                if (!preg_match('/^\d{8}-\d{6}-[a-f0-9]{8}$/D',$batch)) continue;
-                $date=DateTimeImmutable::createFromFormat('!Ymd-His',substr($batch,0,15),new DateTimeZone('UTC'));
-                if (!$date) continue;
-                $stamp=$date->setTimezone(new DateTimeZone('America/Guayaquil'))->format('Y-m-d_H-i-s');
-            }
-            $files=[];
-            $it=new RecursiveDirectoryIterator($path,FilesystemIterator::SKIP_DOTS);
-            foreach (new RecursiveIteratorIterator($it) as $entry) {
-                if ($entry->isLink() || !$entry->isFile()) continue;
-                $name=substr($entry->getPathname(),strlen($path)+1);
-                if (allowed($name)) $files[$name]=$entry->getSize();
-            }
-            if (!$files) continue;
-            ksort($files);
-            $label=substr($stamp,0,10).' · '.str_replace('-',':',substr($stamp,11));
-            $where=($i===1 ? basename($private).'/' : '').'trash/'.$batch.'/';
-            $batches[$stamp.'-'.$batch]=[$label,$where,$files,$path];
+    $base=ROOT.'/versions';
+    if (is_link($base) || !is_dir($base)) return [];
+    $dirs=@scandir($base);
+    check(is_array($dirs),'No se pudo leer el historial.');
+    foreach ($dirs as $batch) {
+        $path=$base.'/'.$batch;
+        if (is_link($path) || !is_dir($path)) continue;
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}(?:-\d+)?$/D',$batch)) continue;
+        $stamp=substr($batch,0,19);
+        $files=[];
+        $it=new RecursiveDirectoryIterator($path,FilesystemIterator::SKIP_DOTS);
+        foreach (new RecursiveIteratorIterator($it) as $entry) {
+            if ($entry->isLink() || !$entry->isFile()) continue;
+            $name=substr($entry->getPathname(),strlen($path)+1);
+            if (allowed($name)) $files[$name]=$entry->getSize();
         }
+        if (!$files) continue;
+        ksort($files);
+        $label=substr($stamp,0,10).' · '.str_replace('-',':',substr($stamp,11));
+        $where='versions/'.$batch.'/';
+        $batches[$stamp.'-'.$batch]=[$label,$where,$files,$path];
     }
     krsort($batches,SORT_NATURAL);
     return $batches;
@@ -363,7 +354,7 @@ function trashList(string $private): array {
 
 
 // El cliente solo selecciona entradas del índice generado en el servidor.
-function downloadTrash(array $batches,string $private): never {
+function downloadVersions(array $batches,string $private): never {
     $row=$batches[field('batch')]??null;
     check($row!==null,'Lote no disponible.');
     [,,$files,$base]=$row;
@@ -387,7 +378,7 @@ function downloadTrash(array $batches,string $private): never {
             check(realpath($source)===$source && is_file($source)
                 && $zip->addFile($source,substr($relative,strlen($folder))), 'No se pudo incluir un archivo.');
         }
-        if ($folder==='' && dirname($base)===ROOT.'/trash' && is_file(versionMeta($private,$base))) {
+        if ($folder==='' && dirname($base)===ROOT.'/versions' && is_file(versionMeta($private,$base))) {
             $meta=readState(versionMeta($private,$base));
             check($zip->addFromString('VERSION.txt',basename($base)."\n".versionText($meta)."\n".($meta['installed']['sha']??'')),
                 'No se pudo incluir la descripción.');
@@ -431,7 +422,7 @@ function publish(string $dir, string $ref, string $prefix, array $changes, strin
     folder($backup);
     saveFile($backup.'/manifest.json', json_encode(['commit'=>$ref,'files'=>$changes],JSON_THROW_ON_ERROR));
     if ($source!==null) $target=readState(versionMeta($dir,$source))['installed']??[];
-    protectTrash($web);
+    protectVersions($web);
     $lot='';
     if ($source!==null && !activeVersion($dir) && extras([])) {
         $previous=is_file($dir.'/installed.json')?readState($dir.'/installed.json'):[];
@@ -441,8 +432,8 @@ function publish(string $dir, string $ref, string $prefix, array $changes, strin
         $lot=snapshot($dir,$web,'Copia local antes de restaurar',$previous);
     }
     // Conservar originales privados para revertir una instalación fallida.
-    $trash=$backup.'/removed';
-    folder($trash);
+    $removed=$backup.'/removed';
+    folder($removed);
     $moves=[];
     $pending=[];
     $done=[];
@@ -451,7 +442,7 @@ function publish(string $dir, string $ref, string $prefix, array $changes, strin
             $path=targetPath($name);
             check(oldId($path)===$old, 'El archivo local cambió. Revisa de nuevo.');
             if ($old!==null) {
-                $sub=$trash;
+                $sub=$removed;
                 foreach (array_slice(explode('/',$name),0,-1) as $part) {
                     $sub.='/'.$part;
                     folder($sub);
@@ -460,7 +451,7 @@ function publish(string $dir, string $ref, string $prefix, array $changes, strin
             if ($sha===null) {
                 check($old!==null,'Archivo sobrante no válido.');
                 check(stat(dirname($path))['dev']===stat($sub)['dev'], 'No se puede respaldar en otro volumen.');
-                $moves[$name]=$trash.'/'.$name;
+                $moves[$name]=$removed.'/'.$name;
                 continue;
             }
             if ($source===null) {
@@ -522,14 +513,14 @@ function publish(string $dir, string $ref, string $prefix, array $changes, strin
         saveFile($dir.'/installed.json',json_encode($target,JSON_THROW_ON_ERROR));
         return $id;
     } catch (Throwable $e) {
-        if ($source===null && $lot!=='') @unlink(versionMeta($dir,ROOT.'/trash/'.$lot));
+        if ($source===null && $lot!=='') @unlink(versionMeta($dir,ROOT.'/versions/'.$lot));
         $failed=false;
         foreach (array_reverse($done,true) as $name=>$path) {
             try {
                 if (isset($moves[$name])) {
                     clearstatcache();
                     check(!file_exists($path) && !is_link($path) && @rename($moves[$name],$path),
-                        'Revisa la carpeta trash.');
+                        'Revisa los archivos retirados del respaldo privado.');
                 } elseif ($changes[$name][0]===null) check(@unlink($path),'No se pudo retirar el archivo.');
                 else {
                     $copy=@file_get_contents($backup.'/'.$name.'.bak');
@@ -539,7 +530,7 @@ function publish(string $dir, string $ref, string $prefix, array $changes, strin
                 if (function_exists('opcache_invalidate')) @opcache_invalidate($path,true);
             } catch (Throwable) { $failed=true; }
         }
-        check(!$failed,'Restauración incompleta. Revisa el respaldo y trash del lote '.$id);
+        check(!$failed,'Restauración incompleta. Revisa el respaldo privado del lote '.$id);
         throw $e;
     } finally {
         foreach ($pending as $tmp) if (is_file($tmp)) @unlink($tmp);
@@ -618,12 +609,12 @@ try {
             $_SESSION=['admin'=>$admin['id'],'until'=>time()+900];
             redirectSelf();
         }
-    } elseif ((!$post && ($_GET['view']??'')==='trash') || in_array($action,['download','preview','restore'],true)) {
-        $view='trash';
+    } elseif ((!$post && ($_GET['view']??'')==='versions') || in_array($action,['download','preview','restore'],true)) {
+        $view='versions';
         $notice=$_SESSION['notice']??'';
         unset($_SESSION['notice']);
         $active=activeVersion($dir);
-        $batches=trashList($dir);
+        $batches=versionList();
         if ($action==='preview' || $action==='restore') {
             @set_time_limit(240);
             $selected=field('batch');
@@ -638,15 +629,15 @@ try {
                 check(($review['until']??0)>=time() && ($review['signature']??'')===$signature
                     && hash_equals($review['nonce'],field('nonce')),'Vuelve a revisar los cambios.');
                 publish($dir,sha1($signature),'',$diff,$web,$lot,$row[3]);
-                $_SESSION['notice']='Versión restaurada: '.basename($row[3]).'.'.($lot?' Estado anterior en trash/'.$lot:'');
-                header('Location: update.php?view=trash',true,303);
+                $_SESSION['notice']='Versión restaurada: '.basename($row[3]).'.'.($lot?' Estado anterior en versions/'.$lot:'');
+                header('Location: update.php?view=versions',true,303);
                 exit;
             }
             $nonce=bin2hex(random_bytes(20));
             $_SESSION['restore']=compact('nonce','signature')+['until'=>time()+600];
             $view='confirm';
         }
-        if ($action==='download') downloadTrash($batches,$dir);
+        if ($action==='download') downloadVersions($batches,$dir);
     } else {
         $view='review';
         $notice=$_SESSION['notice']??'';
@@ -662,7 +653,7 @@ try {
             @set_time_limit(240);
             $backup=publish($dir,$review['ref'],$prefix,$review['changes'],$web,$lot,null,$review['info']);
             session_start();
-            $_SESSION['notice']='Instalada: '.description($review['info']).($lot?' · Nueva versión en trash/'.$lot:'');
+            $_SESSION['notice']='Instalada: '.description($review['info']).($lot?' · Nueva versión en versions/'.$lot:'');
             redirectSelf();
         }
         unset($_SESSION['review']);
@@ -740,14 +731,14 @@ summary{cursor:pointer;font-weight:700}details small{display:block;overflow-wrap
 <input type="hidden" name="batch" value="<?=h($selected)?>">
 <input type="hidden" name="nonce" value="<?=h($nonce)?>">
 <button name="action" value="restore">Confirmar restauración</button></form>
-<a href="update.php?view=trash">Cancelar</a>
-<?php elseif ($view==='trash'): ?>
+<a href="update.php?view=versions">Cancelar</a>
+<?php elseif ($view==='versions'): ?>
 <h1>Historial de versiones</h1>
 <p>Cada versión incluye todos los archivos administrados del cliente, incluso los que no cambiaron. La configuración local, los datos, las credenciales y el actualizador quedan fuera.</p>
 <small>Fecha y hora de Ecuador continental</small>
-<?php if (!$error && !$batches): ?><p>La papelera está vacía.</p><?php endif ?>
+<?php if (!$error && !$batches): ?><p>Aún no hay versiones guardadas.</p><?php endif ?>
 <?php foreach (($batches??[]) as $key=>[$label,$where,$files,$base]):
-$full=dirname($base)===ROOT.'/trash' && is_file(versionMeta($dir,$base));
+$full=dirname($base)===ROOT.'/versions' && is_file(versionMeta($dir,$base));
 $meta=$full?readState(versionMeta($dir,$base)):[];
 $current=$full && basename($base)===$active; ?>
 <details>
@@ -804,7 +795,7 @@ foreach ($files as $name=>$bytes):
 <ul><?php foreach ($changes as $path=>[$previous,$next]): ?>
 <li><strong class="<?=$next===null?'bad':''?>"><?=$next===null?'Retirar':($previous===null?'Nuevo':'Reemplazar')?></strong> <?=h($path)?></li>
 <?php endforeach ?></ul>
-<p>Después de instalar y verificar los cambios se guardará en trash una versión completa de los archivos administrados, incluidos los que no cambiaron. Se conservarán tus datos y configuración local.</p>
+<p>Después de instalar y verificar los cambios se guardará en versions una versión completa de los archivos administrados, incluidos los que no cambiaron. Se conservarán tus datos y configuración local.</p>
 <form method="post" action="update.php">
 <input type="hidden" name="csrf" value="<?=h($token)?>">
 <input type="hidden" name="review" value="<?=h($nonce)?>">
@@ -812,7 +803,7 @@ foreach ($files as $name=>$bytes):
 </form>
 <?php else: ?><p class="ok">El cliente web está actualizado.</p><?php endif ?>
 <?php endif ?>
-<a href="update.php?view=trash">Historial de versiones</a>
+<a href="update.php?view=versions">Historial de versiones</a>
 <a href="update.php">Volver a comprobar</a>
 <form method="post" action="update.php"><input type="hidden" name="csrf" value="<?=h($token)?>">
 <button class="light" name="action" value="exit">Cerrar sesión</button></form>
