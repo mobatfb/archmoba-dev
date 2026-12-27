@@ -20,6 +20,7 @@ El control se cierra al salir del panel o detener el túnel.
 El icono pausa el control. El menú contextual permite terminar la sesión.
 Archivos usa cryptography y muestra ubicaciones y unidades locales accesibles.
 Cámara y Voz requiere autorización local por sesión.
+Omni IA usa Qwen local con Ollama, sin persistir conversaciones.
 La pestaña Enlace muestra la URL al generarse. La luz verde requiere tanto
 la confirmación de AM Link como la respuesta del anfitrión por el enlace.
 """
@@ -41,11 +42,11 @@ import socket
 import ssl
 import shutil
 import subprocess
-from contextlib import contextmanager, suppress
+from contextlib import contextmanager, suppress, closing
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from time import monotonic, time
-from http.client import HTTPException
+from http.client import HTTPException, HTTPConnection
 from queue import Empty, Queue
 import re
 from threading import Thread, Event, Lock
@@ -207,6 +208,7 @@ MODOS = {
     "remoto": bytes([0x04]),
     "archivos": bytes([0x05]),
     "camara": bytes([0x06]),
+    "omni-ia": bytes([0x07]),
 }
 
 
@@ -940,6 +942,246 @@ class CamaraVoz:
         return 200, self.salida.encrypt(iv, bloque, firma)
 
 
+# Omni IA. Los mensajes viven únicamente en la sesión autenticada de este panel.
+ABRIR_IA, RUTA_IA, DATOS_IA = "/omni-ia/abrir", "/omni-ia", "/omni-ia/datos"
+MODELO_IA = "qwen3.5:4b"
+SISTEMA_IA = ("Eres Omni IA, un asistente local basado en Qwen. Contesta en español salvo "
+              "que te pidan otro idioma. Solo tienes chat de texto. No puedes controlar el "
+              "equipo ni ejecutar comandos. Si propones código, escríbelo como texto.")
+
+
+class ErrorIA(Exception):
+    pass
+
+
+def comprobar_modelo_ia():
+    # Destino fijo sin proxies, redirecciones ni selección de modelo desde el cliente.
+    with closing(HTTPConnection("127.0.0.1", 11434, timeout=3)) as api:
+        api.request("POST", "/api/show", json.dumps({"model": MODELO_IA}),
+                    {"Content-Type": "application/json"})
+        res = api.getresponse()
+        if res.status == 404:
+            raise ErrorIA("Falta Qwen en el anfitrión. Ejecuta ollama pull qwen3.5:4b en la PC.")
+        if res.status != 200:
+            raise ErrorIA("Ollama no pudo verificar el modelo en la PC.")
+        info = json.loads(res.read(4 * 1024 * 1024))
+        if not isinstance(info, dict) or info.get("error") or not info.get("details"):
+            raise ErrorIA("Comprueba la instalación de Qwen en la PC.")
+        if info.get("remote_host") or info.get("remote_model"):
+            raise ErrorIA("Se requiere la versión local de Qwen.")
+
+
+class TurnoIA:
+    def __init__(self, chat, ident):
+        self.chat, self.ident = chat, ident
+        self.texto, self.aviso = "", ""
+        self.listo = self.limitado = False
+        self.sock = None
+
+    def detener(self):
+        if self.sock is not None:
+            with suppress(OSError):
+                self.sock.shutdown(socket.SHUT_RDWR)
+
+
+class ChatIA:
+    def __init__(self, llave):
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+        from cryptography.exceptions import InvalidTag
+        self.entrada = AESGCM(prueba_pad(llave, b"omni-ia-in", MODOS["omni-ia"]))
+        self.salida = AESGCM(prueba_pad(llave, b"omni-ia-out", MODOS["omni-ia"]))
+        self.error = InvalidTag
+        self.numero = 0
+        self.lock = Lock()
+        self.chats = {}
+        self.turno = None
+        self.epoca = 0
+
+    def limpiar(self):
+        with self.lock:
+            self.epoca += 1
+            if self.turno:
+                self.turno.detener()
+            self.turno = None
+            self.chats.clear()
+
+    def atender(self, datos, firma, epoca):
+        iv = datos[:CAB_ARCHIVO.size]
+        try:
+            q = json.loads(self.entrada.decrypt(iv, datos[len(iv):], b"omni-ia-v1").decode())
+            if not isinstance(q, dict):
+                raise ValueError
+            if q.get("op") == "estado":
+                comprobar_modelo_ia()
+                meta = {"modelo": MODELO_IA}
+            else:
+                with self.lock:
+                    if self.epoca != epoca:
+                        return 410, b""
+                    meta = self.consultar(q)
+            cab = json.dumps(meta, ensure_ascii=False, separators=(",", ":")).encode()
+        except self.error:
+            return 403, b""
+        except ErrorIA as exc:
+            cab = json.dumps({"error": str(exc)}).encode()
+        except (OSError, HTTPException):
+            cab = json.dumps({"error": "Abre Ollama en la PC anfitriona y vuelve a intentar."}).encode()
+        except (ValueError, TypeError, OverflowError, RecursionError, RuntimeError):
+            cab = b'{"error":"No se pudo procesar la solicitud de Omni IA."}'
+        return 200, self.salida.encrypt(iv, struct.pack("!I", len(cab)) + cab, firma)
+
+    def consultar(self, q):
+        op, chat, ident = q.get("op"), q.get("chat"), q.get("turno")
+        if op == "lista":
+            return {"chats": [{"chat": k, "titulo": v[0]["content"][:64]}
+                              for k, v in reversed(self.chats.items())]}
+        if not isinstance(chat, str) or not re.fullmatch("[0-9a-f]{32}", chat):
+            raise ValueError
+        t = self.turno
+        if op == "ver":
+            if chat not in self.chats:
+                raise ErrorIA("Esta conversación ya terminó.")
+            return {"mensajes": self.chats[chat][:]}
+        if op == "borrar":
+            if t and t.chat == chat:
+                t.detener()
+                self.turno = None
+            self.chats.pop(chat, None)
+            return {}
+        if not isinstance(ident, str) or not re.fullmatch("[0-9a-f]{32}", ident):
+            raise ValueError
+        if op == "enviar":
+            if t and not t.listo:
+                raise ErrorIA("Detén la respuesta anterior antes de enviar otra.")
+            texto = q.get("texto")
+            if not isinstance(texto, str) or not texto.strip() or len(texto) > 4000:
+                raise ErrorIA("Escribe entre 1 y 4000 caracteres.")
+            if chat not in self.chats and len(self.chats) >= 8:
+                raise ErrorIA("Hay ocho chats temporales. Borra uno para crear otro.")
+            texto = texto.strip()
+            texto.encode("utf-8")
+            hist = self.chats.setdefault(chat, [])
+            # Contexto reciente de turnos completos, independiente de lo visible en la web.
+            previos = []
+            saldo = 4600 - len(texto)
+            for i in range(len(hist)-2, -1, -2):
+                par = hist[i:i+2]
+                if par[1].get("nota") and not par[1].get("limitado"):
+                    continue
+                prompt, respuesta = (m["content"] for m in par)
+                costo = len(prompt) + len(respuesta) + 48
+                if costo > saldo:
+                    # Mantener el final del turno más reciente al pedir una continuación.
+                    if not previos and saldo >= 320:
+                        prompt = prompt[:min(900, saldo // 3)]
+                        respuesta = respuesta[-(saldo - len(prompt) - 48):]
+                    else:
+                        break
+                previos[:0] = [{"role": "user", "content": prompt},
+                              {"role": "assistant", "content": respuesta}]
+                saldo -= costo
+                if saldo < 0:
+                    break
+            usuario = {"role": "user", "content": texto}
+            mensajes = [{"role": "system", "content": SISTEMA_IA}, *previos, usuario]
+            hist.append(usuario)
+            del hist[:-23]
+            t = self.turno = TurnoIA(chat, ident)
+            try:
+                Thread(target=self.generar, args=(t, mensajes), daemon=True).start()
+            except RuntimeError:
+                hist.pop()
+                if not hist:
+                    del self.chats[chat]
+                self.turno = None
+                raise ErrorIA("No se pudo iniciar la generación. Revisa los recursos del anfitrión.")
+            return {"aceptado": True}
+        if not t or (t.ident, t.chat) != (ident, chat):
+            if op == "parar":
+                return {}
+            raise ErrorIA("Este turno ya terminó.")
+        if op == "parar" and not t.listo:
+            t.detener()
+            self.terminar(t, "Respuesta detenida.")
+        if op not in ("leer", "parar"):
+            raise ValueError
+        pos = q.get("desde", 0)
+        if type(pos) is not int or not 0 <= pos <= len(t.texto):
+            raise ValueError
+        return {"delta": t.texto[pos:], "desde": len(t.texto), "listo": t.listo, "nota": t.aviso}
+
+    def terminar(self, t, aviso):
+        if t is not self.turno or t.listo:
+            return
+        t.listo, t.aviso = True, aviso
+        msg = {"role": "assistant", "content": t.texto}
+        if aviso:
+            msg["nota"] = aviso
+            if t.limitado:
+                msg["limitado"] = True
+        self.chats[t.chat].append(msg)
+
+    def generar(self, t, mensajes):
+        # Ollama va entregando texto. Cada consulta web recoge solo el fragmento nuevo.
+        aviso = "La respuesta se interrumpió. Inténtalo de nuevo."
+        try:
+            comprobar_modelo_ia()
+            cuerpo = json.dumps({"model": MODELO_IA, "messages": mensajes, "stream": True,
+                                 "think": False, "keep_alive": "5m",
+                                 "options": {"num_ctx": 2048, "temperature": 0.7, "num_predict": 768}})
+            with closing(HTTPConnection("127.0.0.1", 11434, timeout=90)) as api:
+                api.connect()
+                with self.lock:
+                    if t is not self.turno or t.listo:
+                        return
+                    t.sock = api.sock
+                api.request("POST", "/api/chat", cuerpo, {"Content-Type": "application/json"})
+                with api.getresponse() as res:
+                    if res.status != 200:
+                        raise ErrorIA("Ollama no pudo iniciar Qwen. Comprueba el modelo y la RAM libre.")
+                    inicio = monotonic()
+                    while True:
+                        linea = res.readline(65537)
+                        if not linea:
+                            break
+                        if len(linea) > 65536 or monotonic() - inicio > 300:
+                            raise ErrorIA("Se alcanzó el límite de la respuesta.")
+                        if not linea.strip():
+                            continue
+                        obj = json.loads(linea)
+                        if not isinstance(obj, dict) or obj.get("error"):
+                            raise ErrorIA("Ollama interrumpió la respuesta.")
+                        msg = obj.get("message") or {}
+                        fragmento = msg.get("content", "") if isinstance(msg, dict) else ""
+                        if not isinstance(fragmento, str):
+                            raise ValueError
+                        fragmento.encode("utf-8")
+                        with self.lock:
+                            if t is not self.turno or t.listo:
+                                return
+                            if len(t.texto) + len(fragmento) > 12000:
+                                raise ErrorIA("Respuesta limitada. Pide una continuación.")
+                            t.texto += fragmento
+                            if obj.get("done"):
+                                aviso = "Qwen no devolvió texto." if not t.texto.strip() else ""
+                                if t.texto and obj.get("done_reason") == "length":
+                                    t.limitado = True
+                                    aviso = "Límite de respuesta alcanzado. Puedes pedir que continúe."
+                                break
+        except ErrorIA as exc:
+            aviso = str(exc)
+        except TimeoutError:
+            aviso = "Qwen tardó demasiado. Revisa la PC anfitriona."
+        except (OSError, HTTPException):
+            aviso = "Se perdió la conexión local con Ollama. Comprueba que esté abierto."
+        except (TypeError, ValueError, RecursionError):
+            aviso = "Respuesta de Ollama no válida."
+        finally:
+            with self.lock:
+                t.sock = None
+                self.terminar(t, aviso)
+
+
 class PermisoPad:
     """Sesión del panel autenticada con la cuenta AM Link."""
     def __init__(self, cliente, llave, modo):
@@ -951,6 +1193,8 @@ class PermisoPad:
             self.escritorio = Escritorio(llave)
         elif modo == MODOS["archivos"]:
             self.archivos = Archivos(llave)
+        elif modo == MODOS["omni-ia"]:
+            self.ia = ChatIA(llave)
         if modo == MODOS["camara"]:
             self.camara = CamaraVoz(llave, self.fin)
         else:
@@ -961,6 +1205,8 @@ class PermisoPad:
         self.total = 0
 
     def liberar(self):
+        if self.modo == MODOS["omni-ia"]:
+            self.ia.limpiar()
         if self.modo == MODOS["camara"]:
             self.fin.set()
         if self.modo == MODOS["remoto"]:
@@ -1140,6 +1386,31 @@ class IndicadorModo:
             p.camara.numero = numero
             return p.camara.atender(datos, firma)
 
+    def omni_ia(self, datos, firma):
+        if len(datos) < CAB_ARCHIVO.size + 16:
+            return 400, b""
+        revision, numero = CAB_ARCHIVO.unpack_from(datos)
+
+        def vigente(p):
+            ahora = monotonic()
+            return (p and self.permiso is p and p.modo == self.codigo == MODOS["omni-ia"]
+                    and self.actual == p.cliente and p.revision == revision and p.aceptado.is_set()
+                    and not self.pausa.is_set() and ahora < self.vence and p.vigente(ahora))
+
+        with self.lock:
+            p = self.permiso
+            if not vigente(p):
+                return 410, b""
+            if not hmac.compare_digest(firma, prueba_pad(p.llave, b"omni-ia", datos)):
+                return 403, b""
+            if numero <= p.ia.numero:
+                return 409, b""
+            p.ia.numero = numero
+            epoca = p.ia.epoca
+        resultado = p.ia.atender(datos, firma, epoca)
+        with self.lock:
+            return resultado if vigente(p) else (410, b"")
+
     def archivos(self, datos, firma):
         if len(datos) < CAB_ARCHIVO.size + 16:
             return 400, b""
@@ -1217,6 +1488,8 @@ class IndicadorModo:
             elif llave and modo == MODOS["camara"]:
                 if self.pausa.is_set(): return 409, b""
                 llave = prueba_pad(llave, b"camara-v1", modo)
+            elif llave and modo == MODOS["omni-ia"]:
+                llave = prueba_pad(llave, b"omni-ia-v1", modo)
             elif llave and modo == MODOS["archivos"]:
                 llave = prueba_pad(llave, b"archivos-v1", modo)
             if not llave or not hmac.compare_digest(firma, prueba_pad(llave, b"inicio", datos)):
@@ -1247,7 +1520,7 @@ class IndicadorModo:
                 self._cerrar_pad()
                 return 410, b""
             try:
-                if modo in (MODOS["archivos"], MODOS["camara"]):
+                if modo in (MODOS["archivos"], MODOS["camara"], MODOS["omni-ia"]):
                     if datos != SONDEO: return 400, b""
                     acciones = ()
                 elif modo == MODOS["remoto"]:
@@ -1435,7 +1708,7 @@ class EstadoLocal(BaseHTTPRequestHandler):
         if self.path not in ("/modo", ABRIR_PAD, RUTA_PAD, ABRIR_MANDO, RUTA_MANDO,
                              ABRIR_TECLADO, RUTA_TECLADO, ABRIR_REMOTO, RUTA_REMOTO, PANTALLA,
                              ABRIR_ARCHIVOS, RUTA_ARCHIVOS, DATOS_ARCHIVOS,
-                             ABRIR_CAMARA, RUTA_CAMARA, DATOS_CAMARA):
+                             ABRIR_IA, RUTA_IA, DATOS_IA, ABRIR_CAMARA, RUTA_CAMARA, DATOS_CAMARA):
             return self.responder(404, cerrar=True)
         largos = self.headers.get_all("Content-Length", [])
         if (len(largos) != 1 or not re.fullmatch(r"[0-9]{1,5}", largos[0])
@@ -1444,7 +1717,7 @@ class EstadoLocal(BaseHTTPRequestHandler):
             return self.responder(400, cerrar=True)
         largo = int(largos[0])
         limite = MAX_REMOTO if self.path in (RUTA_REMOTO, DATOS_ARCHIVOS) else MAX_ACCIONES * MOVIMIENTO.size
-        if self.path == DATOS_CAMARA: limite = 32768
+        if self.path in (DATOS_CAMARA, DATOS_IA): limite = 32768
         if not 1 <= largo <= limite:
             return self.responder(400, cerrar=True)
         datos = self.rfile.read(largo)
@@ -1461,11 +1734,15 @@ class EstadoLocal(BaseHTTPRequestHandler):
             return self.responder(estado)
         if self.path == PANTALLA:
             return self.transmitir(datos, bytes.fromhex(firma))
+        if self.path == DATOS_IA:
+            return self.responder(*indicador.omni_ia(datos, bytes.fromhex(firma)))
         if self.path == DATOS_CAMARA:
             return self.responder(*indicador.camara(datos, bytes.fromhex(firma)))
         if self.path == DATOS_ARCHIVOS:
             return self.responder(*indicador.archivos(datos, bytes.fromhex(firma)))
-        if self.path in (ABRIR_CAMARA, RUTA_CAMARA):
+        if self.path in (ABRIR_IA, RUTA_IA):
+            modo = MODOS["omni-ia"]
+        elif self.path in (ABRIR_CAMARA, RUTA_CAMARA):
             modo = MODOS["camara"]
         elif self.path in (ABRIR_ARCHIVOS, RUTA_ARCHIVOS):
             modo = MODOS["archivos"]
@@ -1477,7 +1754,7 @@ class EstadoLocal(BaseHTTPRequestHandler):
             modo = MODOS["gamepad"]
         else:
             modo = MODOS["mouse"]
-        if self.path in (ABRIR_PAD, ABRIR_MANDO, ABRIR_TECLADO, ABRIR_REMOTO, ABRIR_ARCHIVOS, ABRIR_CAMARA):
+        if self.path in (ABRIR_PAD, ABRIR_MANDO, ABRIR_TECLADO, ABRIR_REMOTO, ABRIR_ARCHIVOS, ABRIR_CAMARA, ABRIR_IA):
             resultado = indicador.abrir_pad(datos, bytes.fromhex(firma), modo)
         else:
             resultado = indicador.lote_pad(self.headers.get("X-AM-Lote", ""), datos,
@@ -2567,6 +2844,11 @@ class Anfitrion:
                 if hypot(x-3.34, y+.2) < 1.17 or hypot(x-6, y+2.75) < 1.17:
                     return tinta
                 return (255, 157, 204)
+        elif codigo == MODOS["omni-ia"]:
+            if rect(dx-3, y, 1, 2, 1): return (80, 254, 218)
+            if rect(x, y, 6, 4, 3): return tinta
+            if rect(x, y, 8.5, 6.5, 4): return (189, 154, 255)
+            if hypot(x, y+8) < 1.35: return (80, 254, 218)
         elif codigo == MODOS["camara"]:
             if hypot(x, y) < 3.4: return blanco
             if rect(x, y, 9, 6.5, 2): return (173, 138, 255)
@@ -2709,7 +2991,7 @@ class Anfitrion:
             texto += " · Pantalla compartida" if self.solicitud_pad.aceptado.is_set() else " · Solicitud de control"
         elif self.solicitud_pad:
             panel = {MODOS["gamepad"]: "Mando", MODOS["teclado"]: "Teclado",
-                     MODOS["archivos"]: "Archivos"}.get(
+                     MODOS["archivos"]: "Archivos", MODOS["omni-ia"]: "Omni IA"}.get(
                 self.solicitud_pad.modo, "Mouse")
             texto += f" · {panel} conectado"
         self.bandeja.cambiar(self.verde, texto)
