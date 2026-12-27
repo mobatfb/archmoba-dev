@@ -62,6 +62,64 @@ CONFIG_BASE = "https://raw.githubusercontent.com/mobatfb/archmoba-dev/main/confi
 REMOTE_CONFIG_URL = CONFIG_BASE + "amoc.json"
 GLOBAL_CONFIG_URL = CONFIG_BASE + "global.json"
 APP_NAME = "ArchMoba OmniControl"
+URL_SUGERENCIAS_IA = ""
+_LOCK_SUGERENCIAS_IA = Lock()
+_CATALOGO_IA = []
+_CADUCA_IA = 0.0
+
+
+def configurar_sugerencias_ia(update_url):
+    # La raíz la proporciona config/amoc.json, igual que la API y el nombre de la app.
+    global URL_SUGERENCIAS_IA, _CATALOGO_IA, _CADUCA_IA
+    ruta = ""
+    if isinstance(update_url, str):
+        with suppress(ValueError):
+            partes = urlsplit(update_url.strip())
+            if (partes.scheme == "https" and partes.hostname and partes.username is None
+                    and not partes.query and not partes.fragment
+                    and "\\" not in update_url and not any(c.isspace() for c in update_url.strip())):
+                ruta = update_url.strip().rstrip("/") + "/omni-ia-sugerencias.json"
+    with _LOCK_SUGERENCIAS_IA:
+        URL_SUGERENCIAS_IA, _CATALOGO_IA, _CADUCA_IA = ruta, [], 0.0
+
+
+def sugerencias_ia():
+    """Descarga el catálogo externo y envía únicamente tres opciones. Caché breve en RAM."""
+    global _CATALOGO_IA, _CADUCA_IA
+    with _LOCK_SUGERENCIAS_IA:
+        if URL_SUGERENCIAS_IA and monotonic() >= _CADUCA_IA:
+            # Una falla del archivo de sugerencias no impide conversar con el modelo.
+            _CADUCA_IA = monotonic() + 20
+            try:
+                req = Request(URL_SUGERENCIAS_IA, headers={
+                    "Accept": "application/json", "Cache-Control": "no-cache",
+                    "User-Agent": "ArchMoba-OmniControl"})
+                with build_opener(SinRedireccion()).open(req, timeout=2.5) as r:
+                    bruto = r.read(65537)
+                if len(bruto) > 65536:
+                    raise ValueError
+                datos = json.loads(bruto.decode("utf-8-sig"))
+                filas = datos.get("sugerencias") if isinstance(datos, dict) else None
+                if not isinstance(filas, list) or len(filas) != 100:
+                    raise ValueError
+                opciones, titulos, prompts = [], set(), set()
+                for fila in filas:
+                    if not isinstance(fila, dict):
+                        raise ValueError
+                    titulo, prompt = fila.get("titulo"), fila.get("prompt")
+                    if (not isinstance(titulo, str) or not isinstance(prompt, str)
+                            or not 1 <= len(titulo.strip()) <= 60 or not 1 <= len(prompt.strip()) <= 500
+                            or not titulo.isprintable() or not prompt.isprintable()
+                            or titulo.strip().casefold() in titulos or prompt.strip().casefold() in prompts):
+                        raise ValueError
+                    titulos.add(titulo.strip().casefold())
+                    prompts.add(prompt.strip().casefold())
+                    opciones.append({"titulo": titulo.strip(), "prompt": prompt.strip()})
+                _CATALOGO_IA = opciones
+                _CADUCA_IA = monotonic() + 60
+            except (OSError, HTTPException, ValueError, RecursionError):
+                pass
+        return secrets.SystemRandom().sample(_CATALOGO_IA, 3) if len(_CATALOGO_IA) >= 3 else []
 
 
 def leer_json(nombre):
@@ -136,6 +194,7 @@ def aplicar_configuracion(config):
     # Se ejecuta en el hilo de la interfaz, sin consultas ni túneles en curso.
     global APP_NAME
     APP_NAME = config["app_name"]
+    configurar_sugerencias_ia(config.get("update_url"))
     return f'{config["app"]} · v{config["version"]}'
 
 
@@ -1195,6 +1254,10 @@ class HistorialIA:
                     db.execute("""CREATE TABLE IF NOT EXISTS memoria_ia (
                         usuario_id TEXT PRIMARY KEY, activa INTEGER NOT NULL DEFAULT 1,
                         desde INTEGER NOT NULL DEFAULT 0)""")
+                    db.execute("""CREATE TABLE IF NOT EXISTS conversaciones_ia (
+                        usuario_id TEXT NOT NULL, chat TEXT NOT NULL, titulo BLOB,
+                        oculta INTEGER NOT NULL DEFAULT 0,
+                        PRIMARY KEY(usuario_id,chat))""")
                     self.inicializado = True
                 yield db
         except (sqlite3.Error, OSError) as exc:
@@ -1224,19 +1287,33 @@ class HistorialIA:
 
     def lista(self, antes=None):
         with self.abrir() as db:
-            filas = db.execute("""SELECT r.chat, r.ultimo, t.pregunta
-                FROM (SELECT chat, MIN(numero) primero, MAX(numero) ultimo FROM turnos
-                      WHERE usuario_id=? GROUP BY chat HAVING MAX(numero) < ?
+            filas = db.execute("""SELECT r.chat, r.ultimo, t.pregunta, c.titulo
+                FROM (SELECT t.chat, MIN(t.numero) primero, MAX(t.numero) ultimo FROM turnos t
+                      LEFT JOIN conversaciones_ia c ON c.usuario_id=t.usuario_id AND c.chat=t.chat
+                      WHERE t.usuario_id=? AND COALESCE(c.oculta,0)=0
+                      GROUP BY t.chat HAVING MAX(t.numero) < ?
                       ORDER BY ultimo DESC LIMIT 31) r
                 JOIN turnos t ON t.numero=r.primero AND t.usuario_id=?
+                LEFT JOIN conversaciones_ia c ON c.usuario_id=t.usuario_id AND c.chat=t.chat
                 ORDER BY r.ultimo DESC""",
                 (self.propietario, self.cursor(antes), self.propietario)).fetchall()
-        return {"chats": [{"chat": chat, "titulo": self.leer(pregunta)["content"][:80]}
-                          for chat, _, pregunta in filas[:30]],
+        return {"chats": [{"chat": chat, "titulo": self.leer(titulo or pregunta)["content"][:80]}
+                          for chat, _, pregunta, titulo in filas[:30]],
                 "antes": filas[29][1] if len(filas) > 30 else None}
+
+    def comprobar_visible(self, db, chat, existente=False):
+        oculta = db.execute("SELECT oculta FROM conversaciones_ia WHERE usuario_id=? AND chat=?",
+                            (self.propietario,chat)).fetchone()
+        if oculta and oculta[0]:
+            raise ErrorIA("Esta conversación ya no está disponible.")
+        if existente and not db.execute("SELECT 1 FROM turnos WHERE usuario_id=? AND chat=? LIMIT 1",
+                                        (self.propietario,chat)).fetchone():
+            raise ErrorIA("No se encontró esta conversación en tu cuenta.")
 
     def pagina(self, chat, antes=None):
         with self.abrir() as db:
+            db.execute("BEGIN")
+            self.comprobar_visible(db,chat)
             filas = db.execute("""SELECT numero, pregunta, respuesta FROM turnos
                 WHERE usuario_id=? AND chat=? AND numero<? ORDER BY numero DESC LIMIT 9""",
                 (self.propietario, chat, self.cursor(antes))).fetchall()
@@ -1289,6 +1366,8 @@ class HistorialIA:
 
     def iniciar(self, t, pregunta):
         with self.abrir() as db:
+            db.execute("BEGIN IMMEDIATE")
+            self.comprobar_visible(db,t.chat)
             # Un turno enviado con la memoria desactivada no se comparte al reactivarla.
             if not t.compartir:
                 pregunta = dict(pregunta, compartir=False)
@@ -1303,10 +1382,26 @@ class HistorialIA:
             if not cambio.rowcount:
                 raise ErrorIA("No se pudo actualizar la conversación en la PC.")
 
-    def borrar(self, chat):
+    def renombrar(self, chat, titulo):
+        if not isinstance(titulo, str) or not 1 <= len(titulo.strip()) <= 80 or not titulo.strip().isprintable():
+            raise ErrorIA("Escribe un nombre entre 1 y 80 caracteres, en una sola línea.")
+        titulo = titulo.strip()
         with self.abrir() as db:
-            db.execute("DELETE FROM turnos WHERE usuario_id=? AND chat=?", (self.propietario,chat))
-        self.indice_ram = {}
+            db.execute("BEGIN IMMEDIATE")
+            self.comprobar_visible(db,chat,existente=True)
+            db.execute("""INSERT INTO conversaciones_ia(usuario_id,chat,titulo) VALUES(?,?,?)
+                ON CONFLICT(usuario_id,chat) DO UPDATE SET titulo=excluded.titulo""",
+                (self.propietario,chat,self.codificar({"content":titulo})))
+        return titulo
+
+    def borrar(self, chat):
+        # Ocultación definitiva del historial visible. Conserva los turnos para la memoria global.
+        with self.abrir() as db:
+            db.execute("BEGIN IMMEDIATE")
+            self.comprobar_visible(db,chat,existente=True)
+            db.execute("""INSERT INTO conversaciones_ia(usuario_id,chat,oculta) VALUES(?,?,1)
+                ON CONFLICT(usuario_id,chat) DO UPDATE SET oculta=1""",
+                (self.propietario,chat))
 
 
 class TurnoIA:
@@ -1356,7 +1451,8 @@ class ChatIA:
                 raise ValueError
             if q.get("op") == "estado":
                 meta = {"modelo": MODELO_IA, "historial": True,
-                        "memoria": self.historial.memoria(), "entrega": "completa"}
+                        "memoria": self.historial.memoria(), "entrega": "completa",
+                        "gestion": "ocultar", "sugerencias": sugerencias_ia()}
                 try:
                     comprobar_modelo_ia()
                 except ErrorIA as exc:
@@ -1402,12 +1498,15 @@ class ChatIA:
             if not pagina["mensajes"] and not q.get("antes"):
                 raise ErrorIA("No se encontró esta conversación en tu cuenta.")
             return pagina
+        if op == "renombrar":
+            return {"titulo": self.historial.renombrar(chat,q.get("titulo"))}
         if op == "borrar":
+            if t and t.chat == chat and not t.listo:
+                raise ErrorIA("Espera a que termine la respuesta.")
             self.historial.borrar(chat)
             if t and t.chat == chat:
-                t.detener()
                 self.turno = None
-            return {}
+            return {"oculta": True}
         if not isinstance(ident, str) or not re.fullmatch("[0-9a-f]{32}", ident):
             raise ValueError
         if op == "enviar":
