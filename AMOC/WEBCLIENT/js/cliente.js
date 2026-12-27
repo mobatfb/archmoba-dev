@@ -11,7 +11,10 @@ import { explorer } from './archivos.js?v=008a';
 
 import { cameraPanel } from './camara.js?v=010a';
 
+import { omniPanel } from './omni-ia.js?v=001';
+
 const app = $('#app');
+const omni = omniPanel($('#omni-ia'));
 const files = explorer();
 const camera = cameraPanel(() => {
   if (!link) { go('ajustes'); return false; }
@@ -179,6 +182,8 @@ function start() {
 }
 function go(next) {
   if (next === panel) return;
+  if (panel === 'omni-ia') omni.leave();
+  if (next === 'acceso') omni.reset();
   if (panel === 'camara') camera.stop();
   showOptions(false);
   release();
@@ -187,6 +192,7 @@ function go(next) {
   panel = next;
   const page = $('#' + panel);
   page.hidden = false;
+  if (next === 'omni-ia') omni.enter();
   if (next === 'remoto') remote.defaults();
   if (next === 'perfiles') editor.edit();
   const form = page.querySelector('.form-body');
