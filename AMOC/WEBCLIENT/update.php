@@ -168,7 +168,69 @@ function commitInfo(string $ref,string $prefix): array {
     $message=$result[0]['commit']['message']??null;
     check(is_string($sha) && preg_match('/^[a-f0-9]{40}$/D',$sha) && is_string($message),
         'No se pudo identificar el commit del cliente web.');
-    return ['sha'=>$sha,'message'=>trim($message)?:'Sin comentario'];
+    return ['sha'=>$sha,'message'=>trim($message)?:'Sin comentario','timestamp'=>$result[0]['commit']['committer']['date']??''];
+}
+function readManifest(string $branch,string $prefix): array {
+    $url='https://raw.githubusercontent.com/'.REPO.'/'.$branch.'/'.dirname($prefix).'/version.json';
+    $m=json_decode(requestGit($url,2097152),true);
+    $bad='Manifiesto de versión no válido.';
+    check(is_array($m) && ($m['schema']??0)===1 && ($m['repository']??null)===REPO
+        && ($m['branch']??null)===$branch && ($m['prefix']??null)===$prefix
+        && is_string($m['sha']??null) && preg_match('/^[a-f0-9]{40}$/D',$m['sha'])
+        && is_string($m['message']??null) && is_string($m['timestamp']??null)
+        && strtotime($m['timestamp'])!==false && ($m['truncated']??true)===false
+        && is_array($m['tree']??null) && array_is_list($m['tree']) && count($m['tree'])===($m['count']??0),$bad);
+    $hashes=[];
+    foreach ($m['tree'] as $entry) {
+        $path=$entry['path']??null;
+        check(is_string($path) && str_starts_with($path,$prefix) && ($entry['type']??null)==='blob'
+            && in_array($entry['mode']??null,['100644','100755'],true)
+            && is_string($entry['sha']??null) && preg_match('/^[a-f0-9]{40}$/D',$entry['sha'])
+            && is_string($entry['sha256']??null) && preg_match('/^[a-f0-9]{64}$/D',$entry['sha256']),$bad);
+        $name=substr($path,strlen($prefix));
+        check($name!=='' && !isset($hashes[$name]) && !in_array('..',explode('/',$name),true),$bad);
+        $hashes[$name]=$entry['sha256'];
+    }
+    foreach (['index.php','update.php','php/base.php','paneles/inicio.php','js/cliente.js'] as $name) {
+        check(isset($hashes[$name]),$bad);
+    }
+    $info=['sha'=>$m['sha'],'message'=>trim($m['message'])?:'Sin comentario','timestamp'=>$m['timestamp']];
+    return [$info,$m,$hashes];
+}
+function releaseData(string $dir,string $branch,string $prefix,bool $force=false): array {
+    $state=$dir.'/github-last.json';
+    $known=is_file($state)?readState($state):[];
+    $source='GitHub Raw';
+    if (!$force) {
+        try {
+            [$info,$tree,$hashes]=readManifest($branch,$prefix);
+            if (($known['source']??null)===[$branch,$prefix] && $known['sha']!==$info['sha']) {
+                check(strtotime($info['timestamp'])>strtotime($known['timestamp']),'Manifiesto anterior a la última comprobación.');
+            }
+        } catch (RuntimeException) {
+            $force=true;
+        }
+    }
+    if ($force) {
+        $source='API de GitHub';
+        $info=commitInfo($branch,$prefix);
+        $tree=clientTree($dir,$info['sha'],$prefix);
+        $hashes=[];
+    }
+    $stateData=['source'=>[$branch,$prefix],'sha'=>$info['sha'],'timestamp'=>$info['timestamp']??''];
+    if ($known!==$stateData) saveFile($state,json_encode($stateData,JSON_THROW_ON_ERROR));
+    return [$info,$tree,$hashes,$source];
+}
+function downloadClient(string $ref,string $path,string $sha,?string $digest): string {
+    $url='https://raw.githubusercontent.com/'.REPO.'/'.$ref.'/'.$path;
+    try {
+        $data=requestGit($url,16777216);
+    } catch (RuntimeException) {
+        $data=requestGit(API.'/contents/'.$path.'?ref='.$ref,16777216,'application/vnd.github.raw+json');
+    }
+    check(hash_equals($sha,blobId($data)),'El archivo no coincide con el commit: '.$path);
+    if ($digest!==null) check(hash_equals($digest,hash('sha256',$data)),'SHA-256 incorrecto: '.$path);
+    return $data;
 }
 function description(array $info): string {
     return empty($info['sha']) ? 'Versión local · commit desconocido' :
@@ -525,7 +587,7 @@ function validateUpdater(string $data): void {
         throw new RuntimeException('El nuevo update.php no es compatible con la sintaxis de este PHP.');
     }
 }
-function publish(string $dir, string $ref, string $prefix, array $changes, string $web='', ?string &$lot=null, ?string $source=null,array $target=[]): string {
+function publish(string $dir, string $ref, string $prefix, array $changes, string $web='', ?string &$lot=null, ?string $source=null,array $target=[],array $hashes=[]): string {
     check(preg_match('/^[0-9a-f]{40}$/D',$ref)===1 && count($changes)>0, 'Revisa primero los cambios.');
     // El propio actualizador solo puede sustituirse desde el commit revisado.
     if (isset($changes['update.php'])) {
@@ -570,7 +632,7 @@ function publish(string $dir, string $ref, string $prefix, array $changes, strin
                 continue;
             }
             if ($source===null) {
-                $data=requestGit('https://raw.githubusercontent.com/'.REPO.'/'.$ref.'/'.$prefix.$name,16777216);
+                $data=downloadClient($ref,$prefix.$name,$sha,$hashes[$name]??null);
             } else {
                 $from=$source.'/'.$name;
                 check(realpath($from)===$from && is_string($data=@file_get_contents($from)),'No se pudo leer la versión.');
@@ -791,19 +853,25 @@ try {
             unset($_SESSION['review']);
             check(isset($review['info']) && $review['source']===[$branch,$prefix] && $review['until']>=time()
                 && hash_equals($review['nonce'],field('review')),'Revisa los cambios de nuevo antes de aplicar.');
-            check(commitInfo($branch,$prefix)['sha']===$review['ref'],'GitHub cambió desde la última revisión. Vuelve a comprobar.');
+            [$fresh,$tree,$hashes]=releaseData($dir,$branch,$prefix,($review['channel']??'')!=='GitHub Raw');
+            [$verified]=plan($tree,$prefix);
+            check($fresh['sha']===$review['ref'] && $verified===$review['changes'],
+                'La versión o los archivos locales cambiaron. Vuelve a comprobar.');
+            if (!empty($review['hashes'])) {
+                check(!$hashes || $hashes===$review['hashes'],'El manifiesto cambió. Revisa la actualización.');
+                $hashes=$review['hashes'];
+            }
             session_write_close();
             @set_time_limit(240);
-            $backup=publish($dir,$review['ref'],$prefix,$review['changes'],$web,$lot,null,$review['info']);
+            $backup=publish($dir,$review['ref'],$prefix,$review['changes'],$web,$lot,null,$review['info'],$hashes);
             session_start();
             $_SESSION['notice']='Instalada: '.description($review['info']).($lot?' · Nueva versión en versions/'.$lot:'');
             header('Location: update.php?view=versions',true,303);
             exit;
         }
         unset($_SESSION['review']);
-        $info=commitInfo($branch,$prefix);
+        [$info,$tree,$hashes,$channel]=releaseData($dir,$branch,$prefix,$action==='api');
         $ref=$info['sha'];
-        $tree=clientTree($dir,$ref,$prefix);
         [$changes,$same]=plan($tree,$prefix);
         if (!$changes && !activeVersion($dir)) {
             $info['inventory']=hash('sha256',serialize(extras([])));
@@ -811,7 +879,7 @@ try {
         }
         if ($changes) {
             $nonce=bin2hex(random_bytes(20));
-            $_SESSION['review']=['nonce'=>$nonce,'ref'=>$ref,'info'=>$info,'changes'=>$changes,'source'=>[$branch,$prefix],'until'=>time()+600];
+            $_SESSION['review']=['channel'=>$channel,'hashes'=>$hashes,'nonce'=>$nonce,'ref'=>$ref,'info'=>$info,'changes'=>$changes,'source'=>[$branch,$prefix],'until'=>time()+600];
         }
     }
 } catch (Throwable $problem) {
@@ -1033,7 +1101,7 @@ foreach ($files as $path=>$size) {
 <h1>Cliente web</h1>
 <?php if (!$error): ?>
 <p class="description"><b>Último commit del cliente</b><br><?=h(description($info))?></p>
-<small><?=h($branch.' · '.substr($ref,0,10))?> · <?=$same?> sin cambios</small>
+<small><?=h($channel)?> · <?=h($branch.' · '.substr($ref,0,10))?> · <?=$same?> sin cambios</small>
 <?php if ($changes): ?>
 <p><?=count($changes)?> archivos pendientes</p>
 <?php if (isset($changes['update.php'])): ?>
@@ -1052,6 +1120,10 @@ foreach ($files as $path=>$size) {
 <?php endif ?>
 <a href="update.php?view=versions">Historial de versiones</a>
 <a href="update.php">Volver a comprobar</a>
+<form method="post" action="update.php">
+<input type="hidden" name="csrf" value="<?=h($token)?>">
+<button class="light" name="action" value="api">Verificar con la API de GitHub</button>
+</form>
 <form method="post" action="update.php"><input type="hidden" name="csrf" value="<?=h($token)?>">
 <button class="light" name="action" value="exit">Cerrar sesión</button></form>
 <?php elseif ($error): ?><a href="update.php">Volver a abrir</a><?php endif ?>
