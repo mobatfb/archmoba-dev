@@ -1,0 +1,86 @@
+name: Publicar versión de OmniControl
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'AMOC/WEBCLIENT/**'
+      - '.github/workflows/amoc-version.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+concurrency:
+  group: amoc-version-main
+  cancel-in-progress: false
+
+jobs:
+  manifest:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Generar AMOC/version.json desde el último commit del cliente
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: python
+        run: |
+          import base64, hashlib, json, os, urllib.request, urllib.error
+          repo = os.environ['GITHUB_REPOSITORY']
+          prefix = 'AMOC/WEBCLIENT/'
+          endpoint = '/contents/AMOC/version.json'
+          def api(path, payload=None):
+              req = urllib.request.Request('https://api.github.com/repos/' + repo + path,
+                  headers={'Authorization': 'Bearer ' + os.environ['GH_TOKEN'],
+                           'Accept': 'application/vnd.github+json', 'Content-Type': 'application/json'},
+                  data=json.dumps(payload).encode() if payload else None,
+                  method='PUT' if payload else 'GET')
+              with urllib.request.urlopen(req, timeout=45) as response:
+                  return json.load(response)
+          def latest():
+              return api('/commits?sha=main&path=AMOC%2FWEBCLIENT&per_page=1')[0]
+          commit = latest()
+          ref = commit['sha']
+          root = commit['commit']['tree']['sha']
+          for folder in ['AMOC', 'WEBCLIENT']:
+              listing = api('/git/trees/' + root)
+              if listing['truncated']:
+                  raise ValueError('Listado incompleto')
+              root = next(e['sha'] for e in listing['tree'] if e['path']==folder and e['type']=='tree')
+          tree = api('/git/trees/' + root + '?recursive=1')
+          if tree['truncated']:
+              raise ValueError('Árbol incompleto')
+          files = []
+          for entry in tree['tree']:
+              if entry['type']=='tree':
+                  continue
+              if entry['mode'] not in ('100644','100755') or entry['type']!='blob' or entry['size']>16777216:
+                  raise ValueError(entry['path'])
+              blob = api('/git/blobs/' + entry['sha'])
+              data = base64.b64decode(blob['content'])
+              if len(data)!=entry['size'] or blob['sha']!=entry['sha']:
+                  raise ValueError('Blob incompleto')
+              files.append(dict(path=prefix+entry['path'],mode=entry['mode'],type='blob',
+                  sha=entry['sha'],sha256=hashlib.sha256(data).hexdigest()))
+          required = {'index.php','update.php','paneles/inicio.php','php/base.php','js/cliente.js'}
+          if not required.issubset({f['path'][len(prefix):] for f in files}):
+              raise ValueError('Faltan archivos esenciales')
+          manifest = dict(schema=1,repository=repo,branch='main',prefix=prefix,sha=ref,
+              message=commit['commit']['message'],timestamp=commit['commit']['committer']['date'],
+              count=len(files),tree=files,truncated=False)
+          data = (json.dumps(manifest,ensure_ascii=False,indent=2)+'\n').encode()
+          payload = dict(message='AMOC: manifiesto de '+ref[:10],branch='main',
+              content=base64.b64encode(data).decode())
+          try:
+              old = api(endpoint+'?ref=main')
+              if base64.b64decode(old['content'])==data:
+                  print('Sin cambios')
+                  raise SystemExit(0)
+              payload['sha'] = old['sha']
+          except urllib.error.HTTPError as err:
+              if err.code!=404:
+                  raise
+          if latest()['sha']==ref:
+              api(endpoint,payload)
+              print('Versión publicada:',ref,len(files))
+          else:
+              print('Hay una revisión más reciente en cola')
