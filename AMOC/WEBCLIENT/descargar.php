@@ -37,7 +37,7 @@ if ($archivo === 'apk') {
     fail('Archivo no disponible.', 404);
 }
 
-// La raíz de AMOC contiene los dos instaladores. Nunca aceptar una URL del cliente.
+// El APK está en AMOC y los archivos del anfitrión en ANFITRIONPC.
 $base = readConfig('amoc.json')['update_url'] ?? null;
 if (!is_string($base) || !preg_match('~\Ahttps://raw\.githubusercontent\.com/mobatfb/archmoba-dev/[A-Za-z0-9][A-Za-z0-9_.-]*(?:/[A-Za-z0-9_-]+)+/?\z~D', $base)) {
     fail('Origen de descargas no válido en config/amoc.json.', 503);
@@ -47,7 +47,7 @@ if ($archivo === 'paquete') {
         fail('Origen del anfitrión no válido.', 503);
     }
     $branch = $match[1];
-    $prefix = rtrim($match[2], '/') . '/';
+    $prefix = rtrim($match[2], '/') . '/ANFITRIONPC/';
     if (str_contains($prefix, '..') || str_contains($prefix, '//')) fail('Ruta no válida.', 503);
     $api = 'https://api.github.com/repos/mobatfb/archmoba-dev';
     [$code, $commit] = requestHttps($api . '/commits/' . $branch,
@@ -68,7 +68,7 @@ if ($archivo === 'paquete') {
         $path = $entry['path'] ?? '';
         if (!is_string($path) || !str_starts_with($path, $prefix)) continue;
         $relative = substr($path, strlen($prefix));
-        if (!in_array($relative, ['AMOC_Anfitrion.py', 'AMOC_Anfitrion_Linux.py'], true)
+        if (!in_array($relative, ['AMOC_Anfitrion.py', 'AMOC_Anfitrion_Linux.py', 'Instalador_Omni_AI.py', 'OmniIA_Modo_Ahorro_Ethernet.py'], true)
             && !preg_match('~\\Aherramientas/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+\\.py\\z~D', $relative)) continue;
         if (($entry['type'] ?? '') !== 'blob' || !in_array($entry['mode'] ?? '', ['100644','100755'], true)
             || !preg_match('/^[a-f0-9]{40}$/D', $entry['sha'] ?? '') || isset($files[$relative])) {
@@ -76,7 +76,7 @@ if ($archivo === 'paquete') {
         }
         $files[$relative] = $entry['sha'];
     }
-    foreach (['AMOC_Anfitrion.py','AMOC_Anfitrion_Linux.py','herramientas/__init__.py','herramientas/registro.py',
+    foreach (['AMOC_Anfitrion.py','AMOC_Anfitrion_Linux.py','Instalador_Omni_AI.py','OmniIA_Modo_Ahorro_Ethernet.py','herramientas/__init__.py','herramientas/registro.py',
               'herramientas/reloj.py','herramientas/buscador.py','herramientas/calculo.py',
               'herramientas/lector_web.py','herramientas/python_limitado.py'] as $required) {
         if (!isset($files[$required])) fail('Falta un archivo necesario para el anfitrión.', 502);
@@ -104,7 +104,7 @@ if ($archivo === 'paquete') {
     $contenido = $local . $central . pack('VvvvvVVv', 0x06054b50, 0, 0, count($files), count($files),
         strlen($central), strlen($local), 0);
 } else {
-    $url = rtrim($base, '/') . '/' . $nombre;
+    $url = rtrim($base, '/') . ($archivo === 'anfitrion' ? '/ANFITRIONPC/' : '/') . $nombre;
     [$code, $contenido] = requestHttps($url, ['Accept: application/octet-stream'], null,
         $archivo === 'apk' ? 32 * 1024 * 1024 : 8388608, $archivo === 'apk' ? 45 : 20);
     if ($code !== 200 || $contenido === '') {

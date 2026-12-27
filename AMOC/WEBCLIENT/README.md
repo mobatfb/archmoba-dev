@@ -25,7 +25,7 @@ Inicio y Archivos se adaptan al espacio disponible. El botón de giro junto a Ac
 ### Controles
 
 - **Inicio** permite actualizar el enlace con la flecha circular o F5. Si no guardaste la cuenta, vuelve a ingresar la contraseña. Toca el estado de la conexión para abrir Configuración y olvidar la cuenta.
-- **Opciones** reúne pantalla completa (F11), mostrar u ocultar nombres, tema oscuro, vibración, descargas para Android y PC y cierre de sesión. Las descargas provienen de `AMOC/OmniControl.apk` y `AMOC/AMOC_Anfitrion.py` en GitHub.
+- **Opciones** reúne pantalla completa (F11), mostrar u ocultar nombres, tema oscuro, vibración, descargas para Android y PC y cierre de sesión. Las descargas provienen de `AMOC/OmniControl.apk` y `AMOC/ANFITRIONPC/AMOC_Anfitrion.py` en GitHub.
 - El navegador recuerda el tema y la vibración por dispositivo. Ambos empiezan desactivados. La vibración utiliza `navigator.vibrate(20)` al activar la opción, pulsar botones o hacer clic con el panel táctil. Depende del soporte del navegador o WebView y de los ajustes del teléfono. No se activa al arrastrar.
 - **Cerrar sesión** desconecta el enlace y elimina el acceso automático de este navegador. Para volver a entrar, escribe tus credenciales.
 - **Mouse** admite desplazamiento relativo, toque para clic izquierdo, pulsación de 550 ms para clic derecho, rueda y volumen. También acepta flechas, espacio, Intro, tecla de menú, Re Pág, Av Pág, +, − y M.
