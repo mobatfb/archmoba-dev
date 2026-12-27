@@ -169,17 +169,25 @@ function managed(string $name): bool {
 function versionMeta(string $dir,string $base): string {
     return $dir.'/version-'.basename($base).'.json';
 }
-function snapshot(string $dir,string $web,string $reason,array $installed): string {
+function snapshot(string $dir,string $web,string $reason,array $installed,array $retired=[]): string {
     $inventory=extras([]);
     check((bool)$inventory && hash('sha256',serialize($inventory))===$installed['inventory'],
         'El cliente cambió antes de crear la versión.');
+    $entries=$inventory;
+    foreach ($retired as $name=>[$source,$old]) {
+        check(managed($name) && !isset($inventory[$name]) && realpath($source)===$source,
+            'Archivo retirado no válido.');
+        $entries['removed/'.$name]=[$old,$source];
+    }
     $lot=versionsFolder();
     $base=ROOT.'/versions/'.$lot;
     $files=[];
     try {
-        foreach ($inventory as $name=>[$old]) {
-            check(managed($name),'Ruta no administrada.');
-            $data=@file_get_contents(targetPath($name));
+        $removed=[];
+        foreach ($entries as $name=>$entry) {
+            [$old,$source]=$entry;
+            check($source!==null || managed($name),'Ruta no administrada.');
+            $data=@file_get_contents($source??targetPath($name));
             check(is_string($data) && blobId($data)===$old,'El archivo cambió durante la copia: '.$name);
             $sub=$base;
             foreach (array_slice(explode('/',$name),0,-1) as $part) {
@@ -187,17 +195,19 @@ function snapshot(string $dir,string $web,string $reason,array $installed): stri
                 folder($sub);
             }
             saveFile($base.'/'.$name,$data);
-            $files[$name]=hash('sha256',$data);
-            check(hash_file('sha256',$base.'/'.$name)===$files[$name],'Copia incompleta: '.$name);
+            $digest=hash('sha256',$data);
+            if ($source===null) $files[$name]=$digest;
+            else $removed[$name]=$digest;
+            check(hash_file('sha256',$base.'/'.$name)===$digest,'Copia incompleta: '.$name);
         }
         clearstatcache();
         check(extras([])===$inventory,'El sitio cambió durante la copia. Vuelve a intentarlo.');
         // Solo los lotes terminados tienen un índice privado.
-        saveFile(versionMeta($dir,$base),json_encode(compact('web','reason','files','installed'),JSON_THROW_ON_ERROR));
+        saveFile(versionMeta($dir,$base),json_encode(compact('web','reason','files','installed','removed'),JSON_THROW_ON_ERROR));
         return $lot;
     } catch (Throwable $error) {
         // Retirar únicamente los archivos del lote recién creado.
-        foreach (array_keys($inventory) as $name) {
+        foreach (array_keys($entries) as $name) {
             $path=$base.'/'.$name;
             if (is_file($path) && realpath($path)===$path) @unlink($path);
             for ($sub=dirname($path);$sub!==$base;$sub=dirname($sub)) @rmdir($sub);
@@ -225,6 +235,8 @@ function restorePlan(string $dir,array $row): array {
     [,,$files,$base]=$row;
     check(dirname($base)===ROOT.'/versions','Respaldo parcial.');
     $meta=readState(versionMeta($dir,$base));
+    // Los retirados se descargan por separado y nunca se instalan.
+    $files=array_filter($files,static fn($name)=>!str_starts_with($name,'removed/'),ARRAY_FILTER_USE_KEY);
     $expected=$meta['files']??[];
     check(is_array($expected) && $expected && count($files)===count($expected),'Versión incompleta.');
     $current=extras([]);
@@ -340,7 +352,7 @@ function versionList(): array {
         foreach (new RecursiveIteratorIterator($it) as $entry) {
             if ($entry->isLink() || !$entry->isFile()) continue;
             $name=substr($entry->getPathname(),strlen($path)+1);
-            if (allowed($name)) $files[$name]=$entry->getSize();
+            if (allowed($name) || (str_starts_with($name,'removed/') && managed(substr($name,8)))) $files[$name]=$entry->getSize();
         }
         if (!$files) continue;
         ksort($files);
@@ -361,6 +373,15 @@ function downloadVersions(array $batches,string $private): never {
     $file=field('file');
     $asFolder=array_key_exists('folder',$_POST);
     $folder=field('folder');
+    if (str_starts_with($file,'removed/') || str_starts_with($folder,'removed/')) {
+        $meta=readState(versionMeta($private,$base));
+        foreach ($files as $relative=>$size) {
+            if ($asFolder ? !str_starts_with($relative,$folder) : $relative!==$file) continue;
+            $path=$base.'/'.$relative;
+            check(isset($meta['removed'][$relative]) && realpath($path)===$path
+                && hash_file('sha256',$path)===$meta['removed'][$relative],'Copia retirada dañada.');
+        }
+    }
     $zipPath=null;
     check($asFolder!==array_key_exists('file',$_POST),'Selecciona un archivo o una carpeta.');
     if ($asFolder) {
@@ -373,6 +394,7 @@ function downloadVersions(array $batches,string $private): never {
         $zip=new ZipArchive();
         check($zip->open($zipPath,ZipArchive::CREATE|ZipArchive::EXCL)===true,'No se pudo preparar el ZIP.');
         foreach ($files as $relative=>$size) {
+            if ($folder==='' && str_starts_with($relative,'removed/')) continue;
             if (!str_starts_with($relative,$folder)) continue;
             $source=$base.'/'.$relative;
             check(realpath($source)===$source && is_file($source)
@@ -505,7 +527,9 @@ function publish(string $dir, string $ref, string $prefix, array $changes, strin
         }
         $target['inventory']=hash('sha256',serialize(extras([])));
         if ($source===null) {
-            $lot=snapshot($dir,$web,'Versión instalada',$target);
+            $retired=[];
+            foreach ($moves as $name=>$path) $retired[$name]=[$path,$changes[$name][0]];
+            $lot=snapshot($dir,$web,'Versión instalada',$target,$retired);
             $target['lot']=$lot;
         } else {
             $target['lot']=basename($source);
@@ -747,6 +771,9 @@ $current=$full && basename($base)===$active; ?>
 <small><?=h($where)?></small>
 <?php if ($full): ?>
 <p class="description"><?=h(versionText($meta))?></p>
+<?php if (!empty($meta['removed'])): ?>
+<p>Archivos retirados (<?=count($meta['removed'])?>) en <code>removed/</code>. Descárgalos por separado. Se excluyen del ZIP del cliente y de la restauración.</p>
+<?php endif ?>
 <?php if (!$current): ?>
 <form method="post" action="update.php">
 <input type="hidden" name="csrf" value="<?=h($token)?>">
@@ -793,7 +820,7 @@ foreach ($files as $name=>$bytes):
 <p>Se actualizará también <code>update.php</code> al final de la instalación. Su copia anterior quedará en la carpeta privada.</p>
 <?php endif ?>
 <ul><?php foreach ($changes as $path=>[$previous,$next]): ?>
-<li><strong class="<?=$next===null?'bad':''?>"><?=$next===null?'Retirar':($previous===null?'Nuevo':'Reemplazar')?></strong> <?=h($path)?></li>
+<li><strong class="<?=$next===null?'bad':''?>"><?=$next===null?'Guardar en removed/':($previous===null?'Nuevo':'Reemplazar')?></strong> <?=h($path)?></li>
 <?php endforeach ?></ul>
 <p>Después de instalar y verificar los cambios se guardará en versions una versión completa de los archivos administrados, incluidos los que no cambiaron. Se conservarán tus datos y configuración local.</p>
 <form method="post" action="update.php">
