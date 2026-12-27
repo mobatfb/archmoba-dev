@@ -3,9 +3,9 @@
   "repository": "mobatfb/archmoba-dev",
   "branch": "main",
   "prefix": "AMOC/WEBCLIENT/",
-  "sha": "84c15f69501d5f64996ff7f448fc98c968e41369",
-  "message": "AMOC: descargar anfitrión y herramientas como ZIP desde una revisión verificada",
-  "timestamp": "2026-12-27T15:32:42Z",
+  "sha": "8080e4e482f912b17879560db6cc621bcbf3ba21",
+  "message": "AMOC: corregir verificación Git de archivos al descargar ZIP para PC",
+  "timestamp": "2026-12-27T15:40:19Z",
   "count": 45,
   "tree": [
     {
@@ -89,8 +89,8 @@
       "path": "AMOC/WEBCLIENT/descargar.php",
       "mode": "100644",
       "type": "blob",
-      "sha": "85b9a276e40083fa706272977563a0c7dee6e3cb",
-      "sha256": "ab9ba9620203a1ad411b8b0c815bf7e5d3b0f91ea9ef7ccd7a3abb354bb280a2"
+      "sha": "149ca51a4fbb471b1f1a9c39525fe86aef6457eb",
+      "sha256": "c80a42d0b6e3822193d004f190fc2763e64cdb6edd8fd148584c4e76b245c0ec"
     },
     {
       "path": "AMOC/WEBCLIENT/index.php",
