@@ -114,7 +114,7 @@ function origin(): array {
     }
     $settings=json_decode($json,true);
     check(is_string($settings['update_url']??null), 'Falta update_url en config/amoc.json.');
-    return updateSource($settings['update_url']);
+    return [...updateSource($settings['update_url']), (string)($settings['url_webview']??'')];
 }
 function revision(string $branch): string {
     $ref=trim(requestGit(API.'/commits/'.$branch,128,'application/vnd.github.sha'));
@@ -181,13 +181,146 @@ function plan(array $tree,string $prefix): array {
     }
     return [$changes,$same];
 }
-function publish(string $dir, string $ref, string $prefix, array $changes): string {
+// El acceso HTTP a la papelera está prohibido incluso para el administrador.
+// La pantalla del actualizador solo lee metadatos desde el sistema de archivos.
+function trashStatus(string $url): int {
+    $ch=curl_init($url);
+    curl_setopt_array($ch,[
+        CURLOPT_PROTOCOLS=>CURLPROTO_HTTPS, CURLOPT_FOLLOWLOCATION=>false,
+        CURLOPT_CONNECTTIMEOUT=>4, CURLOPT_TIMEOUT=>8,
+        CURLOPT_SSL_VERIFYPEER=>true, CURLOPT_SSL_VERIFYHOST=>2,
+        CURLOPT_USERAGENT=>'OmniControl-TrashCheck/1.0',
+        CURLOPT_WRITEFUNCTION=>static fn($handle,$chunk)=>strlen($chunk)
+    ]);
+    return curl_exec($ch) ? (int)curl_getinfo($ch,CURLINFO_RESPONSE_CODE) : 0;
+}
+function protectTrash(string $web): void {
+    $host=strtolower((string)($_SERVER['HTTP_HOST']??''));
+    $host=preg_replace('/:443$/D','',$host);
+    $script=$_SERVER['SCRIPT_NAME']??'';
+    check(preg_match('~\Ahttps://([a-zA-Z0-9.-]+)(/[a-zA-Z0-9_./-]*)?\z~D',$web,$parts)===1
+        && strtolower($parts[1])===$host && rtrim($parts[2]??'','/').'/update.php'===$script,
+        'Para verificar la protección de trash, url_webview debe coincidir con la dirección HTTPS de este cliente.');
+    $root=ROOT.'/trash';
+    folder($root);
+    $rules=$root.'/.htaccess';
+    $deny="Require all denied\n";
+    check(!is_link($rules),'No se permiten enlaces en la protección de trash.');
+    if (!file_exists($rules)) saveFile($rules,$deny,0644);
+    check(is_file($rules) && trim((string)@file_get_contents($rules))===trim($deny),
+        'Verifica la regla Require all denied en trash/.htaccess.');
+    // Comprobar archivos estáticos y PHP por si el hosting usa un proxy frontal.
+    foreach (['css','php'] as $ext) {
+        $name='check-'.bin2hex(random_bytes(12)).'.'.$ext;
+        $probe=$root.'/'.$name;
+        saveFile($probe,'/* OmniControl */',0644);
+        try {
+            $status=trashStatus(rtrim($web,'/').'/trash/'.$name);
+            check($status===403,'No se pudo confirmar el bloqueo web de trash (HTTP '.$status.'). Se canceló la actualización.');
+        } finally {
+            @unlink($probe);
+        }
+    }
+}
+function trashFolder(): string {
+    $stamp=(new DateTimeImmutable('now',new DateTimeZone('America/Guayaquil')))->format('Y-m-d_H-i-s');
+    $name=$stamp;
+    for ($i=2;file_exists(ROOT.'/trash/'.$name) || is_link(ROOT.'/trash/'.$name);++$i) {
+        $name=$stamp.'-'.$i;
+    }
+    check(@mkdir(ROOT.'/trash/'.$name,0700),'No se pudo crear la carpeta con fecha y hora.');
+    return $name;
+}
+function trashList(string $private): array {
+    $batches=[];
+    foreach ([ROOT.'/trash',$private.'/trash'] as $i=>$base) {
+        if (is_link($base) || !is_dir($base)) continue;
+        $dirs=@scandir($base);
+        check(is_array($dirs),'No se pudo leer la papelera.');
+        foreach ($dirs as $batch) {
+            $path=$base.'/'.$batch;
+            if (is_link($path) || !is_dir($path)) continue;
+            if ($i===0) {
+                if (!preg_match('/^\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}(?:-\d+)?$/D',$batch)) continue;
+                $stamp=substr($batch,0,19);
+            } else {
+                // Lotes de la edición anterior, que usaba hora UTC fuera del sitio.
+                if (!preg_match('/^\d{8}-\d{6}-[a-f0-9]{8}$/D',$batch)) continue;
+                $date=DateTimeImmutable::createFromFormat('!Ymd-His',substr($batch,0,15),new DateTimeZone('UTC'));
+                if (!$date) continue;
+                $stamp=$date->setTimezone(new DateTimeZone('America/Guayaquil'))->format('Y-m-d_H-i-s');
+            }
+            $files=[];
+            $it=new RecursiveDirectoryIterator($path,FilesystemIterator::SKIP_DOTS);
+            foreach (new RecursiveIteratorIterator($it) as $entry) {
+                if ($entry->isLink() || !$entry->isFile()) continue;
+                $name=substr($entry->getPathname(),strlen($path)+1);
+                if (allowed($name)) $files[$name]=$entry->getSize();
+            }
+            if (!$files) continue;
+            ksort($files);
+            $label=substr($stamp,0,10).' · '.str_replace('-',':',substr($stamp,11));
+            $where=($i===1 ? basename($private).'/' : '').'trash/'.$batch.'/';
+            $batches[$stamp.'-'.$batch]=[$label,$where,$files,$path];
+        }
+    }
+    krsort($batches,SORT_NATURAL);
+    return $batches;
+}
+
+
+// El cliente solo selecciona entradas del índice generado en el servidor.
+function downloadTrash(array $batches,string $private): never {
+    $row=$batches[field('batch')]??null;
+    check($row!==null,'Lote no disponible.');
+    [,,$files,$base]=$row;
+    $file=field('file');
+    $asFolder=array_key_exists('folder',$_POST);
+    $folder=field('folder');
+    $zipPath=null;
+    check($asFolder!==array_key_exists('file',$_POST),'Selecciona un archivo o una carpeta.');
+    if ($asFolder) {
+        check(is_string($_POST['folder']) && ($folder==='' || preg_match('~\A(?:[A-Za-z0-9_-]+/)+\z~D',$folder)),
+            'Carpeta no válida.');
+        check(class_exists('ZipArchive'),'Activa la extensión ZIP de PHP en cPanel para descargar carpetas.');
+        $name=basename($folder===''?$base:$folder).'.zip';
+        $zipPath=$private.'/download-'.bin2hex(random_bytes(16)).'.zip';
+        register_shutdown_function(static function() use ($zipPath) { if (is_file($zipPath)) @unlink($zipPath); });
+        $zip=new ZipArchive();
+        check($zip->open($zipPath,ZipArchive::CREATE|ZipArchive::EXCL)===true,'No se pudo preparar el ZIP.');
+        foreach ($files as $relative=>$size) {
+            if (!str_starts_with($relative,$folder)) continue;
+            $source=$base.'/'.$relative;
+            check(realpath($source)===$source && is_file($source)
+                && $zip->addFile($source,substr($relative,strlen($folder))), 'No se pudo incluir un archivo.');
+        }
+        check($zip->numFiles>0 && $zip->close(),'Carpeta vacía o ZIP no disponible.');
+        $path=$zipPath;
+    } else {
+        check(isset($files[$file]),'Archivo no disponible.');
+        $path=$base.'/'.$file;
+        $name=basename($file);
+    }
+    check(realpath($path)===$path && is_file($path) && ($stream=@fopen($path,'rb')), 'Descarga no disponible.');
+    session_write_close();
+    header('Content-Type: '.($asFolder?'application/zip':'application/octet-stream'));
+    header('Content-Disposition: attachment; filename="'.$name.'"');
+    header('Content-Length: '.fstat($stream)['size']);
+    fpassthru($stream);
+    fclose($stream);
+    exit;
+}
+function publish(string $dir, string $ref, string $prefix, array $changes, string $web='', ?string &$lot=null): string {
     check(preg_match('/^[0-9a-f]{40}$/D',$ref)===1 && count($changes)>0, 'Revisa primero los cambios.');
     $id=gmdate('Ymd-His').'-'.bin2hex(random_bytes(4));
     $backup=$dir.'/'.$id;
     folder($backup);
     saveFile($backup.'/manifest.json', json_encode(['commit'=>$ref,'files'=>$changes],JSON_THROW_ON_ERROR));
-    $trash=$dir.'/trash/'.$id;
+    if (trashCount($changes)) {
+        protectTrash($web);
+        $lot=trashFolder();
+        $trash=ROOT.'/trash/'.$lot;
+    }
     $moves=[];
     $pending=[];
     $done=[];
@@ -197,8 +330,6 @@ function publish(string $dir, string $ref, string $prefix, array $changes): stri
             check(oldId($path)===$old, 'El archivo local cambió. Revisa de nuevo.');
             if ($sha===null) {
                 check($old!==null,'Archivo sobrante no válido.');
-                folder($dir.'/trash');
-                folder($trash);
                 $sub=$trash;
                 foreach (array_slice(explode('/',$name),0,-1) as $part) {
                     $sub.='/'.$part;
@@ -339,11 +470,15 @@ try {
             $_SESSION=['admin'=>$admin['id'],'until'=>time()+900];
             redirectSelf();
         }
+    } elseif ((!$post && ($_GET['view']??'')==='trash') || $action==='download') {
+        $view='trash';
+        $batches=trashList($dir);
+        if ($action==='download') downloadTrash($batches,$dir);
     } else {
         $view='review';
         $notice=$_SESSION['notice']??'';
         unset($_SESSION['notice']);
-        [$branch,$prefix]=origin();
+        [$branch,$prefix,$web]=origin();
         if ($action==='apply') {
             $review=$_SESSION['review']??null;
             unset($_SESSION['review']);
@@ -352,11 +487,11 @@ try {
             check(revision($branch)===$review['ref'],'GitHub cambió desde la última revisión. Vuelve a comprobar.');
             session_write_close();
             @set_time_limit(240);
-            $backup=publish($dir,$review['ref'],$prefix,$review['changes']);
+            $backup=publish($dir,$review['ref'],$prefix,$review['changes'],$web,$lot);
             session_start();
             $moved=trashCount($review['changes']);
             $_SESSION['notice']=(count($review['changes'])-$moved).' archivos actualizados. Respaldo en '.basename($dir).'/'.$backup.
-                ($moved ? ' · '.$moved.' trasladados a '.basename($dir).'/trash/'.$backup : '');
+                ($moved ? ' · '.$moved.' trasladados a trash/'.$lot : '');
             redirectSelf();
         }
         unset($_SESSION['review']);
@@ -390,6 +525,10 @@ button,a{cursor:pointer;margin-top:18px;text-align:center;font-weight:700;backgr
 a,button.light{background:#f7f9ff;color:#453da0;box-shadow:0 4px 0 #ccd6ef,0 7px 12px #c1cce4;text-decoration:none}
 p,li{overflow-wrap:anywhere}ul{list-style:none;max-height:36vh;overflow:auto;padding:10px 15px;border-radius:16px;font-size:.92rem}li{padding:6px 0}
 .ok{color:#096352}.bad{color:#a81743}small{color:#455283}code{font-weight:bold}
+details{margin:15px 0;padding:12px;border-radius:16px;background:#e3e9ff}
+summary{cursor:pointer;font-weight:700}details small{display:block;overflow-wrap:anywhere;margin:6px 0}
+.item{display:flex;align-items:center;gap:6px;padding:10px 0;border-bottom:1px solid #c4cdea}
+.item span{flex:1;overflow-wrap:anywhere}.item button{width:auto;margin:0;padding:8px;font-size:.85rem}
 </style>
 <main>
 <header>OmniControl · Actualizaciones</header>
@@ -412,6 +551,41 @@ p,li{overflow-wrap:anywhere}ul{list-style:none;max-height:36vh;overflow:auto;pad
 <?php endif ?>
 <button><?=$setup?'Crear cuenta':'Continuar'?></button>
 </form>
+<?php elseif ($view==='trash'): ?>
+<h1>Papelera</h1>
+<small>Fecha y hora de Ecuador continental</small>
+<?php if (!$error && !$batches): ?><p>La papelera está vacía.</p><?php endif ?>
+<?php foreach (($batches??[]) as $key=>[$label,$where,$files]): ?>
+<details>
+<summary><?=h($label)?> · <?=count($files)?> archivos</summary>
+<small><?=h($where)?></small>
+<form method="post" action="update.php">
+<input type="hidden" name="csrf" value="<?=h($token)?>">
+<input type="hidden" name="action" value="download">
+<input type="hidden" name="batch" value="<?=h($key)?>">
+<button name="folder" value="">Descargar carpeta (.zip)</button>
+<?php $shown=[];
+foreach ($files as $name=>$bytes):
+    $parts=explode('/',$name);
+    array_pop($parts);
+    $sub='';
+    foreach ($parts as $part):
+        $sub.=$part.'/';
+        if (isset($shown[$sub])) continue;
+        $shown[$sub]=true;
+?>
+<div class="item"><span><b><?=h($sub)?></b></span>
+<button type="submit" name="folder" value="<?=h($sub)?>">Descargar ZIP</button></div>
+<?php endforeach ?>
+<div class="item"><span><?=h($name)?><small><?=number_format($bytes,0,',','.')?> bytes</small></span>
+<button class="light" name="file" value="<?=h($name)?>">Descargar</button></div>
+<?php endforeach ?>
+</form>
+</details>
+<?php endforeach ?>
+<a href="update.php">Volver al actualizador</a>
+<form method="post" action="update.php"><input type="hidden" name="csrf" value="<?=h($token)?>">
+<button class="light" name="action" value="exit">Cerrar sesión</button></form>
 <?php elseif ($view==='review'): ?>
 <h1>Cliente web</h1>
 <?php if (!$error): ?>
@@ -423,7 +597,7 @@ p,li{overflow-wrap:anywhere}ul{list-style:none;max-height:36vh;overflow:auto;pad
 <?php endforeach ?></ul>
 <p>Se respaldan los archivos reemplazados y se conserva la configuración local.</p>
 <?php if ($moved): ?>
-<p>Se moverán <?=$moved?> archivos a <code><?=h(basename($dir))?>/trash/</code> fuera del sitio. Podrás recuperarlos desde cPanel.</p>
+<p>Se moverán <?=$moved?> archivos a <code>trash/</code> junto al actualizador, agrupados por fecha y hora. Se comprobará el bloqueo del acceso web antes de moverlos.</p>
 <?php endif ?>
 <form method="post" action="update.php">
 <input type="hidden" name="csrf" value="<?=h($token)?>">
@@ -432,6 +606,7 @@ p,li{overflow-wrap:anywhere}ul{list-style:none;max-height:36vh;overflow:auto;pad
 </form>
 <?php else: ?><p class="ok">El cliente web está actualizado.</p><?php endif ?>
 <?php endif ?>
+<a href="update.php?view=trash">Ver papelera</a>
 <a href="update.php">Volver a comprobar</a>
 <form method="post" action="update.php"><input type="hidden" name="csrf" value="<?=h($token)?>">
 <button class="light" name="action" value="exit">Cerrar sesión</button></form>
