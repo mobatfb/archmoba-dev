@@ -3,17 +3,17 @@
   "repository": "mobatfb/archmoba-dev",
   "branch": "main",
   "prefix": "AMOC/WEBCLIENT/",
-  "sha": "7bece5b18ca749f1995973bf6f688ca089f61b9c",
-  "message": "AMOC: ocultar consola propia desde el anfitrión Windows",
-  "timestamp": "2026-12-27T20:08:57Z",
+  "sha": "f539ef6e037054f7da15ed94c2b5d83ca35e2219",
+  "message": "AMOC: renombrar anfitrión Windows y ZIP de PC",
+  "timestamp": "2026-12-27T20:10:02Z",
   "count": 45,
   "tree": [
     {
       "path": "AMOC/WEBCLIENT/README.md",
       "mode": "100644",
       "type": "blob",
-      "sha": "0800788ce910ac3277d409b5083d2c32f6961d88",
-      "sha256": "8b6f56075aca844616636c3c1d038997b0210eb061f0191611f7a1f6091df4f8"
+      "sha": "1f0cc89e291212e2e91196e08027b4eee44aac01",
+      "sha256": "ac5d6c6d42aff9e0fa8e0e1f0b5cd23d65114704c25063fdf5b3b6b0f556b910"
     },
     {
       "path": "AMOC/WEBCLIENT/assets/archivos.css",
@@ -89,8 +89,8 @@
       "path": "AMOC/WEBCLIENT/descargar.php",
       "mode": "100644",
       "type": "blob",
-      "sha": "d23dee6699175d85e796be0faa2af2046d50131e",
-      "sha256": "c2c61f0f4a34867c1de7c3290cbbb69912bb3e7ab427a28dbea0af24fba7dc31"
+      "sha": "b125ab0d56c78aa14a60228f3e5eb8ed3704a713",
+      "sha256": "c49851a8cc7f339cee712bbf6c28f1b66292e0dc246eaafaa2dcaa309194a4a0"
     },
     {
       "path": "AMOC/WEBCLIENT/index.php",
@@ -250,8 +250,8 @@
       "path": "AMOC/WEBCLIENT/paneles/inicio.php",
       "mode": "100644",
       "type": "blob",
-      "sha": "7a2586298ea7536b1efacf51b441afdce0c2eaed",
-      "sha256": "f21252140ae478f37429025bbd51608ac4253a24695ea72e2b8c8047f18c0dc1"
+      "sha": "e93e436a425b070abfed28e68148288f1c2e7aa4",
+      "sha256": "71ba5976777eabb1e2e0943cf5c4f23ba8b0ff90256e8918891aee2fec9e182e"
     },
     {
       "path": "AMOC/WEBCLIENT/paneles/mando.php",
