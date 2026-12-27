@@ -3,9 +3,9 @@
   "repository": "mobatfb/archmoba-dev",
   "branch": "main",
   "prefix": "AMOC/WEBCLIENT/",
-  "sha": "a0c856a8e4392d6ad4014b977f7c348e5e2703fe",
-  "message": "AMOC: añadir anfitrión Linux con X11, Wayland, mando, cámara y voz al ZIP para PC",
-  "timestamp": "2026-12-27T16:05:38Z",
+  "sha": "f4fcaec144f466950ce54886972c37dbb862f49d",
+  "message": "AMOC: elegir el modelo desde el pie del chat web, recordar la selección y quitar el selector de PC",
+  "timestamp": "2026-12-27T19:17:42Z",
   "count": 45,
   "tree": [
     {
@@ -54,8 +54,8 @@
       "path": "AMOC/WEBCLIENT/assets/omni-ia.css",
       "mode": "100644",
       "type": "blob",
-      "sha": "e884e01819cfb2958d4cff6f74a7b173d1816998",
-      "sha256": "51cd52d5edcf07bac4d0dd0bbb6ff0d38c5d88d83c4df4e3a48f568483532385"
+      "sha": "834717e605653b058264c06ad7bd17efdc6da46c",
+      "sha256": "b801571671a10af2fbfe55dbcb63a14d63b3279ae5360280f50bbd4bf1b557a5"
     },
     {
       "path": "AMOC/WEBCLIENT/assets/oscuro.css",
@@ -96,8 +96,8 @@
       "path": "AMOC/WEBCLIENT/index.php",
       "mode": "100644",
       "type": "blob",
-      "sha": "8a5305e6ee048c7a2477badfc53d0ef58f80aac6",
-      "sha256": "9216b71a67f2f28705efcc5710d9b3e23a4132452ffe988daf4c8e4347eabd94"
+      "sha": "1dd740dea4db88609036220370122efb5d5c2a69",
+      "sha256": "4d2c4c27d9a7af333574705b680540748f3aca675589050f3b1e653a53517404"
     },
     {
       "path": "AMOC/WEBCLIENT/js/archivos.js",
@@ -124,8 +124,8 @@
       "path": "AMOC/WEBCLIENT/js/cliente.js",
       "mode": "100644",
       "type": "blob",
-      "sha": "b233d64bdcb7ca83dbf37facb00b2187ea879d2e",
-      "sha256": "ff2df5269818213f69458ac962980ebd35fde95ca14a800f3e7a9afeddd7ab41"
+      "sha": "e6c1708939deff083ae08e8a533dadada4be253c",
+      "sha256": "873baa81d51d80678ed89ea0cd8d2e5a768d1e399e4974c329b89d290264afb5"
     },
     {
       "path": "AMOC/WEBCLIENT/js/cuenta.js",
@@ -159,8 +159,8 @@
       "path": "AMOC/WEBCLIENT/js/omni-ia.js",
       "mode": "100644",
       "type": "blob",
-      "sha": "e4f9bc80d3f253af6aa16a3d48a5a0a0439abab2",
-      "sha256": "42f50001c7b08da6457815062ef636396db6a62a7503d57ffecefdb2ee4e4e97"
+      "sha": "caf1276991068a9e2a27c1266e0dd8c674e79544",
+      "sha256": "218adb5fcf3c286aa55608f2a120c8469a5b7a652ee2ebaef92c1fa795512328"
     },
     {
       "path": "AMOC/WEBCLIENT/js/pantalla.js",
@@ -271,8 +271,8 @@
       "path": "AMOC/WEBCLIENT/paneles/omni-ia.php",
       "mode": "100644",
       "type": "blob",
-      "sha": "6c75ea29d4a3c9e33c67c09c79fd15e417276d8f",
-      "sha256": "d39cb54f934f9bf6851d31b457bdc71ca20c98b3d5954ef4c197c645f85e4957"
+      "sha": "a51fcf63483eb05cdd6688833c0fb706ee8d1301",
+      "sha256": "1ee43670ffcb8ea350f69ef7b1c2644000725de9a4467cfaa71d253ac61d15c6"
     },
     {
       "path": "AMOC/WEBCLIENT/paneles/perfiles.php",
