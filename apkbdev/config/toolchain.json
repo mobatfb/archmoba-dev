@@ -7,6 +7,6 @@
   "build_tools": "35.0.0",
   "min_sdk": 26,
   "target_sdk": 33,
-  "default_project": "orbit-launcher",
+  "default_project": "colibri",
   "build_type": "debug"
 }

@@ -21,7 +21,7 @@ pueden incluir licencias o componentes específicos por plataforma.
 3. Define `JAVA_HOME` apuntando al JDK 17; `ANDROID_HOME` normalmente está en `%LOCALAPPDATA%\Android\Sdk`.
 4. Ejecuta `py -3 apkbdev/tools/prepare_sdk.py` para instalar platform 35 y Build Tools.
 5. Comprueba: `py -3 apkbdev/tools/doctor.py --strict`.
-6. Compila: `py -3 apkbdev/tools/build_apk.py --project orbit-launcher`.
+6. Compila: `py -3 apkbdev/tools/build_apk.py --project colibri`.
 
 Si `prepare_sdk.py` exige aceptar licencias, en una consola utiliza
 `sdkmanager --licenses`; acepta solo si estás conforme con los términos.

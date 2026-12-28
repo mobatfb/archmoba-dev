@@ -12,7 +12,7 @@ on:
         description: 'Nombre de carpeta dentro de apkbdev/projects'
         required: true
         type: string
-        default: 'orbit-launcher'
+        default: 'colibri'
 
 permissions:
   contents: write
@@ -22,7 +22,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
-      PROJECT_SLUG: ${{ github.event.inputs.project || 'orbit-launcher' }}
+      PROJECT_SLUG: ${{ github.event.inputs.project || 'colibri' }}
     steps:
       - name: Obtener repositorio
         uses: actions/checkout@v4
@@ -74,8 +74,8 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/orbit-orientation"
           javac -encoding UTF-8 -d "$RUNNER_TEMP/orbit-orientation" \
-            apkbdev/projects/orbit-launcher/app/src/main/java/com/archmoba/colibri/DockOrientation.java \
-            apkbdev/projects/orbit-launcher/app/src/main/java/com/archmoba/colibri/DockMotionPolicy.java \
+            apkbdev/projects/colibri/app/src/main/java/com/archmoba/colibri/DockOrientation.java \
+            apkbdev/projects/colibri/app/src/main/java/com/archmoba/colibri/DockMotionPolicy.java \
             apkbdev/tests/OrbitOrientationTest.java
           java -cp "$RUNNER_TEMP/orbit-orientation" com.archmoba.colibri.OrbitOrientationTest
 
@@ -83,7 +83,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/orbit-badges"
           javac -encoding UTF-8 -d "$RUNNER_TEMP/orbit-badges" \
-            apkbdev/projects/orbit-launcher/app/src/main/java/com/archmoba/colibri/BadgeFreshnessPolicy.java \
+            apkbdev/projects/colibri/app/src/main/java/com/archmoba/colibri/BadgeFreshnessPolicy.java \
             apkbdev/tests/BadgeFreshnessTest.java
           java -cp "$RUNNER_TEMP/orbit-badges" com.archmoba.colibri.BadgeFreshnessTest
 
@@ -99,12 +99,12 @@ jobs:
         run: python3 apkbdev/tools/build_apk.py --project "$PROJECT_SLUG"
 
       - name: Compilar y verificar COLIBRÍ AM
-        if: env.PROJECT_SLUG == 'orbit-launcher'
+        if: env.PROJECT_SLUG == 'colibri'
         shell: bash
         run: |
-          app=apkbdev/projects/orbit-launcher
+          app=apkbdev/projects/colibri
           gradle --no-daemon --project-dir "$app" :app:assembleCompat
-          apk=apkbdev/dist/orbit-launcher/Colibri-AM.apk
+          apk=apkbdev/dist/colibri/Colibri-AM.apk
           cp "$app/app/build/outputs/apk/compat/app-compat.apk" "$apk"
           tools="$ANDROID_HOME/build-tools/35.0.0"
           "$tools/zipalign" -c 4 "$apk"
@@ -130,9 +130,9 @@ jobs:
           FILE="apkbdev/dist/${PROJECT_SLUG}/${PROJECT_SLUG}-debug.apk"
           assets=("$FILE#${PROJECT_SLUG}-debug.apk")
           notes="APK debug de prueba. Proyecto: ${PROJECT_SLUG}. Construido desde APKBDEV con GitHub Actions."
-          if [[ "$PROJECT_SLUG" == orbit-launcher ]]; then
-            assets+=("apkbdev/dist/orbit-launcher/Colibri-AM.apk")
-            notes="Colibri-AM.apk se instala por separado y no admite depuración. orbit-launcher-debug.apk conserva el identificador original. Ambas APK están firmadas para pruebas."
+          if [[ "$PROJECT_SLUG" == colibri ]]; then
+            assets+=("apkbdev/dist/colibri/Colibri-AM.apk")
+            notes="Colibri-AM.apk se instala por separado y no admite depuración. colibri-debug.apk conserva el identificador original. Ambas APK están firmadas para pruebas."
           fi
           gh release create "$TAG" "${assets[@]}" \
             --repo "$GITHUB_REPOSITORY" \
@@ -142,6 +142,6 @@ jobs:
             --prerelease
 
       - name: Probar instalación de COLIBRÍ AM en Android 13
-        if: env.PROJECT_SLUG == 'orbit-launcher' && contains(github.event.head_commit.message, '[colibri-android13]')
+        if: env.PROJECT_SLUG == 'colibri' && contains(github.event.head_commit.message, '[colibri-android13]')
         timeout-minutes: 10
-        run: bash apkbdev/projects/orbit-launcher/ci_install_android13.sh
+        run: bash apkbdev/projects/colibri/ci_install_android13.sh

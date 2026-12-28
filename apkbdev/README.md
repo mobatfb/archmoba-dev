@@ -12,7 +12,7 @@ El entorno incluye herramientas, configuraciones y plantilla Android nativa Java
 | `tools/prepare_sdk.py` | Instalar componentes del SDK con `sdkmanager`. |
 | `tools/doctor.py` | Validar el entorno y las dependencias. |
 | `templates/native-java/` | Plantilla autónoma de nueva app Android. |
-| `projects/orbit-launcher/` | COLIBRÍ v0.21: puntos verdes automaticos que se apagan al abrir la app (permiso opcional de notificaciones) y dock glass al 55% con sensores optimizados. |
+| `projects/colibri/` | COLIBRÍ v0.21: puntos verdes automaticos que se apagan al abrir la app (permiso opcional de notificaciones) y dock glass al 55% con sensores optimizados. |
 | [`projects/watita/`](projects/watita/) | WATITA, proyecto Android nativo con ícono adaptable. |
 | `tests/` | Pruebas automáticas del generador. |
 | `docs/` | Guías de compilación, ambiente, CI y firma. |

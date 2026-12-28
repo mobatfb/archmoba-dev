@@ -29,7 +29,7 @@ done
 
 # Probar sin -t, sin reemplazar paquetes y sin conceder permisos automáticamente.
 pkg=com.archmoba.colibri.am
-apk=apkbdev/dist/orbit-launcher/Colibri-AM.apk
+apk=apkbdev/dist/colibri/Colibri-AM.apk
 "${device[@]}" install --no-streaming "$apk"
 "${device[@]}" shell pm path "$pkg"
 "${device[@]}" shell am start -W -a android.intent.action.MAIN \
