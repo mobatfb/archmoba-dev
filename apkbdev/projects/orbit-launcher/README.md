@@ -1,3 +1,13 @@
+# COLIBRÍ v0.35 — regreso del flotante al desbloquear
+
+El botón aparece de inmediato al abrir COLIBRÍ por primera vez con el móvil desbloqueado y el permiso de superposición concedido. Al apagar o bloquear la pantalla, el servicio conserva la notificación, detiene los sensores y retira el flotante. El botón regresa plegado en su posición guardada dos segundos después de que Android confirme el desbloqueo. Encender la pantalla y quedarse en el PIN no inicia la espera. Si vuelves a bloquear el teléfono, se cancela el regreso pendiente.
+
+El servicio sigue activo al retirar la tarea de recientes. Tras una pérdida del proceso o un reinicio del teléfono, solicita la recuperación si estaba activado y mantiene el permiso. Al recuperar el servicio con la pantalla ya desbloqueada, la espera empieza cuando el servicio vuelve a ejecutarse. El respaldo usa una alarma inexacta que no despierta el teléfono. Android puede retrasarla. La opción **Detener** desactiva la recuperación.
+
+Mantén pulsado el colibrí y entra en **Batería** para gestionar la optimización, los permisos y el diagnóstico local. El diagnóstico registra cuánto tardó en volver a añadirse la ventana. Si el fabricante restringe la actividad en segundo plano, los tiempos pueden variar.
+
+Para comprobar en el teléfono, bloquea con el panel abierto, enciende sin desbloquear y verifica que el botón siga oculto. Desbloquea y espera dos segundos. Repite bloqueando de nuevo antes de que termine la espera. Comprueba también el regreso al quitar la actividad de recientes y al reiniciar el móvil. La prueba de tiempos con reloj simulado está en `apkbdev/tests/UnlockGateTest.java`.
+
 # COLIBRÍ v0.34 — iconos propios y carpeta permanente
 
 - Desde Mis accesos, tocar ✎ en cualquier aplicación o enlace y seleccionar una imagen. Se copia como PNG de 96 × 96 con transparencia y sin depender de la URI original.

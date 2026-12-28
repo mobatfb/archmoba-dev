@@ -25,8 +25,8 @@ public final class RecoveryReceiver extends BroadcastReceiver {
     private static final String USER_START = "last_user_start";
     private static final String ACTION_ALARM = "com.archmoba.colibri.RECOVERY_ALARM";
     private static final int REQUEST = 2801;
-    private static final long LOCKED_DELAY = 60 * 1000L;
-    private static final long ACTIVE_DELAY = 15 * 60 * 1000L;
+    private static final long RECOVERY_DELAY = 60 * 1000L;
+    private static final long ROUTINE_DELAY = 5 * 60 * 1000L;
 
     private static SharedPreferences prefs(Context c) {
         return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
@@ -54,7 +54,7 @@ public final class RecoveryReceiver extends BroadcastReceiver {
         return new Intent(c, RecoveryReceiver.class).setAction(ACTION_ALARM);
     }
 
-    static void schedule(Context c, boolean locked) {
+    static void schedule(Context c, boolean priority) {
         if (!enabled(c)) return;
         try {
             AlarmManager alarms = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
@@ -63,7 +63,7 @@ public final class RecoveryReceiver extends BroadcastReceiver {
                     PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
             // ELAPSED_REALTIME no despierta al dispositivo. Android controla el plazo real.
             alarms.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME,
-                    SystemClock.elapsedRealtime() + (locked ? LOCKED_DELAY : ACTIVE_DELAY), pending);
+                    SystemClock.elapsedRealtime() + (priority ? RECOVERY_DELAY : ROUTINE_DELAY), pending);
         } catch (RuntimeException error) {
             Log.w("ColibriRecovery", "No se pudo programar respaldo", error);
         }

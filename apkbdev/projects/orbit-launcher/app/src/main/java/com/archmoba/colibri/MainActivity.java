@@ -137,6 +137,8 @@ public final class MainActivity extends Activity {
         String action = getIntent().getAction();
         if (!offeredFolder && !ColibriBackup.folderLinked(this)
                 && !getPreferences(MODE_PRIVATE).getBoolean("folder_offer_v34", false)) {
+            // La elección de una carpeta de copias es opcional y puede tardar.
+            if (Intent.ACTION_MAIN.equals(action)) command(DockService.ACTION_REFRESH);
             offeredFolder = true;
             getPreferences(MODE_PRIVATE).edit().putBoolean("folder_offer_v34", true).apply();
             new AlertDialog.Builder(this)
@@ -236,7 +238,7 @@ public final class MainActivity extends Activity {
                 "Prueba de respuesta (CPU activa 2 min)"
         };
         new AlertDialog.Builder(this)
-                .setTitle("Permanencia del flotante")
+                .setTitle("El flotante vuelve 2 s después de desbloquear")
                 .setItems(options, (d, which) -> {
                     if (which == 0) {
                         if (batteryExempt()) openAppInfo();
