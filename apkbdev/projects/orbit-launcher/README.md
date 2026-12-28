@@ -1,3 +1,9 @@
+# COLIBRÍ v0.35.1 — instalación independiente
+
+La edición **COLIBRÍ AM** usa `com.archmoba.colibri.am` y se instala como otra aplicación. Está compilada sin depuración y firmada para pruebas con los esquemas v1 y v2. No solicita permisos adicionales. Ábrela, concede el permiso de superposición y selecciona la carpeta de respaldo anterior o usa **Restaurar** para importar `COLIBRI-config.json`. Si hay dos ediciones, mantén activo un solo flotante.
+
+El compilador genera también la variante habitual `com.archmoba.colibri`. Los certificados de prueba del equipo de compilación pueden variar entre ejecuciones. Para una actualización sobre una instalación existente, Android requiere una firma compatible.
+
 # COLIBRÍ v0.35 — regreso del flotante al desbloquear
 
 El botón aparece de inmediato al abrir COLIBRÍ por primera vez con el móvil desbloqueado y el permiso de superposición concedido. Al apagar o bloquear la pantalla, el servicio conserva la notificación, detiene los sensores y retira el flotante. El botón regresa plegado en su posición guardada dos segundos después de que Android confirme el desbloqueo. Encender la pantalla y quedarse en el PIN no inicia la espera. Si vuelves a bloquear el teléfono, se cancela el regreso pendiente.

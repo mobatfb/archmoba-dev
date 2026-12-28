@@ -44,7 +44,8 @@ final class RuntimeDiagnostics {
     }
 
     static String report(Context c) {
-        StringBuilder out = new StringBuilder("COLIBRÍ v0.35.0\n");
+        StringBuilder out = new StringBuilder("COLIBRÍ v0.35.1 · ");
+        out.append(c.getPackageName()).append("\n");
         out.append(Build.MANUFACTURER).append(" ").append(Build.MODEL)
                 .append(" · Android ").append(Build.VERSION.RELEASE).append("\n");
         out.append("Estado: ").append(DockService.status()).append("\n");

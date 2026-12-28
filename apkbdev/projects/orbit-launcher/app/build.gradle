@@ -9,8 +9,23 @@ android {
         applicationId 'com.archmoba.colibri'
         minSdk 26
         targetSdk 33
-        versionCode 35
-        versionName '0.35.0'
+        versionCode 36
+        versionName '0.35.1'
+        resValue 'string', 'colibri_name', 'COLIBRÍ'
+    }
+    signingConfigs {
+        debug {
+            enableV1Signing = true
+            enableV2Signing = true
+        }
+    }
+    buildTypes {
+        compat {
+            applicationIdSuffix '.am'
+            resValue 'string', 'colibri_name', 'COLIBRÍ AM'
+            debuggable false
+            signingConfig signingConfigs.debug
+        }
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17

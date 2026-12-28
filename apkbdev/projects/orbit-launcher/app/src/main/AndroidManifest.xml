@@ -13,7 +13,7 @@
         </intent>
     </queries>
     <application
-        android:label="COLIBRÍ"
+        android:label="@string/colibri_name"
         android:icon="@drawable/colibri_icon"
         android:allowBackup="true"
         android:fullBackupContent="@xml/colibri_backup_rules"

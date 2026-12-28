@@ -98,6 +98,21 @@ jobs:
       - name: Compilar proyecto Android
         run: python3 apkbdev/tools/build_apk.py --project "$PROJECT_SLUG"
 
+      - name: Compilar y verificar COLIBRÍ AM
+        if: env.PROJECT_SLUG == 'orbit-launcher'
+        shell: bash
+        run: |
+          app=apkbdev/projects/orbit-launcher
+          gradle --no-daemon --project-dir "$app" :app:assembleCompat
+          apk=apkbdev/dist/orbit-launcher/Colibri-AM.apk
+          cp "$app/app/build/outputs/apk/compat/app-compat.apk" "$apk"
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          "$tools/zipalign" -c 4 "$apk"
+          "$tools/apksigner" verify --verbose --print-certs "$apk"
+          "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/colibri.txt"
+          grep -F "package: name='com.archmoba.colibri.am'" "$RUNNER_TEMP/colibri.txt"
+          if grep -q '^application-debuggable' "$RUNNER_TEMP/colibri.txt"; then exit 1; fi
+
       - name: Publicar APK como artefacto
         uses: actions/upload-artifact@v4
         with:
@@ -113,9 +128,20 @@ jobs:
         run: |
           TAG="apkbdev-${PROJECT_SLUG}-run-${GITHUB_RUN_NUMBER}"
           FILE="apkbdev/dist/${PROJECT_SLUG}/${PROJECT_SLUG}-debug.apk"
-          gh release create "$TAG" "$FILE#${PROJECT_SLUG}-debug.apk" \
+          assets=("$FILE#${PROJECT_SLUG}-debug.apk")
+          notes="APK debug de prueba. Proyecto: ${PROJECT_SLUG}. Construido desde APKBDEV con GitHub Actions."
+          if [[ "$PROJECT_SLUG" == orbit-launcher ]]; then
+            assets+=("apkbdev/dist/orbit-launcher/Colibri-AM.apk")
+            notes="Colibri-AM.apk se instala por separado y no admite depuración. orbit-launcher-debug.apk conserva el identificador original. Ambas APK están firmadas para pruebas."
+          fi
+          gh release create "$TAG" "${assets[@]}" \
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
             --title "APKBDEV ${PROJECT_SLUG} build ${GITHUB_RUN_NUMBER}" \
-            --notes "APK debug de prueba. Proyecto: ${PROJECT_SLUG}. Construido desde APKBDEV con GitHub Actions." \
+            --notes "$notes" \
             --prerelease
+
+      - name: Probar instalación de COLIBRÍ AM en Android 13
+        if: env.PROJECT_SLUG == 'orbit-launcher' && contains(github.event.head_commit.message, '[colibri-android13]')
+        timeout-minutes: 10
+        run: bash apkbdev/projects/orbit-launcher/ci_install_android13.sh
