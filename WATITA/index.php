@@ -575,7 +575,7 @@ html,body{overscroll-behavior:none}
   const player = video.parentElement;
   const cue = document.getElementById('swipeCue');
   const holdDelay = 250, tapTolerance = 14;
-  const swipeLabels = { left: '← Anterior', right: 'Siguiente →', up: '↑ Grabar', down: '↓ Actualizar' };
+  const swipeLabels = { left: '← Siguiente', right: 'Anterior →', up: '↑ Grabar', down: '↓ Actualizar' };
   let press = null, refreshing = false;
   function cancelPress() {
     if (press) clearTimeout(press.timer);
@@ -623,7 +623,7 @@ html,body{overscroll-behavior:none}
       });
     } else {
       // Partir del clip bajo el dedo incluso si terminó durante el gesto.
-      const target = (index + (dir === 'left' ? -1 : 1) + clips.length) % clips.length;
+      const target = (index + (dir === 'left' ? 1 : -1) + clips.length) % clips.length;
       if (target === current && !video.error) return;
       failed = 0;
       clearWave();
