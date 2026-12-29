@@ -132,7 +132,7 @@ html,body{overscroll-behavior:none}
 }
 </style>
 <link rel="stylesheet" href="assets/camara.css?v=2">
-<link rel="stylesheet" href="assets/perfil.css?v=2">
+<link rel="stylesheet" href="assets/perfil.css?v=4">
 <link rel="stylesheet" href="assets/recorte.css">
 </head>
 <body>
@@ -195,7 +195,7 @@ html,body{overscroll-behavior:none}
 </main>
 <dialog id="profile" aria-labelledby="profileTitle">
   <header><span>WATITA <small>DEMO</small></span><button id="closeProfile" aria-label="Cerrar"><span>×</span><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m11 5-7 7 7 7M4 12h16"/></svg></button>
-    <strong id="profileName"></strong><button id="logout" title="Cerrar sesión" aria-label="Cerrar sesión"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 4H4v16h6M9 12h12m-5-5 5 5-5 5"/></svg></button></header>
+    <div class="profileActions"><button id="editProfile" aria-label="Editar perfil" title="Editar perfil"><svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 16 17 3q2-2 4 2L8 19l-5 1zM15 5l4 4M3 23h17"/></svg></button><button id="findPeople" aria-label="Personas" title="Personas"><svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M1 21v-2c0-7 14-7 14 0v2zM15 5a4 4 0 0 1 0 7m2 3q6 0 6 6h-5"/></svg></button><button id="openMenu" aria-label="Menú" title="Menú"><svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h18M3 12h18M3 19h18"/></svg></button></div></header>
   <h1 id="profileTitle" tabindex="-1"></h1>
   <section id="signIn" hidden>
     <img src="assets/watita.webp" alt="" width="90" height="90">
@@ -205,22 +205,35 @@ html,body{overscroll-behavior:none}
   </section>
   <section id="accounts" hidden></section>
   <section id="myProfile" hidden>
-    <div class="identity"><b class="avatar"></b><strong></strong></div>
-    <div class="profileStats">
-      <div><b id="postCount">0</b>Videos</div>
-      <div><b id="favoriteCount">0</b>Favoritos</div>
-      <div><b id="postLikes">0</b>Me gusta</div>
+    <div class="identity">
+      <div class="details"><strong id="profileName"></strong><span id="handle"></span>
+        <div class="profileStats">
+          <button id="following"><b></b>Siguiendo</button>
+          <button id="followers"><b></b>Seguidores</button>
+          <div><b id="postLikes">0</b>Me gusta</div>
+        </div>
+      </div>
+      <button id="profilePhoto" aria-label="Cambiar foto de perfil"><b class="avatar"></b><span>+</span></button>
+      <input id="selectPhoto" type="file" accept="image/jpeg,image/webp,image/png" hidden>
     </div>
+    <button id="profileBio" aria-label="Editar biografía"></button>
     <nav aria-label="Mi perfil">
-      <button><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h16v16H4zM4 9h16M4 15h16M9 4v16M15 4v16"/></svg>Mis videos</button>
-      <button><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17l-6-4-6 4z"/></svg>Favoritos</button>
-      <button><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 10a7 7 0 0 1 14 0c0 4 2 5 2 7H3c0-2 2-3 2-7M9 20q3 3 6 0"/></svg>Actividad</button>
+      <button id="mine" aria-label="Mis videos" title="Mis videos"><svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3v7m7-7v7m7-7v7M5 14v7m7-7v7m7-7v7"/></svg></button><button id="recent" aria-label="Actividad reciente" title="Actividad reciente"><svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 6v6l4 2"/></svg></button><button id="saved" aria-label="Favoritos" title="Favoritos"><svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4z"/></svg></button><button id="liked" aria-label="Me gusta" title="Me gusta"><svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21C9 18 2 14 2 8a5 5 0 0 1 10-1A5 5 0 0 1 22 8c0 6-7 10-10 13z"/></svg></button>
     </nav>
     <div id="profileItems"></div>
+    <footer><button id="goHome" aria-label="Inicio" title="Inicio"><svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 10 9-8 9 8v11h-6v-7H9v7H3z"/></svg>Inicio</button><button id="friends" aria-label="Amigos" title="Amigos"><svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M1 21v-2c0-7 14-7 14 0v2zM15 5a4 4 0 0 1 0 7m2 3q6 0 6 6h-5"/></svg>Amigos</button><button id="create" aria-label="Crear" title="Crear"><svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v16M4 12h16"/></svg></button><button id="inbox" aria-label="Actividad" title="Actividad"><svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h18v14h-7l-5 4v-4H3zM8 11h8"/></svg>Actividad</button><button id="me" aria-label="Perfil" title="Perfil"><svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 7a5 5 0 1 1-10 0 5 5 0 1 1 10 0M3 22v-2c0-9 18-9 18 0v2z"/></svg>Perfil</button></footer>
+    <dialog id="profileSheet" aria-labelledby="sheetTitle">
+      <button id="dismissSheet" aria-label="Cerrar">×</button><h2 id="sheetTitle"></h2>
+      <form id="editForm" hidden><label>Nombre<input id="displayName" maxlength="30" required></label>
+        <label>Biografía<textarea id="bio" maxlength="140" rows="3"></textarea></label>
+        <button>Guardar cambios</button></form>
+      <div id="contactList" hidden></div>
+      <div id="userOptions" hidden><button id="changeDetails">Editar perfil</button><button id="changeAccount">Cambiar de cuenta</button><button id="logout">Cerrar sesión</button></div>
+    </dialog>
   </section>
   <small id="storageWarning" hidden>Sin almacenamiento disponible. Este perfil solo durará hasta que recargues.</small>
 </dialog>
-<script src="js/perfil.js?v=2"></script>
+<script src="js/perfil.js?v=4"></script>
 <script>
 (() => {
   const logo = document.querySelector('.brand img');
@@ -428,7 +441,7 @@ html,body{overscroll-behavior:none}
       profileOpen = false;
       if (clip && clips.includes(clip)) {
         failed = 0;
-        load(clips.indexOf(clip));
+        startAt(clip);
       } else if (resumeFeed && !video.ended && !video.error) play();
     }
   });
@@ -697,8 +710,8 @@ html,body{overscroll-behavior:none}
       });
     } else {
       // Partir del clip bajo el dedo incluso si terminó durante el gesto.
-      const target = (index + (dir === 'left' ? 1 : -1) + clips.length) % clips.length;
-      if (target === current && !video.error) return;
+      const target = index + (dir === 'left' ? 1 : -1);
+      if (target === position && !video.error) return;
       failed = 0;
       clearWave();
       load(target);
@@ -715,7 +728,7 @@ html,body{overscroll-behavior:none}
     player.setPointerCapture(event.pointerId);
     const point = press = {
       pointerId: event.pointerId, clientX: event.clientX, clientY: event.clientY,
-      clip: clips[current], index: current, start: event.timeStamp, dragged: false,
+      clip: clips[current], index: position, start: event.timeStamp, dragged: false,
       minX: Math.max(48, Math.min(76, player.clientWidth * .15)),
       minY: Math.max(68, Math.min(108, player.clientHeight * .13)),
       canReact: event.target === video && !video.paused && !video.ended && !video.error && video.readyState >= 2
@@ -778,8 +791,58 @@ html,body{overscroll-behavior:none}
     }
   });
 
+  // El catálogo es estable. El historial guarda la ruta real de cada gesto.
+  let order = [], position = 0, counted = false;
+  function appendRound() {
+    const batch = clips.slice();
+    for (let i = batch.length-1; i>0; --i) {
+      const j = Math.floor(Math.random()*(i+1));
+      [batch[i],batch[j]] = [batch[j],batch[i]];
+    }
+    let last = order[order.length-1];
+    if (!last) try { last = sessionStorage.getItem('watita.last'); } catch {}
+    if (batch.length>1 && batch[0] === last) {
+      const j = 1 + Math.floor(Math.random()*(batch.length-1));
+      [batch[0],batch[j]] = [batch[j],batch[0]];
+    }
+    // Si hay suficientes clips, tampoco repetir dentro de la siguiente ventana.
+    for (let n=0; batch.length >= 11 && n<10 && order.length; n++) {
+      const span = Math.min(10-n,batch.length-1-n);
+      if (!span) break;
+      const recent = order.slice(-span);
+      if (!recent.includes(batch[n])) continue;
+      const j = batch.findIndex((id,k)=>k>n && !recent.includes(id));
+      if (j>n) [batch[n],batch[j]]=[batch[j],batch[n]];
+    }
+    order.push(...batch);
+  }
+  function startAt(clip) {
+    order = [];
+    appendRound();
+    const i = order.indexOf(clip);
+    if (i>0) [order[0],order[i]] = [order[i],order[0]];
+    load(0);
+  }
+  function preload() {
+    if (!('serviceWorker' in navigator) || document.hidden || cameraActive || profileOpen ||
+        !navigator.serviceWorker.controller) return;
+    const next = [...new Set(order.slice(position+1,position+11))]
+      .filter(id=>id!==clips[current]).slice(0,10);
+    navigator.serviceWorker.controller.postMessage({type:'watita-next', now:clips[current], next});
+  }
+  if ('serviceWorker' in navigator && window.isSecureContext) {
+    navigator.serviceWorker.addEventListener('controllerchange',preload);
+    navigator.serviceWorker.register('./precarga.php',{type:'module',scope:'./'})
+      .catch(()=>{}); // La reproducción directa funciona también sin caché.
+    document.addEventListener('visibilitychange',preload);
+  }
   function load(index) {
-    current = (index + clips.length) % clips.length;
+    if (index < 0) { refreshPage(); return; }
+    if (index + Math.min(10,clips.length-1) >= order.length) appendRound();
+    position = index;
+    counted = false;
+    current = clips.indexOf(order[position]);
+    try { sessionStorage.setItem('watita.last', clips[current]); } catch {}
     hearts.textContent = '';
     if (likePulse) likePulse.cancel();
     renderLikes();
@@ -789,11 +852,19 @@ html,body{overscroll-behavior:none}
     video.load();
     play();
   }
-  video.addEventListener('playing', () => { failed = 0; message.hidden = true; });
-  video.addEventListener('ended', () => load(current + 1));
+  video.addEventListener('playing', () => {
+    failed = 0;
+    message.hidden = true;
+    if (!counted && !video.paused && video.readyState >= 2) {
+      counted = true;
+      profiles.view(clips[current]);
+      preload();
+    }
+  });
+  video.addEventListener('ended', () => load(position + 1));
   video.addEventListener('timeupdate', () => { progress.style.width = (Number.isFinite(video.duration) && video.duration > 0 ? video.currentTime / video.duration * 100 : 0) + '%'; });
-  video.addEventListener('error', () => { if (++failed < clips.length) load(current + 1); else showMessage('No se pudieron cargar los videos.'); });
-  retry.addEventListener('click', () => { failed = 0; if (video.error) load(current); else play(); });
+  video.addEventListener('error', () => { if (++failed < clips.length) load(position + 1); else showMessage('No se pudieron cargar los videos.'); });
+  retry.addEventListener('click', () => { failed = 0; if (video.error) load(position); else play(); });
   sound.addEventListener('click', () => { video.muted = !video.muted; sound.setAttribute('aria-pressed', String(!video.muted)); const label = video.muted ? 'Activar sonido' : 'Silenciar'; sound.setAttribute('aria-label', label); sound.title = label; });
   load(0);
 
@@ -824,7 +895,7 @@ html,body{overscroll-behavior:none}
           }
           failed = 0;
           resumeOnReturn = document.hidden;
-          load(0);
+          startAt(publishedClip);
           status.textContent = 'Video publicado';
           status.hidden = false;
           toastTimer = setTimeout(() => { status.hidden = true; }, 2100);

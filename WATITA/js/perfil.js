@@ -42,7 +42,9 @@ function setupProfiles(clips, feed) {
     h.events.splice(60);
   }
   function record(id, clip, kind) {
-    const h = historyFor(id), list = kind === 'post' ? h.videos : h.favorites;
+    const h = historyFor(id);
+    h.saved ||= [...h.favorites];
+    const list = kind === 'post' ? h.videos : h.favorites;
     const index = list.indexOf(clip);
     if (index >= 0) list.splice(index, 1);
     list.unshift(clip);
@@ -96,27 +98,30 @@ function setupProfiles(clips, feed) {
     if (cls) el.className = cls;
     return el;
   }
+  function views(clip) {
+    try { return Number(localStorage.getItem('watita.views.' + clip)) || 0; }
+    catch { return 0; }
+  }
   function render(tab) {
     const h = historyFor(current);
-    const lists = [h.videos, h.favorites, h.events].map(list =>
+    h.saved ||= [...h.favorites];
+    const lists = [h.videos, h.events, h.saved, h.favorites].map(list =>
       list.filter(e => clips.includes(typeof e === 'string' ? e : e.clip)));
     tabs.forEach((btn, i) => {
       btn.setAttribute('aria-pressed', String(i === tab));
-      btn.setAttribute('aria-label', btn.textContent.trim() + ', ' + lists[i].length);
+      btn.setAttribute('aria-label', btn.title + ', ' + lists[i].length);
     });
-    byId('postCount').textContent = lists[0].length;
-    byId('favoriteCount').textContent = lists[1].length;
     const owner = current;
     feed.countLikes(lists[0]).then(total => {
       if (owner === current) byId('postLikes').textContent = total.toLocaleString('es-EC');
     });
     items.replaceChildren();
-    items.className = tab === 2 ? 'timeline' : 'tiles';
-    if (tab === 2) items.append(node('h2','Actividad reciente'));
+    items.className = tab === 1 ? 'timeline' : 'tiles';
+    if (tab === 1) items.append(node('h2','Actividad reciente'));
     const list = lists[tab];
     if (!list.length) {
-      items.append(node('p', ['Tus videos publicados aparecerán aquí.', 'Los videos que te gusten aparecerán aquí.',
-        'Aquí verás tus publicaciones y los Me gusta que des.'][tab], 'empty'));
+      items.append(node('p', ['Tus videos publicados aparecerán aquí.', 'Aquí verás tus publicaciones y los Me gusta que des.',
+        'Guarda un video desde la pestaña de Me gusta.', 'Los videos que te gusten aparecerán aquí.'][tab], 'empty'));
       const explore = node('button', 'Explorar videos', 'explore');
       explore.onclick = () => close();
       items.append(explore);
@@ -126,10 +131,10 @@ function setupProfiles(clips, feed) {
     function more() {
       const end = Math.min(offset + 9, list.length);
       for (; offset < end; offset++) {
-        const entry = list[offset], clip = tab === 2 ? entry.clip : entry;
+        const entry = list[offset], clip = tab === 1 ? entry.clip : entry;
         const button = node('button');
         button.onclick = () => close(clip);
-        if (tab === 2) {
+        if (tab === 1) {
           const post = entry.kind === 'post';
           const action = entry.kind === 'received' && valid(entry.actor)
             ? 'A ' + people[entry.actor][0] + ' le gustó tu video' : 'Diste Me gusta';
@@ -143,9 +148,29 @@ function setupProfiles(clips, feed) {
           thumb.playsInline = true;
           thumb.preload = 'metadata';
           thumb.src = clip + '#t=0.1';
-          button.append(thumb, node('span', '', 'playMark'));
+          const counter = node('span', String(views(clip)), 'playMark');
+          button.setAttribute('aria-label', button.getAttribute('aria-label') + ', ' + counter.textContent + ' reproducciones locales');
+          button.append(thumb, counter);
         }
-        items.append(button);
+        if (tab === 2 || tab === 3) {
+          const tile = node('div', '', 'tile');
+          const bookmark = node('button','','mark');
+          bookmark.innerHTML = byId('saved').innerHTML;
+          function updateMark() {
+            const active = h.saved.includes(clip);
+            bookmark.setAttribute('aria-label', active ? 'Quitar de favoritos' : 'Guardar en favoritos');
+            bookmark.setAttribute('aria-pressed', String(active));
+          }
+          updateMark();
+          bookmark.onclick = () => {
+            if (h.saved.includes(clip)) h.saved = h.saved.filter(id => id !== clip);
+            else h.saved.unshift(clip);
+            save();
+            if (tab === 2) render(tab); else updateMark();
+          };
+          tile.append(button, bookmark);
+          items.append(tile);
+        } else items.append(button);
       }
       if (offset < list.length) {
         const next = node('button','Ver más','explore');
@@ -155,15 +180,94 @@ function setupProfiles(clips, feed) {
     }
     more();
   }
-  function showProfile() {
-    const [name, alias, initials] = people[current];
-    byId('profileName').textContent = name;
-    byId('postLikes').textContent = '0';
-    dialog.querySelector('.identity .avatar').textContent = initials;
-    dialog.querySelector('.identity strong').textContent = '@' + alias;
-    render(0);
-    page(2, 'Mi perfil, ' + name);
+  const sheet = byId('profileSheet');
+  const nameOf = id => data[id]?.name || people[id][0];
+  function identity() {
+    const h = historyFor(current);
+    h.following ||= [];
+    byId('profileName').textContent = nameOf(current);
+    byId('handle').textContent = '@' + people[current][1];
+    byId('profileBio').textContent = h.bio || '+ Añadir biografía';
+    byId('following').firstElementChild.textContent = h.following.length;
+    byId('followers').firstElementChild.textContent = Object.values(data).filter(p => p.following?.includes(current)).length;
+    const avatar = dialog.querySelector('.identity .avatar');
+    avatar.textContent = people[current][2];
+    if (h.photo?.startsWith('data:image/jpeg;base64,')) {
+      const image = node('img');
+      image.alt = '';
+      image.src = h.photo;
+      avatar.replaceChildren(image);
+    }
   }
+  function showProfile() {
+    identity();
+    byId('postLikes').textContent = '0';
+    render(0);
+    page(2, 'Mi perfil, ' + nameOf(current));
+  }
+  function section(id, heading) {
+    byId('sheetTitle').textContent = heading;
+    for (const key of ['editForm','contactList','userOptions']) byId(key).hidden = key !== id;
+    if (!sheet.open) sheet.showModal();
+  }
+  byId('dismissSheet').onclick = () => sheet.close();
+  byId('openMenu').onclick = () => section('userOptions','Mi cuenta');
+  byId('changeDetails').onclick = byId('profileBio').onclick = byId('editProfile').onclick = () => {
+    byId('displayName').value = nameOf(current);
+    byId('bio').value = historyFor(current).bio || '';
+    section('editForm','Editar perfil');
+  };
+  byId('editForm').onsubmit = event => {
+    event.preventDefault();
+    const h = historyFor(current);
+    h.name = byId('displayName').value.trim() || people[current][0];
+    h.bio = byId('bio').value.trim();
+    save(); identity(); sheet.close();
+  };
+  byId('profilePhoto').onclick = () => byId('selectPhoto').click();
+  byId('selectPhoto').onchange = async event => {
+    const file = event.target.files[0], owner = current;
+    if (!file) return;
+    event.target.value = '';
+    try {
+      const picture = await createImageBitmap(file);
+      const canvas = document.createElement('canvas'), side = Math.min(picture.width,picture.height);
+      canvas.width = canvas.height = 240;
+      canvas.getContext('2d').drawImage(picture,(picture.width-side)/2,(picture.height-side)/2,side,side,0,0,240,240);
+      picture.close();
+      historyFor(owner).photo = canvas.toDataURL('image/jpeg',.86);
+      save();
+      if (owner === current) identity();
+    } catch { byId('profileBio').textContent = 'No se pudo abrir la foto. Elige otra imagen.'; }
+  };
+  function contacts(mode) {
+    const list = byId('contactList'), h = historyFor(current);
+    list.replaceChildren();
+    for (const id of Object.keys(people)) {
+      if (id === current) continue;
+      const following = h.following.includes(id);
+      if (mode === 'Siguiendo' && !following) continue;
+      if (mode === 'Seguidores' && !data[id]?.following?.includes(current)) continue;
+      const row = node('div'), action = node('button', following ? 'Dejar de seguir' : 'Seguir');
+      action.onclick = () => {
+        if (following) h.following = h.following.filter(v=>v!==id);
+        else h.following.push(id);
+        save(); identity(); contacts(mode);
+      };
+      row.append(node('span',nameOf(id)),action);
+      list.append(row);
+    }
+    if (!list.childElementCount) list.append(node('p','Aún no hay cuentas aquí.'));
+    section('contactList',mode);
+  }
+  byId('following').onclick = () => contacts('Siguiendo');
+  byId('followers').onclick = () => contacts('Seguidores');
+  byId('friends').onclick = byId('findPeople').onclick = () => contacts('Personas de prueba');
+  byId('goHome').onclick = () => close();
+  byId('me').onclick = () => {render(0);dialog.scrollTop=0;};
+  byId('inbox').onclick = () => {render(1);dialog.scrollTop=0;};
+  byId('create').onclick = () => { close(); byId('shutter').click(); };
+  byId('changeAccount').onclick = () => {sheet.close();page(1,'Elige una cuenta');};
   for (const [id, [name, alias, initials, domain]] of Object.entries(people)) {
     const button = node('button'), label = node('span', name);
     label.append(node('small', alias + '@' + domain));
@@ -190,7 +294,7 @@ function setupProfiles(clips, feed) {
     else enter();
   };
   byId('chooseAccount').onclick = () => page(1, pending ? 'Publicar como…' : 'Elige una cuenta');
-  byId('logout').onclick = () => { current = ''; save(); icon(); close(); };
+  byId('logout').onclick = () => { sheet.close(); current = ''; save(); icon(); close(); };
   byId('closeProfile').onclick = () => close();
   dialog.addEventListener('cancel', e => { e.preventDefault(); close(); });
   dialog.onclick = e => {
@@ -201,6 +305,9 @@ function setupProfiles(clips, feed) {
   icon();
   return {
     isOpen: () => dialog.open,
+    view(clip) {
+      try { localStorage.setItem('watita.views.' + clip, String(views(clip) + 1)); } catch {}
+    },
     like(clip) { if (current) record(current, clip, 'like'); },
     publish(id, clip) { record(id, clip, 'post'); },
     author(take) {
