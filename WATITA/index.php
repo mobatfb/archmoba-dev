@@ -16,6 +16,10 @@
   width:100%;
   height:auto;
   background:#000;
+  touch-action:pinch-zoom;
+  -webkit-touch-callout:none;
+  -webkit-user-select:none;
+  user-select:none;
 }.shade{position:absolute;inset:0;pointer-events:none;background:linear-gradient(180deg,rgba(0,0,0,.55),transparent 22%,transparent 72%,rgba(0,0,0,.6))}
 #vortex{position:absolute;pointer-events:none}
 .top{
@@ -65,6 +69,8 @@
     @keyframes logo-glint{to{background-position:0% 50%}}
   }
 }
+video.held ~ .top .brand.ready,
+video.held ~ .top .brand.ready::after{animation-play-state:paused}
 button{border:1px solid #ffffff50;border-radius:50%;background:#171b19a8;color:white;width:44px;height:44px;font-size:1.2rem;cursor:pointer;backdrop-filter:blur(8px)}button:focus-visible{outline:3px solid #b6ff72;outline-offset:2px}.bottom{position:absolute;bottom:0;left:0;right:0}.progress{width:100%;height:4px;background:#ffffff55;overflow:hidden}.progress span{display:block;width:0;height:100%;background:#a7f773}.nav{display:flex;align-items:center;justify-content:center;gap:18px;margin-top:16px}.nav button{width:48px;height:48px}.message{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);text-align:center;width:min(80%,320px);padding:16px;border-radius:16px;background:#111d;color:#fff}.message button{width:auto;height:auto;padding:10px 16px;border-radius:20px;font-size:1rem;margin-top:10px}[hidden]{display:none!important}
 </style>
 </head>
@@ -201,16 +207,21 @@ button{border:1px solid #ffffff50;border-radius:50%;background:#171b19a8;color:w
       gl.uniform1f(inset, 1.5 / pixels);
       crop = [(x-left)/scale, (y-top)/scale, side/scale, side/scale, 0, 0, pixels, pixels];
     }
-    const start = performance.now();
+    // El reloj del remolino avanza solo mientras se presentan fotogramas.
+    let elapsed = 0, lastFrame = null;
     const useFrames = typeof video.requestVideoFrameCallback === 'function' &&
       typeof video.cancelVideoFrameCallback === 'function';
     let pending = null;
-    function hide() {
-      canvas.hidden = true;
+    function freezeVortex() {
+      lastFrame = null;
       if (pending === null) return;
       if (useFrames) video.cancelVideoFrameCallback(pending);
       else cancelAnimationFrame(pending);
       pending = null;
+    }
+    function hide() {
+      freezeVortex();
+      canvas.hidden = true;
     }
     function schedule() {
       if (pending !== null || document.hidden || motion.matches || video.paused || video.ended) return;
@@ -224,7 +235,8 @@ button{border:1px solid #ffffff50;border-radius:50%;background:#171b19a8;color:w
         ctx.drawImage(video, ...crop);
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, patch);
         // Repetir la fase de ambas ondas sin perder precisión en sesiones largas.
-        const elapsed = Math.max(0, (now - start) / 1000);
+        if (lastFrame !== null) elapsed += Math.max(0, now - lastFrame) / 1000;
+        lastFrame = now;
         gl.uniform1f(time, elapsed < 2 ? elapsed : 2 + (elapsed - 2) % (20 * Math.PI / 3));
         gl.drawArrays(gl.TRIANGLES, 0, 3);
         canvas.hidden = false;
@@ -245,8 +257,10 @@ button{border:1px solid #ffffff50;border-radius:50%;background:#171b19a8;color:w
     window.addEventListener('resize', refresh);
     document.addEventListener('visibilitychange', refresh);
     if (motion.addEventListener) motion.addEventListener('change', refresh);
-    for (const event of ['loadedmetadata', 'playing', 'resize']) video.addEventListener(event, refresh);
-    for (const event of ['emptied', 'error', 'ended', 'pause']) video.addEventListener(event, hide);
+    video.addEventListener('pause', freezeVortex);
+    video.addEventListener('playing', () => crop ? schedule() : refresh());
+    for (const event of ['loadedmetadata', 'resize']) video.addEventListener(event, refresh);
+    for (const event of ['emptied', 'error', 'ended']) video.addEventListener(event, hide);
     refresh();
   }
 
@@ -255,11 +269,50 @@ button{border:1px solid #ffffff50;border-radius:50%;background:#171b19a8;color:w
   const messageText = document.getElementById('messageText'), retry = document.getElementById('retry');
   const sound = document.getElementById('sound'), progress = document.getElementById('progress');
   let current = 0, failed = 0;
+  let heldBy = null, resumeOnReturn = false;
   function showMessage(text) { messageText.textContent = text; message.hidden = false; }
   function play() {
+    if (heldBy !== null || resumeOnReturn) return;
     const attempt = video.play();
-    if (attempt && typeof attempt.catch === 'function') attempt.catch(() => showMessage('Toca para iniciar el video.'));
+    if (attempt) attempt.catch(error => {
+      if (error.name !== 'AbortError' && video.paused && !video.error && heldBy === null)
+        showMessage('Toca para iniciar el video.');
+    });
   }
+  // Capturar el gesto sobre el video permite soltar fuera del cuadro.
+  video.addEventListener('pointerdown', event => {
+    if (!event.isPrimary || event.button !== 0 || heldBy !== null ||
+        video.paused || video.ended || video.error) return;
+    video.setPointerCapture(event.pointerId);
+    heldBy = event.pointerId;
+    video.classList.add('held');
+    video.pause();
+  });
+  function releaseHold() {
+    if (heldBy === null) return;
+    heldBy = null;
+    video.classList.remove('held');
+    if (video.error || video.ended) return;
+    if (document.hidden) resumeOnReturn = true;
+    else play();
+  }
+  for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+    video.addEventListener(name, event => {
+      if (event.pointerId === heldBy) releaseHold();
+    });
+  }
+  video.addEventListener('contextmenu', event => {
+    if (heldBy !== null || event.pointerType === 'touch') event.preventDefault();
+  });
+  window.addEventListener('blur', releaseHold);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) releaseHold();
+    else if (resumeOnReturn) {
+      resumeOnReturn = false;
+      if (!video.error && !video.ended) play();
+    }
+  });
+
   function load(index) {
     current = (index + clips.length) % clips.length;
     progress.style.width = '0%';
