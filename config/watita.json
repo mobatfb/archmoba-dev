@@ -1,0 +1,8 @@
+{
+  "app": "WATITA",
+  "version": "1.0",
+  "api_url": "https://api.isupol.edu.ec/",
+  "url_webview": "https://isupol.edu.ec/bpdevtest/watita/",
+  "update_url": "https://raw.githubusercontent.com/mobatfb/archmoba-dev/main/WATITA/",
+  "maintenance": false
+}
