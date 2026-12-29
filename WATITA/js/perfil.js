@@ -66,6 +66,8 @@ function setupProfiles(clips, feed) {
   }
   function page(n, heading) {
     pages.forEach((p, i) => p.hidden = i !== n);
+    dialog.classList.toggle('fullProfile', n === 2);
+    byId('closeProfile').setAttribute('aria-label', n === 2 ? 'Volver a los videos' : 'Cerrar');
     title.textContent = heading;
     if (!dialog.open) dialog.showModal();
     dialog.scrollTop = 0;
@@ -100,7 +102,13 @@ function setupProfiles(clips, feed) {
       list.filter(e => clips.includes(typeof e === 'string' ? e : e.clip)));
     tabs.forEach((btn, i) => {
       btn.setAttribute('aria-pressed', String(i === tab));
-      btn.textContent = ['Mis videos', 'Favoritos', 'Actividad'][i] + ' · ' + lists[i].length;
+      btn.setAttribute('aria-label', btn.textContent.trim() + ', ' + lists[i].length);
+    });
+    byId('postCount').textContent = lists[0].length;
+    byId('favoriteCount').textContent = lists[1].length;
+    const owner = current;
+    feed.countLikes(lists[0]).then(total => {
+      if (owner === current) byId('postLikes').textContent = total.toLocaleString('es-EC');
     });
     items.replaceChildren();
     items.className = tab === 2 ? 'timeline' : 'tiles';
@@ -135,7 +143,7 @@ function setupProfiles(clips, feed) {
           thumb.playsInline = true;
           thumb.preload = 'metadata';
           thumb.src = clip + '#t=0.1';
-          button.append(thumb, node('span','▶︎'));
+          button.append(thumb, node('span', '', 'playMark'));
         }
         items.append(button);
       }
@@ -148,12 +156,13 @@ function setupProfiles(clips, feed) {
     more();
   }
   function showProfile() {
-    const [, alias, initials, domain] = people[current];
+    const [name, alias, initials] = people[current];
+    byId('profileName').textContent = name;
+    byId('postLikes').textContent = '0';
     dialog.querySelector('.identity .avatar').textContent = initials;
     dialog.querySelector('.identity strong').textContent = '@' + alias;
-    dialog.querySelector('.identity small').textContent = alias + '@' + domain;
     render(0);
-    page(2, 'Mi perfil');
+    page(2, 'Mi perfil, ' + name);
   }
   for (const [id, [name, alias, initials, domain]] of Object.entries(people)) {
     const button = node('button'), label = node('span', name);
@@ -168,7 +177,12 @@ function setupProfiles(clips, feed) {
     };
     pages[1].append(button);
   }
-  tabs.forEach((btn, i) => btn.onclick = () => render(i));
+  tabs.forEach((btn, i) => btn.onclick = () => {
+    const position = Math.max(0, tabs[0].parentElement.getBoundingClientRect().top -
+      dialog.querySelector('header').getBoundingClientRect().bottom);
+    render(i);
+    if (position < 1) dialog.scrollTop = Math.max(0, tabs[0].parentElement.offsetTop - dialog.querySelector('header').offsetHeight);
+  });
   account.onclick = () => {
     if (dialog.open) return;
     feed.pause();

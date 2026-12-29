@@ -132,7 +132,7 @@ html,body{overscroll-behavior:none}
 }
 </style>
 <link rel="stylesheet" href="assets/camara.css?v=2">
-<link rel="stylesheet" href="assets/perfil.css">
+<link rel="stylesheet" href="assets/perfil.css?v=2">
 <link rel="stylesheet" href="assets/recorte.css">
 </head>
 <body>
@@ -194,7 +194,8 @@ html,body{overscroll-behavior:none}
 <button id="shutter" type="button" aria-label="Abrir cámara" aria-controls="cameraPanel" aria-expanded="false" hidden></button>
 </main>
 <dialog id="profile" aria-labelledby="profileTitle">
-  <header><span>WATITA <small>DEMO</small></span><button id="closeProfile" aria-label="Cerrar">×</button></header>
+  <header><span>WATITA <small>DEMO</small></span><button id="closeProfile" aria-label="Cerrar"><span>×</span><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m11 5-7 7 7 7M4 12h16"/></svg></button>
+    <strong id="profileName"></strong><button id="logout" title="Cerrar sesión" aria-label="Cerrar sesión"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 4H4v16h6M9 12h12m-5-5 5 5-5 5"/></svg></button></header>
   <h1 id="profileTitle" tabindex="-1"></h1>
   <section id="signIn" hidden>
     <img src="assets/watita.webp" alt="" width="90" height="90">
@@ -204,13 +205,22 @@ html,body{overscroll-behavior:none}
   </section>
   <section id="accounts" hidden></section>
   <section id="myProfile" hidden>
-    <div class="identity"><b class="avatar"></b><div><strong></strong><small></small></div><button id="logout">Salir</button></div>
-    <nav aria-label="Mi perfil"><button>Mis videos</button><button>Favoritos</button><button>Actividad</button></nav>
+    <div class="identity"><b class="avatar"></b><strong></strong></div>
+    <div class="profileStats">
+      <div><b id="postCount">0</b>Videos</div>
+      <div><b id="favoriteCount">0</b>Favoritos</div>
+      <div><b id="postLikes">0</b>Me gusta</div>
+    </div>
+    <nav aria-label="Mi perfil">
+      <button><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h16v16H4zM4 9h16M4 15h16M9 4v16M15 4v16"/></svg>Mis videos</button>
+      <button><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17l-6-4-6 4z"/></svg>Favoritos</button>
+      <button><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 10a7 7 0 0 1 14 0c0 4 2 5 2 7H3c0-2 2-3 2-7M9 20q3 3 6 0"/></svg>Actividad</button>
+    </nav>
     <div id="profileItems"></div>
   </section>
   <small id="storageWarning" hidden>Sin almacenamiento disponible. Este perfil solo durará hasta que recargues.</small>
 </dialog>
-<script src="js/perfil.js"></script>
+<script src="js/perfil.js?v=2"></script>
 <script>
 (() => {
   const logo = document.querySelector('.brand img');
@@ -403,6 +413,10 @@ html,body{overscroll-behavior:none}
   let heldBy = null, resumeOnReturn = false;
   let profileOpen = false, resumeFeed = false;
   const profiles = setupProfiles(clips, {
+    async countLikes(ids) {
+      await likesReady;
+      return ids.reduce((sum, id) => sum + (likes.get(id)?.total || 0), 0);
+    },
     pause() {
       profileOpen = true;
       resumeFeed = !video.paused || heldBy !== null || resumeOnReturn;
