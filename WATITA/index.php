@@ -12,7 +12,11 @@ require_once __DIR__ . '/php/publicaciones.php';
 <title>WATITA</title>
 <link rel="icon" type="image/webp" href="assets/watita.webp">
 <style>
-*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;height:100dvh;background:#101912;color:#fff;font-family:system-ui,-apple-system,sans-serif}body{display:flex;justify-content:center;overflow:hidden}.player{position:relative;width:100%;max-width:580px;height:100%;overflow:hidden;background:#000}#video{
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;height:100dvh;background:#101912;color:#fff;font-family:system-ui,-apple-system,sans-serif}body{display:flex;justify-content:center;overflow:hidden}.player{position:relative;width:100%;max-width:580px;height:100%;overflow:hidden;background:#000}
+.player.starting{background:radial-gradient(ellipse at center,#213226,#0b1110 75%)}
+.feedClip:not(#video),.starting .feedClip{opacity:0;pointer-events:none}
+#clipStill{pointer-events:none}
+.feedClip,#clipStill{
   position:absolute;
   left:0;
   top:50%;
@@ -136,8 +140,10 @@ html,body{overscroll-behavior:none}
 <link rel="stylesheet" href="assets/recorte.css">
 </head>
 <body>
-<main class="player" aria-label="Videos de WATITA">
-<video id="video" playsinline muted preload="auto"></video>
+<main class="player starting" aria-label="Videos de WATITA">
+<video id="video" class="feedClip" playsinline muted preload="auto" poster="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"></video>
+<video class="feedClip" aria-hidden="true" playsinline muted preload="metadata" poster="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"></video>
+<canvas id="clipStill" hidden aria-hidden="true"></canvas>
 <canvas id="touchWave" aria-hidden="true" hidden></canvas>
 <canvas id="vortex" aria-hidden="true" hidden></canvas>
 <div class="shade"></div>
@@ -248,14 +254,14 @@ html,body{overscroll-behavior:none}
     requestAnimationFrame(() => {
       const brand = logo.parentElement;
       brand.classList.add('ready');
-      startVortex(video, brand);
+      startVortex(brand);
     });
   }
   if (logo.complete) revealLogo();
   else logo.addEventListener('load', revealLogo, { once: true });
 
   // Refractar solo el área del video que rodea al emblema.
-  function startVortex(video, brand) {
+  function startVortex(brand) {
     const canvas = document.getElementById('vortex');
     const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
     if (motion.matches) return;
@@ -400,16 +406,19 @@ html,body{overscroll-behavior:none}
     if (window.ResizeObserver) {
       const observer = new ResizeObserver(refresh);
       observer.observe(video.parentElement);
-      observer.observe(video);
+      for (const media of players) observer.observe(media);
       observer.observe(brand);
     }
     window.addEventListener('resize', refresh);
     document.addEventListener('visibilitychange', refresh);
     if (motion.addEventListener) motion.addEventListener('change', refresh);
-    video.addEventListener('pause', freezeVortex);
-    video.addEventListener('playing', () => crop ? schedule() : refresh());
-    for (const event of ['loadedmetadata', 'resize']) video.addEventListener(event, refresh);
-    for (const event of ['emptied', 'error', 'ended']) video.addEventListener(event, hide);
+    for (const media of players) {
+      media.addEventListener('pause', () => { if (media === video) freezeVortex(); });
+      media.addEventListener('playing', () => { if (media === video) schedule(); });
+      media.addEventListener('resize', () => { if (media === video) refresh(); });
+    }
+    player.addEventListener('beforeclip', hide);
+    player.addEventListener('afterclip', refresh);
     refresh();
   }
 
@@ -417,7 +426,10 @@ html,body{overscroll-behavior:none}
     ...<?= json_encode($published, JSON_UNESCAPED_SLASHES | JSON_HEX_TAG) ?>,
     'assets/velero.mp4', 'assets/cielo.mp4', 'assets/jaguar.mp4', 'assets/taxi.mp4'
   ];
-  const video = document.getElementById('video'), message = document.getElementById('message');
+  const players = [...document.querySelectorAll('.feedClip')];
+  let [video, standby] = players;
+  let pendingClip = null, muted = true, warmTimer;
+  const message = document.getElementById('message');
   const messageText = document.getElementById('messageText'), retry = document.getElementById('retry');
   const sound = document.getElementById('sound'), progress = document.getElementById('progress');
   let current = 0, failed = 0, cameraActive = false;
@@ -430,9 +442,9 @@ html,body{overscroll-behavior:none}
     },
     pause() {
       profileOpen = true;
-      resumeFeed = !video.paused || heldBy !== null || resumeOnReturn;
+      resumeFeed = !!pendingClip || !video.paused || heldBy !== null || resumeOnReturn;
       releaseHold();
-      video.pause();
+      pauseFeed();
       clearWave();
     },
     resume(clip) {
@@ -440,16 +452,27 @@ html,body{overscroll-behavior:none}
       if (clip && clips.includes(clip)) {
         failed = 0;
         startAt(clip);
-      } else if (resumeFeed && !video.ended && !video.error) play();
+      } else if (resumeFeed && (pendingClip || (!video.ended && !video.error))) play();
     }
   });
   function showMessage(text) { messageText.textContent = text; message.hidden = false; }
+  function pauseFeed() {
+    clearTimeout(warmTimer);
+    for (const media of players) media.pause();
+  }
   function play() {
-    if (profileOpen || cameraActive || heldBy !== null || resumeOnReturn) return;
-    const attempt = video.play();
-    if (attempt) attempt.catch(error => {
-      if (error.name !== 'AbortError' && video.paused && !video.error && heldBy === null)
-        showMessage('Toca para iniciar el video.');
+    if (profileOpen || cameraActive || heldBy !== null || resumeOnReturn || document.hidden) return;
+    const request = pendingClip;
+    const media = request ? request.media : video;
+    if (request) watchFrame(request);
+    media.muted = muted;
+    media.play()?.catch(error => {
+      if (request !== pendingClip || error.name === 'AbortError' || !media.paused || media.error ||
+          profileOpen || cameraActive || heldBy !== null || document.hidden) return;
+      if (error.name === 'NotAllowedError' && !media.muted) {
+        setMuted(true);
+        play();
+      } else showMessage('Toca para iniciar el video.');
     });
   }
   // Una onda breve en la parte visible del video, por debajo del aro y los controles.
@@ -515,7 +538,7 @@ html,body{overscroll-behavior:none}
     }
     waveFrame = requestAnimationFrame(drawWave);
   }
-  video.addEventListener('emptied', clearWave);
+  for (const media of players) media.addEventListener('emptied', () => { if (media === video) clearWave(); });
   window.addEventListener('resize', clearWave);
   document.addEventListener('visibilitychange', clearWave);
 
@@ -649,7 +672,7 @@ html,body{overscroll-behavior:none}
     }
   }
   likeButton.addEventListener('click', event => {
-    if (video.readyState < 2 || video.error || !message.hidden) return;
+    if (pendingClip || video.readyState < 2 || video.error || !message.hidden) return;
     const box = heartIcon.getBoundingClientRect();
     addLike(clips[current], event.detail ? event.clientX : box.left + box.width/2,
       event.detail ? event.clientY : box.top + box.height/2);
@@ -729,7 +752,7 @@ html,body{overscroll-behavior:none}
       clip: clips[current], index: position, start: event.timeStamp, dragged: false,
       minX: Math.max(48, Math.min(76, player.clientWidth * .15)),
       minY: Math.max(68, Math.min(108, player.clientHeight * .13)),
-      canReact: event.target === video && !video.paused && !video.ended && !video.error && video.readyState >= 2
+      canReact: !pendingClip && event.target === video && !video.paused && !video.ended && !video.error && video.readyState >= 2
     };
     if (!point.canReact) return;
     point.timer = setTimeout(() => {
@@ -782,15 +805,20 @@ html,body{overscroll-behavior:none}
   });
   window.addEventListener('blur', releaseHold);
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) releaseHold();
-    else if (resumeOnReturn) {
+    if (document.hidden) {
+      releaseHold();
+      if (pendingClip || !video.paused) {
+        resumeOnReturn = true;
+        pauseFeed();
+      }
+    } else if (resumeOnReturn) {
       resumeOnReturn = false;
-      if (!video.error && !video.ended) play();
+      if (pendingClip || (!video.error && !video.ended)) play();
     }
   });
 
   // El catálogo es estable. El historial guarda la ruta real de cada gesto.
-  let order = [], position = 0, counted = false;
+  let order = [], position = 0;
   function appendRound() {
     const batch = clips.slice();
     for (let i = batch.length-1; i>0; --i) {
@@ -822,7 +850,7 @@ html,body{overscroll-behavior:none}
     load(0);
   }
   function preload() {
-    if (!('serviceWorker' in navigator) || document.hidden || cameraActive || profileOpen ||
+    if (pendingClip || !('serviceWorker' in navigator) || document.hidden || cameraActive || profileOpen ||
         !navigator.serviceWorker.controller) return;
     const next = [...new Set(order.slice(position+1,position+11))]
       .filter(id=>id!==clips[current]).slice(0,10);
@@ -834,36 +862,155 @@ html,body{overscroll-behavior:none}
       .catch(()=>{}); // La reproducción directa funciona también sin caché.
     document.addEventListener('visibilitychange',preload);
   }
-  function load(index) {
-    if (index < 0) { refreshPage(); return; }
-    if (index + Math.min(10,clips.length-1) >= order.length) appendRound();
-    position = index;
-    counted = false;
-    current = clips.indexOf(order[position]);
-    try { sessionStorage.setItem('watita.last', clips[current]); } catch {}
+  // El elemento visible conserva su imagen. Solo se cambia la fuente del otro.
+  const still = document.getElementById('clipStill');
+  function keepPicture() {
+    if (!still.hidden || player.classList.contains('starting') || video.readyState < 2 || !video.videoWidth) return;
+    // Si Android recicla la superficie de video, la última imagen sigue en el lienzo.
+    try {
+      const scale = Math.min(1, 1600 / Math.max(video.videoWidth, video.videoHeight));
+      still.width = Math.round(video.videoWidth * scale);
+      still.height = Math.round(video.videoHeight * scale);
+      still.getContext('2d').drawImage(video, 0, 0, still.width, still.height);
+      still.hidden = false;
+    } catch { still.hidden = true; }
+  }
+  function prepare(media, clip, priority) {
+    media.preload = priority;
+    if (media.getAttribute('src') === clip && !media.error && !media.ended) {
+      if (priority === 'auto' && media.currentTime > 0) media.currentTime = 0;
+      return;
+    }
+    media.pause();
+    media.muted = true;
+    media.src = clip;
+    media.load();
+  }
+  function warmNext() {
+    clearTimeout(warmTimer);
+    if (position + 1 >= order.length || pendingClip || cameraActive || profileOpen || document.hidden) return;
+    // Dar prioridad al video en reproducción y reutilizar la precarga por rangos.
+    warmTimer = setTimeout(() => {
+      if (pendingClip || cameraActive || profileOpen || document.hidden || video.paused) return;
+      prepare(standby, order[position + 1], 'metadata');
+    }, 450);
+  }
+  function cancelPending() {
+    const request = pendingClip;
+    if (!request) return;
+    pendingClip = null;
+    clearTimeout(request.timer);
+    if (request.frame != null) request.media.cancelVideoFrameCallback?.(request.frame);
+    request.media.pause();
+    request.media.muted = true;
+  }
+  function watchFrame(request) {
+    const media = request.media;
+    if (request.frame != null || !media.requestVideoFrameCallback) return;
+    request.frame = media.requestVideoFrameCallback(() => {
+      request.frame = null;
+      if (pendingClip === request) present(request);
+    });
+  }
+  function present(request) {
+    const media = request.media;
+    if (pendingClip !== request || media.paused || media.error || media.seeking ||
+        media.readyState < 2 || !media.videoWidth || document.hidden || profileOpen || cameraActive) return;
+    clearTimeout(request.timer);
+    if (request.frame != null) media.cancelVideoFrameCallback?.(request.frame);
+    pendingClip = null;
+    player.dispatchEvent(new Event('beforeclip'));
+    video.removeAttribute('id');
+    video.setAttribute('aria-hidden', 'true');
+    video.muted = true;
+    standby = video;
+    video = media;
+    video.id = 'video';
+    video.removeAttribute('aria-hidden');
+    player.classList.remove('starting');
+    still.hidden = true;
+    current = clips.indexOf(request.clip);
+    failed = 0;
+    try { sessionStorage.setItem('watita.last', request.clip); } catch {}
+    clearWave();
     hearts.textContent = '';
     if (likePulse) likePulse.cancel();
     renderLikes();
     progress.style.width = '0%';
     message.hidden = true;
-    video.src = clips[current];
-    video.load();
+    player.dispatchEvent(new Event('afterclip'));
+    profiles.view(request.clip);
+    preload();
+    warmNext();
+  }
+  function load(index) {
+    if (index < 0) { refreshPage(); return; }
+    if (index + Math.min(10,clips.length-1) >= order.length) appendRound();
+    clearTimeout(warmTimer);
+    cancelPending();
+    position = index;
+    const clip = order[index];
+    keepPicture();
+    video.pause();
+    message.hidden = true;
+    prepare(standby, clip, 'auto');
+    pendingClip = { media: standby, clip };
+    if (document.hidden) resumeOnReturn = true;
     play();
   }
-  video.addEventListener('playing', () => {
-    failed = 0;
-    message.hidden = true;
-    if (!counted && !video.paused && video.readyState >= 2) {
-      counted = true;
-      profiles.view(clips[current]);
-      preload();
+  for (const media of players) {
+    media.addEventListener('playing', () => {
+      if (media.paused) return;
+      if (media === video && !pendingClip) {
+        message.hidden = true;
+        warmNext();
+        return;
+      }
+      const request = pendingClip;
+      if (!request || request.media !== media) return;
+      // Algunos WebView omiten el aviso de fotograma para un video oculto.
+      // En ese caso esperar reproducción efectiva y dos ciclos de pintura.
+      clearTimeout(request.timer);
+      request.timer = setTimeout(() => {
+        if (pendingClip !== request) return;
+        requestAnimationFrame(() => requestAnimationFrame(() => present(request)));
+      }, media.requestVideoFrameCallback ? 180 : 0);
+    });
+    media.addEventListener('ended', () => {
+      if (!media.ended) return;
+      if (media === video && !pendingClip) load(position + 1);
+      else if (pendingClip?.media === media) skipFailed();
+    });
+    media.addEventListener('timeupdate', () => {
+      if (media !== video || pendingClip) return;
+      progress.style.width = (Number.isFinite(media.duration) && media.duration > 0 ?
+        media.currentTime / media.duration * 100 : 0) + '%';
+    });
+    media.addEventListener('error', () => {
+      if (media.error && (pendingClip ? media === pendingClip.media : media === video)) skipFailed();
+    });
+  }
+  function skipFailed() {
+    if (++failed < clips.length) load(position + 1);
+    else {
+      cancelPending();
+      showMessage('No se pudieron cargar los videos.');
     }
+  }
+  retry.addEventListener('click', () => {
+    const restart = failed >= clips.length || video.error;
+    failed = 0;
+    if (restart) load(position); else play();
   });
-  video.addEventListener('ended', () => load(position + 1));
-  video.addEventListener('timeupdate', () => { progress.style.width = (Number.isFinite(video.duration) && video.duration > 0 ? video.currentTime / video.duration * 100 : 0) + '%'; });
-  video.addEventListener('error', () => { if (++failed < clips.length) load(position + 1); else showMessage('No se pudieron cargar los videos.'); });
-  retry.addEventListener('click', () => { failed = 0; if (video.error) load(position); else play(); });
-  sound.addEventListener('click', () => { video.muted = !video.muted; sound.setAttribute('aria-pressed', String(!video.muted)); const label = video.muted ? 'Activar sonido' : 'Silenciar'; sound.setAttribute('aria-label', label); sound.title = label; });
+  function setMuted(value) {
+    muted = value;
+    (pendingClip?.media || video).muted = value;
+    sound.setAttribute('aria-pressed', String(!value));
+    const label = value ? 'Activar sonido' : 'Silenciar';
+    sound.setAttribute('aria-label', label);
+    sound.title = label;
+  }
+  sound.addEventListener('click', () => setMuted(!muted));
   load(0);
 
   // La cámara mantiene el mismo video y la posición de lectura del reproductor.
@@ -876,11 +1023,11 @@ html,body{overscroll-behavior:none}
       onOpen() {
         clearTimeout(toastTimer);
         status.hidden = true;
-        wasPlaying = !video.paused || heldBy !== null || resumeOnReturn;
+        wasPlaying = !!pendingClip || !video.paused || heldBy !== null || resumeOnReturn;
         cameraActive = true;
         releaseHold();
         clearWave();
-        video.pause();
+        pauseFeed();
       },
       onClose(publishedClip) {
         cameraActive = false;
@@ -899,9 +1046,9 @@ html,body{overscroll-behavior:none}
           toastTimer = setTimeout(() => { status.hidden = true; }, 2100);
           return;
         }
-        if (!wasPlaying || video.error) return;
+        if (!wasPlaying || (!pendingClip && video.error)) return;
         if (document.hidden) resumeOnReturn = true;
-        else if (!video.ended) play();
+        else if (pendingClip || !video.ended) play();
       }
     });
   }).catch(error => console.error('No se pudo cargar la cámara de WATITA.', error));
