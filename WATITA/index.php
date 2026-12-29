@@ -15,14 +15,14 @@
 <div class="shade"></div>
 <div class="top"><span class="brand">WATITA</span><div class="buttons"><button id="sound" type="button" aria-label="Activar sonido" title="Activar sonido">♪</button></div></div>
 <div id="message" class="message" hidden><span id="messageText"></span><br><button id="retry" type="button">Reproducir</button></div>
-<div class="bottom"><div class="progress" aria-hidden="true"><span id="progress"></span></div><div class="nav"><button id="previous" type="button" aria-label="Video anterior">‹</button><button id="toggle" type="button" aria-label="Pausar video">Ⅱ</button><button id="next" type="button" aria-label="Siguiente video">›</button></div></div>
+<div class="bottom"><div class="progress" aria-hidden="true"><span id="progress"></span></div></div>
 </main>
 <script>
 (() => {
   const clips = ['assets/cielo.mp4', 'assets/jaguar.mp4', 'assets/taxi.mp4'];
   const video = document.getElementById('video'), message = document.getElementById('message');
   const messageText = document.getElementById('messageText'), retry = document.getElementById('retry');
-  const sound = document.getElementById('sound'), toggle = document.getElementById('toggle'), progress = document.getElementById('progress');
+  const sound = document.getElementById('sound'), progress = document.getElementById('progress');
   let current = 0, failed = 0;
   function showMessage(text) { messageText.textContent = text; message.hidden = false; }
   function play() {
@@ -37,14 +37,10 @@
     video.load();
     play();
   }
-  video.addEventListener('playing', () => { failed = 0; message.hidden = true; toggle.textContent = 'Ⅱ'; toggle.setAttribute('aria-label', 'Pausar video'); });
-  video.addEventListener('pause', () => { toggle.textContent = '▶'; toggle.setAttribute('aria-label', 'Reproducir video'); });
+  video.addEventListener('playing', () => { failed = 0; message.hidden = true; });
   video.addEventListener('ended', () => load(current + 1));
   video.addEventListener('timeupdate', () => { progress.style.width = (Number.isFinite(video.duration) && video.duration > 0 ? video.currentTime / video.duration * 100 : 0) + '%'; });
   video.addEventListener('error', () => { if (++failed < clips.length) load(current + 1); else showMessage('No se pudieron cargar los videos.'); });
-  document.getElementById('previous').addEventListener('click', () => { failed = 0; load(current - 1); });
-  document.getElementById('next').addEventListener('click', () => { failed = 0; load(current + 1); });
-  toggle.addEventListener('click', () => video.paused ? play() : video.pause());
   retry.addEventListener('click', () => { failed = 0; if (video.error) load(current); else play(); });
   sound.addEventListener('click', () => { video.muted = !video.muted; sound.textContent = video.muted ? '♪' : '♫'; const label = video.muted ? 'Activar sonido' : 'Silenciar'; sound.setAttribute('aria-label', label); sound.title = label; });
   load(0);
