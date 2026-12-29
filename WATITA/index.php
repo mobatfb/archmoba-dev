@@ -8,6 +8,7 @@
 <link rel="icon" type="image/webp" href="assets/watita.webp">
 <style>
 *{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;height:100dvh;background:#101912;color:#fff;font-family:system-ui,-apple-system,sans-serif}body{display:flex;justify-content:center;overflow:hidden}.player{position:relative;width:100%;max-width:580px;height:100%;overflow:hidden;background:#000}video{display:block;width:100%;height:100%;object-fit:contain;background:#000}.shade{position:absolute;inset:0;pointer-events:none;background:linear-gradient(180deg,rgba(0,0,0,.55),transparent 22%,transparent 72%,rgba(0,0,0,.6))}
+#vortex{position:absolute;pointer-events:none}
 .top{
   position:absolute;
   top:calc(env(safe-area-inset-top, 0px) + 12px);
@@ -61,6 +62,7 @@ button{border:1px solid #ffffff50;border-radius:50%;background:#171b19a8;color:w
 <body>
 <main class="player" aria-label="Videos de WATITA">
 <video id="video" playsinline muted preload="auto"></video>
+<canvas id="vortex" aria-hidden="true" hidden></canvas>
 <div class="shade"></div>
 <div class="top"><span class="brand"><img src="assets/watita.webp" alt="WATITA" width="288" height="288" fetchpriority="high" draggable="false"></span><div class="buttons"><button id="sound" type="button" aria-label="Activar sonido" title="Activar sonido">♪</button></div></div>
 <div id="message" class="message" hidden><span id="messageText"></span><br><button id="retry" type="button">Reproducir</button></div>
@@ -79,10 +81,146 @@ button{border:1px solid #ffffff50;border-radius:50%;background:#171b19a8;color:w
         if (!logo.complete || !logo.naturalWidth) return;
       }
     }
-    requestAnimationFrame(() => logo.parentElement.classList.add('ready'));
+    requestAnimationFrame(() => {
+      const brand = logo.parentElement;
+      brand.classList.add('ready');
+      startVortex(video, brand);
+    });
   }
   if (logo.complete) revealLogo();
   else logo.addEventListener('load', revealLogo, { once: true });
+
+  // Refractar solo el área del video que rodea al emblema.
+  function startVortex(video, brand) {
+    const canvas = document.getElementById('vortex');
+    const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    if (motion.matches) return;
+    const gl = canvas.getContext('webgl', {
+      alpha: true, premultipliedAlpha: false, antialias: false, depth: false, stencil: false
+    });
+    if (!gl) return;
+    const program = gl.createProgram();
+    function shader(type, code) {
+      const part = gl.createShader(type);
+      gl.shaderSource(part, code);
+      gl.compileShader(part);
+      gl.attachShader(program, part);
+      gl.deleteShader(part);
+    }
+    shader(gl.VERTEX_SHADER, `
+      attribute vec2 position;
+      varying mediump vec2 p;
+      void main() {
+        p = vec2(position.x, -position.y);
+        gl_Position = vec4(position, 0.0, 1.0);
+      }
+    `);
+    shader(gl.FRAGMENT_SHADER, `
+      precision mediump float;
+      varying mediump vec2 p;
+      uniform sampler2D frame;
+      uniform float t;
+      void main() {
+        float r = length(p);
+        if (r >= 1.0) { gl_FragColor = vec4(0.0); return; }
+        float opening = smoothstep(0.0, 0.65, t);
+        float pulse = 1.0 - smoothstep(0.25, 1.35, t);
+        float falloff = 1.0 - smoothstep(0.36, 1.0, r);
+        float phase = 19.0*r - 2.0*atan(p.y,p.x + 0.0001) - 2.1*t;
+        float wave = sin(phase);
+        float twist = -falloff * (0.32 + 0.15*wave + 0.52*pulse);
+        float s = sin(twist), c = cos(twist);
+        vec2 bend = mat2(c,s,-s,c)*p * (1.0 + 0.105*falloff*cos(phase));
+        vec3 color = texture2D(frame, 0.5 + 0.5*bend).rgb;
+        float rim = pow(max(0.0, wave), 12.0);
+        float arc = 0.5 + 0.5*cos(phase*0.5 + 1.9*r + 1.65*t);
+        color += vec3(0.50,1.0,0.36) * falloff * (0.035 + rim*(0.08 + 0.23*arc));
+        float alpha = opening * (1.0 - smoothstep(0.78,1.0,r));
+        gl_FragColor = vec4(color, alpha);
+      }
+    `);
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return;
+    gl.useProgram(program);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 3,-1, -1,3]), gl.STATIC_DRAW);
+    const pos = gl.getAttribLocation(program, 'position');
+    gl.enableVertexAttribArray(pos);
+    gl.vertexAttribPointer(pos, 2, gl.FLOAT, false, 0, 0);
+    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    const time = gl.getUniformLocation(program, 't');
+    const patch = document.createElement('canvas');
+    const ctx = patch.getContext('2d', { alpha: false });
+    if (!ctx) return;
+    let crop;
+    function layout() {
+      if (!video.videoWidth || !video.videoHeight) return;
+      // Usar las medidas sin rotación del logo y respetar object-fit: contain.
+      const size = brand.offsetWidth;
+      const side = 2 * size;
+      const x = brand.offsetParent.offsetLeft + brand.offsetLeft - size / 2;
+      const y = brand.offsetParent.offsetTop + brand.offsetTop - size / 2;
+      const scale = Math.min(video.clientWidth / video.videoWidth, video.clientHeight / video.videoHeight);
+      if (!scale || !side) return;
+      const left = (video.clientWidth - video.videoWidth * scale) / 2;
+      const top = (video.clientHeight - video.videoHeight * scale) / 2;
+      const pixels = Math.min(320, Math.round(side * devicePixelRatio));
+      canvas.style.cssText = 'left:'+x+'px;top:'+y+'px;width:'+side+'px;height:'+side+'px';
+      canvas.width = canvas.height = patch.width = patch.height = pixels;
+      gl.viewport(0, 0, pixels, pixels);
+      crop = [(x-left)/scale, (y-top)/scale, side/scale, side/scale, 0, 0, pixels, pixels];
+    }
+    const start = performance.now();
+    const useFrames = typeof video.requestVideoFrameCallback === 'function' &&
+      typeof video.cancelVideoFrameCallback === 'function';
+    let pending = null;
+    function hide() {
+      canvas.hidden = true;
+      if (pending === null) return;
+      if (useFrames) video.cancelVideoFrameCallback(pending);
+      else cancelAnimationFrame(pending);
+      pending = null;
+    }
+    function schedule() {
+      if (pending !== null || document.hidden || motion.matches || video.paused || video.ended) return;
+      pending = useFrames ? video.requestVideoFrameCallback(draw) : requestAnimationFrame(draw);
+    }
+    function draw(now) {
+      pending = null;
+      if (document.hidden || motion.matches || video.paused || video.ended) return;
+      if (crop && video.readyState >= 2) {
+        ctx.clearRect(0, 0, patch.width, patch.height);
+        ctx.drawImage(video, ...crop);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, patch);
+        // Repetir la fase de ambas ondas sin perder precisión en sesiones largas.
+        const elapsed = Math.max(0, (now - start) / 1000);
+        gl.uniform1f(time, elapsed < 2 ? elapsed : 2 + (elapsed - 2) % (20 * Math.PI / 3));
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+        canvas.hidden = false;
+      }
+      schedule();
+    }
+    function refresh() {
+      hide();
+      layout();
+      schedule();
+    }
+    if (window.ResizeObserver) {
+      const observer = new ResizeObserver(refresh);
+      observer.observe(video);
+      observer.observe(brand);
+    }
+    window.addEventListener('resize', refresh);
+    document.addEventListener('visibilitychange', refresh);
+    if (motion.addEventListener) motion.addEventListener('change', refresh);
+    for (const event of ['loadedmetadata', 'playing', 'resize']) video.addEventListener(event, refresh);
+    for (const event of ['emptied', 'error', 'ended', 'pause']) video.addEventListener(event, hide);
+    refresh();
+  }
 
   const clips = ['assets/cielo.mp4', 'assets/jaguar.mp4', 'assets/taxi.mp4'];
   const video = document.getElementById('video'), message = document.getElementById('message');
