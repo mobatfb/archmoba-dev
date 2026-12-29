@@ -1,9 +1,9 @@
 <?php
 declare(strict_types=1);
-// OmniControl · Actualizador autónomo para AMOC/WEBCLIENT (PHP 8.1+).
+// WATITA · Actualizador autónomo para WATITA (PHP 8.1+).
 // No incluir la sesión del cliente. El administrador se crea una vez en cPanel.
 const REPO = 'mobatfb/archmoba-dev';
-const SETTINGS = 'https://raw.githubusercontent.com/mobatfb/archmoba-dev/main/config/amoc.json';
+const SETTINGS = 'https://raw.githubusercontent.com/mobatfb/archmoba-dev/main/config/watita.json';
 const API = 'https://api.github.com/repos/' . REPO;
 const ROOT = __DIR__;
 
@@ -26,7 +26,7 @@ function privateDir(): string {
     $home = realpath($home) ?: '';
     check(strlen($home)>1 && strlen($doc)>1 && !str_starts_with($home.'/', $doc.'/')
         && !str_starts_with($home.'/', ROOT.'/'), 'No se encontró una carpeta privada fuera del sitio.');
-    $dir = $home.'/amoc-privado-'.substr(hash('sha256', ROOT),0,12);
+    $dir = $home.'/watita-privado-'.substr(hash('sha256', ROOT),0,12);
     folder($dir);
     check(realpath($dir) === $dir && is_writable($dir) && !($dir === $doc || str_starts_with($dir.'/', $doc.'/')),
         'Revisa los permisos de la carpeta privada de cPanel.');
@@ -59,7 +59,7 @@ function gitFailure(string $url,int $code,array $headers,string $data): never {
     $stage=match(true) {
         str_contains($url,'/git/trees/')=>'listado de archivos',
         str_contains($url,'/commits')=>'consulta de versión',
-        str_contains($url,'/config/amoc.json')=>'configuración',
+        str_contains($url,'/config/watita.json')=>'configuración',
         default=>'descarga de '.basename($url)
     };
     $reason=json_decode($data,true)['message']??'';
@@ -92,7 +92,7 @@ function requestGit(string $url, int $max, string $accept='application/vnd.githu
     $c = curl_init($url);
     $data = '';
     curl_setopt_array($c, [
-        CURLOPT_USERAGENT=>'OmniControl-WebUpdater/1.1',
+        CURLOPT_USERAGENT=>'WATITA-WebUpdater/1.1',
         CURLOPT_HEADERFUNCTION=>static function($ch,$line) use (&$headers) {
             if (str_starts_with($line,'HTTP/')) $headers=[];
             if (str_contains($line,':')) {
@@ -116,7 +116,7 @@ function requestGit(string $url, int $max, string $accept='application/vnd.githu
     return $data;
 }
 function allowed(string $name): bool {
-    return preg_match('~\A(?:[A-Za-z0-9_-]+\.php|(?:php|paneles)/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+\.php|(?:assets|js)/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*\.(?:js|mjs|css|webp|png|jpg|jpeg|ico|woff2?|svg))\z~D', $name)===1
+    return preg_match('~\A(?:[A-Za-z0-9_-]+\.php|(?:php|paneles|src)/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+\.php|(?:assets|js|src)/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*\.(?:js|mjs|css|webp|png|jpg|jpeg|ico|woff2?|svg|ttf|mp4|json))\z~D', $name)===1
         && !in_array(strtolower($name),['update.php','config.php'],true)
         && !preg_match('~(?:^|/)(?:config\.local|local|secrets?|credenciales|database|conexion)\.~i',$name)
         && !preg_match('~\.(?:php\d*|phtml|phar|cgi)\.~i',$name);
@@ -149,16 +149,16 @@ function updateSource(string $url): array {
     $tail=substr(preg_replace('~/$~','',$url),strlen($prefix));
     check(preg_match('~\A([A-Za-z0-9][A-Za-z0-9_.-]*)/([A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*)\z~D',$tail,$m)===1,
         'update_url debe indicar la rama y la carpeta raíz de la aplicación.');
-    return [$m[1],$m[2].'/WEBCLIENT/'];
+    return [$m[1],$m[2].'/'];
 }
 function origin(): array {
     try {
         $json=requestGit(SETTINGS,65536);
     } catch (RuntimeException) {
-        $json=requestGit(API.'/contents/config/amoc.json?ref=main',65536,'application/vnd.github.raw+json');
+        $json=requestGit(API.'/contents/config/watita.json?ref=main',65536,'application/vnd.github.raw+json');
     }
     $settings=json_decode($json,true);
-    check(is_string($settings['update_url']??null), 'Falta update_url en config/amoc.json.');
+    check(is_string($settings['update_url']??null), 'Falta update_url en config/watita.json.');
     return [...updateSource($settings['update_url']), (string)($settings['url_webview']??'')];
 }
 function commitInfo(string $ref,string $prefix): array {
@@ -171,7 +171,7 @@ function commitInfo(string $ref,string $prefix): array {
     return ['sha'=>$sha,'message'=>trim($message)?:'Sin comentario','timestamp'=>$result[0]['commit']['committer']['date']??''];
 }
 function readManifest(string $branch,string $prefix): array {
-    $url='https://raw.githubusercontent.com/'.REPO.'/'.$branch.'/'.dirname($prefix).'/version.json';
+    $url='https://raw.githubusercontent.com/'.REPO.'/'.$branch.'/'.rtrim($prefix,'/').'/version.json';
     $m=json_decode(requestGit($url,2097152),true);
     $bad='Manifiesto de versión no válido.';
     check(is_array($m) && ($m['schema']??0)===1 && ($m['repository']??null)===REPO
@@ -191,7 +191,7 @@ function readManifest(string $branch,string $prefix): array {
         check($name!=='' && !isset($hashes[$name]) && !in_array('..',explode('/',$name),true),$bad);
         $hashes[$name]=$entry['sha256'];
     }
-    foreach (['index.php','update.php','php/base.php','paneles/inicio.php','js/cliente.js'] as $name) {
+    foreach (['index.php','update.php'] as $name) {
         check(isset($hashes[$name]),$bad);
     }
     $info=['sha'=>$m['sha'],'message'=>trim($m['message'])?:'Sin comentario','timestamp'=>$m['timestamp']];
@@ -268,9 +268,9 @@ function extras(array $remote, string $sub=''): array {
         if ($leaf[0]==='.' || is_link($dir.'/'.$leaf)) continue;
         $name=$sub==='' ? $leaf : $sub.'/'.$leaf;
         if (is_dir($dir.'/'.$leaf)) {
-            if ($sub==='' && !in_array($leaf,['paneles','php','assets','js'],true)) continue;
+            if ($sub==='' && !in_array($leaf,['paneles','php','assets','js','src'],true)) continue;
             if (!preg_match('/^[A-Za-z0-9_-]+$/D',$leaf) ||
-                in_array(strtolower($leaf),['versions','uploads','backup','backups','datos','data','cache','storage','vendor','node_modules'],true)) continue;
+                in_array(strtolower($leaf),['versions','uploads','respaldo','backup','backups','datos','data','cache','storage','vendor','node_modules'],true)) continue;
             $found+=extras($remote,$name);
             continue;
         }
@@ -284,7 +284,7 @@ function extras(array $remote, string $sub=''): array {
 function managed(string $name): bool {
     return allowed($name)
         && !in_array(strtolower(basename($name)),['config.php','update.php','wp-config.php'],true)
-        && !preg_match('~/(versions|uploads|backup|backups|datos|data|cache|storage|vendor|node_modules)/~i',$name);
+        && !preg_match('~/(versions|uploads|respaldo|backup|backups|datos|data|cache|storage|vendor|node_modules)/~i',$name);
 }
 function versionMeta(string $dir,string $base): string {
     return $dir.'/version-'.basename($base).'.json';
@@ -399,8 +399,8 @@ function plan(array $tree,string $prefix): array {
         $changes['index.php']=$last;
     }
     // Evitar una limpieza en una instalación vacía o ante un árbol remoto incompleto.
-    if (is_file(ROOT.'/index.php') && is_file(ROOT.'/php/base.php')) {
-        check(isset($remote['php/base.php'],$remote['paneles/inicio.php'],$remote['js/cliente.js']),
+    if (is_file(ROOT.'/index.php')) {
+        check(isset($remote['index.php'],$remote['update.php']),
             'Faltan archivos esenciales en GitHub. No se modificó el sitio.');
         $changes+=extras($remote);
     }
@@ -414,7 +414,7 @@ function versionsStatus(string $url): int {
         CURLOPT_PROTOCOLS=>CURLPROTO_HTTPS, CURLOPT_FOLLOWLOCATION=>false,
         CURLOPT_CONNECTTIMEOUT=>4, CURLOPT_TIMEOUT=>8,
         CURLOPT_SSL_VERIFYPEER=>true, CURLOPT_SSL_VERIFYHOST=>2,
-        CURLOPT_USERAGENT=>'OmniControl-VersionsCheck/1.0',
+        CURLOPT_USERAGENT=>'WATITA-VersionsCheck/1.0',
         CURLOPT_WRITEFUNCTION=>static fn($handle,$chunk)=>strlen($chunk)
     ]);
     return curl_exec($ch) ? (int)curl_getinfo($ch,CURLINFO_RESPONSE_CODE) : 0;
@@ -438,7 +438,7 @@ function protectVersions(string $web): void {
     foreach (['css','php'] as $ext) {
         $name='check-'.bin2hex(random_bytes(12)).'.'.$ext;
         $probe=$root.'/'.$name;
-        saveFile($probe,'/* OmniControl */',0644);
+        saveFile($probe,'/* WATITA */',0644);
         try {
             $status=versionsStatus(rtrim($web,'/').'/versions/'.$name);
             check($status===403,'No se pudo confirmar el bloqueo web de versions (HTTP '.$status.'). Se canceló la actualización.');
@@ -580,7 +580,7 @@ function validateUpdater(string $data): void {
     check(function_exists('token_get_all'),'Activa tokenizer en PHP para verificar update.php.');
     check(str_starts_with($data,'<?php') && str_contains($data,'function publish(')
         && str_contains($data,'function validateUpdater(') && str_contains($data,REPO),
-        'El archivo recibido no corresponde al actualizador de OmniControl.');
+        'El archivo recibido no corresponde al actualizador de WATITA.');
     try {
         token_get_all($data,TOKEN_PARSE);
     } catch (ParseError) {
@@ -742,7 +742,7 @@ try {
     if ($setup && !is_file($code)) saveFile($code,bin2hex(random_bytes(12))."\n");
     $admin=$setup ? [] : readState($file);
     $id=substr(hash('sha256',ROOT),0,12);
-    session_name('AMOCUP'.$id);
+    session_name('WATITUP'.$id);
     ini_set('session.use_strict_mode','1');
     ini_set('session.use_only_cookies','1');
     session_set_cookie_params(['secure'=>true,'httponly'=>true,'samesite'=>'Strict','path'=>$_SERVER['SCRIPT_NAME']]);
@@ -892,7 +892,7 @@ if (isset($lock) && is_resource($lock)) fclose($lock);
 <html lang="es">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Actualizaciones · OmniControl</title>
+<title>Actualizaciones · WATITA</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#e7ecff;color:#232e56;font:16px/1.45 system-ui,sans-serif;padding:6vh 16px}
 main{max-width:510px;margin:auto;padding:26px;border-radius:30px;background:#eef2ff;box-shadow:10px 12px 28px #a9b6db,-8px -8px 24px #fff}
@@ -948,7 +948,7 @@ button.danger{background:#af2548;box-shadow:0 3px 0 #801d3a}
 .more-versions small{margin:0}
 </style>
 <main class="<?=$view==='versions'?'history':''?>">
-<header>OmniControl · Actualizaciones</header>
+<header>WATITA · Actualizaciones</header>
 <?php if ($notice): ?><p class="ok"><?=h($notice)?></p><?php endif ?>
 <?php if ($error): ?><p class="bad" role="alert"><?=h($error)?></p><?php endif ?>
 <?php if ($view==='setup' || $view==='login'): ?>
