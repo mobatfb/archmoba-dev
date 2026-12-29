@@ -1,0 +1,45 @@
+#sound,#account{display:grid;place-items:center;padding:0;background:#111714ab;border:1px solid #ffffff42;color:white;touch-action:manipulation}
+#sound{position:absolute;z-index:2;left:max(16px,env(safe-area-inset-left,0px));bottom:calc(var(--shutter-bottom) + (var(--shutter-size) - 44px)/2)}
+#sound[aria-pressed=true] .silent,#sound[aria-pressed=false] .audible,#account.signed svg,.camera-open #sound{display:none}
+#account.signed,#profile .avatar{background:linear-gradient(130deg,#dcff7a,#84ed85);color:#102218;font:850 15px system-ui;border:0}
+#profile{
+  color:#f6faf9;background:radial-gradient(ellipse at top right,#24433266,transparent 55%),#0d151b;
+  border:1px solid #ffffff24;border-radius:26px;width:min(428px,94vw);padding:20px;
+  max-height:86vh;max-height:86dvh;overflow-y:auto;overscroll-behavior:contain;
+  box-shadow:0 24px 90px #0009;margin:auto;font:500 15px/1.45 system-ui;text-align:left
+}
+#profile::backdrop{background:#040911ba;backdrop-filter:blur(10px)}
+#profile header,#profile .identity,#accounts button,#profile .timeline button,#profile nav{display:flex;align-items:center;gap:12px}
+#profile header{justify-content:space-between;color:#baff70;font-weight:900;letter-spacing:.1em}
+#profile header small{display:inline-block;font-size:10px;vertical-align:2px;color:#cbffaa;background:#bdff701a;border:1px solid #bdff7038;padding:2px 7px;border-radius:10px}
+#profile h1{font-size:clamp(23px,6vw,28px);letter-spacing:-.04em;margin:12px 0 18px;outline:none}
+#profile h2{font-size:16px;margin:18px 0 8px}
+#profile button{font:inherit;font-weight:700;min-height:40px;width:auto;height:auto;border-radius:14px;border:1px solid #ffffff1a;background:#ffffff0b;backdrop-filter:none;padding:9px 13px;touch-action:manipulation}
+#profile button:active{filter:brightness(.85)}
+#profile #closeProfile{border-radius:50%;font-size:25px;line-height:1;width:40px;padding:0}
+#profile:has(#signIn:not([hidden])) h1,#signIn{text-align:center}
+#signIn>img{display:block;margin:auto;filter:drop-shadow(0 0 20px #b8ff6033)}
+#signIn p{color:#cedbd6;max-width:30ch;margin:15px auto 22px}
+#profile #chooseAccount{background:white;color:#151922;width:100%;display:flex;align-items:center;justify-content:center;gap:10px;padding:14px 6px;border-radius:26px}
+#profile small,#signIn .sub{display:block;color:#a5b6bb;font-weight:450;margin-top:3px;font-size:12px;overflow-wrap:anywhere}
+#profile #storageWarning{color:#ffcf76}
+#signIn .sub{max-width:none;margin:14px auto 4px}
+#profile .avatar{flex:none;display:grid;place-items:center;width:44px;height:44px;border-radius:50%}
+#accounts button,#profile .timeline button{width:100%;text-align:left;padding:12px;margin:8px 0}
+#accounts button span:last-child,#profile .timeline button span:last-child{margin-left:auto;color:#c1d2ce;font-size:22px}
+#profile .identity{gap:9px;margin-bottom:18px}
+#profile .identity div{min-width:0;overflow-wrap:anywhere}
+#profile #logout{margin-left:auto;color:#ffb2ba;font-size:13px}
+#profile nav{gap:3px;padding:4px;background:#02060770;border-radius:15px;margin:6px 0 14px}
+#profile nav button{padding:5px 2px;flex:1;border:none;background:none;font-size:clamp(11px,3vw,13px);color:#c2cfd1;border-radius:11px}
+#profile nav button[aria-pressed=true]{color:#102014;background:#baff70}
+#profile .tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+#profile .tiles button:not(.explore){position:relative;padding:0;overflow:hidden;aspect-ratio:3/4}
+#profile .tiles video{display:block;width:100%;height:100%;object-fit:cover;pointer-events:none}
+#profile .tiles span{position:absolute;bottom:7px;left:8px;font-size:12px;text-shadow:0 1px 5px black}
+#profile .empty{grid-column:1/-1;text-align:center;color:#b9c8cc;margin:23px 7px 12px;font-size:14px}
+#profile #profileItems .explore{grid-column:1/-1;display:block;text-align:center;width:100%;color:#baff70;border-color:#baff7033}
+#profile .timeline b{display:grid;place-items:center;border-radius:50%;width:36px;height:36px;background:#ffffff0d}
+#profile .liked{color:#ff587e}
+#profile .posted{color:#baff70}
+@media(max-width:365px){#profile{padding:14px}#profile .identity small{font-size:10px}#accounts button{padding:9px;gap:8px}}

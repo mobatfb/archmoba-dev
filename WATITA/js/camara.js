@@ -1,5 +1,5 @@
 // La toma es local hasta que la persona pulsa Publicar.
-export function setupCamera({ onOpen, onClose, token: publishToken }) {
+export function setupCamera({ profiles, onOpen, onClose, token: publishToken }) {
   const get = id => document.getElementById(id);
   const panel = get('cameraPanel'), shutter = get('shutter');
   const live = get('viewfinder'), preview = get('takePreview');
@@ -172,6 +172,8 @@ export function setupCamera({ onOpen, onClose, token: publishToken }) {
       say('No se pudo iniciar la sesión. Guarda el video antes de recargar.');
       return;
     }
+    const author = await profiles.author(preview);
+    if (!author || phase !== 'review' || sending || !take) return;
     const body = new FormData();
     body.append('video', take, save.download);
     const controller = new AbortController();
@@ -201,7 +203,10 @@ export function setupCamera({ onOpen, onClose, token: publishToken }) {
       clearTimeout(timeout);
       busy(false);
     }
-    if (published) closeCamera(published);
+    if (published) {
+      profiles.publish(author, published);
+      closeCamera(published);
+    }
   }
 
   function progressAt(ms) {
@@ -339,7 +344,7 @@ export function setupCamera({ onOpen, onClose, token: publishToken }) {
   }
   exit.addEventListener('click', exitCamera);
   document.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && !event.repeat) exitCamera();
+    if (event.key === 'Escape' && !event.repeat && !profiles.isOpen()) exitCamera();
   });
   window.addEventListener('blur', release);
   document.addEventListener('visibilitychange', () => {

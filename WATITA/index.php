@@ -132,6 +132,7 @@ html,body{overscroll-behavior:none}
 }
 </style>
 <link rel="stylesheet" href="assets/camara.css?v=2">
+<link rel="stylesheet" href="assets/perfil.css">
 </head>
 <body>
 <main class="player" aria-label="Videos de WATITA">
@@ -144,7 +145,7 @@ html,body{overscroll-behavior:none}
 <div class="top">
   <span class="brand"><img src="assets/watita.webp" alt="WATITA" width="288" height="288" fetchpriority="high" draggable="false"></span>
   <div class="buttons">
-    <button id="sound" type="button" aria-label="Activar sonido" title="Activar sonido">♪</button>
+    <button id="account" aria-label="Iniciar sesión" aria-haspopup="dialog" aria-controls="profile"><svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 6 0 0 1 16 0v2"/></svg><span hidden></span></button>
     <button id="likeButton" type="button" aria-label="Dar Me gusta">
       <span id="likeCount">0</span><span class="heart" aria-hidden="true">&#x2764;&#xFE0E;</span>
     </button>
@@ -152,6 +153,7 @@ html,body{overscroll-behavior:none}
 </div>
 <div id="message" class="message" hidden><span id="messageText"></span><br><button id="retry" type="button">Reproducir</button></div>
 <div class="bottom"><div class="progress" aria-hidden="true"><span id="progress"></span></div></div>
+<button id="sound" type="button" aria-label="Activar sonido" title="Activar sonido" aria-pressed="false"><svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3z"/><path class="silent" d="m16 10 5 5m0-5-5 5"/><path class="audible" d="M16 9q3 3 0 6m3-9q6 6 0 12"/></svg></button>
 <section id="cameraPanel" aria-label="Cámara de WATITA" hidden>
   <video id="viewfinder" muted playsinline autoplay aria-label="Visor de cámara"></video>
   <video id="takePreview" muted playsinline loop controls aria-label="Vista previa de la toma" hidden></video>
@@ -169,6 +171,24 @@ html,body{overscroll-behavior:none}
 <div id="publishStatus" role="status" hidden></div>
 <button id="shutter" type="button" aria-label="Abrir cámara" aria-controls="cameraPanel" aria-expanded="false" hidden></button>
 </main>
+<dialog id="profile" aria-labelledby="profileTitle">
+  <header><span>WATITA <small>DEMO</small></span><button id="closeProfile" aria-label="Cerrar">×</button></header>
+  <h1 id="profileTitle" tabindex="-1"></h1>
+  <section id="signIn" hidden>
+    <img src="assets/watita.webp" alt="" width="90" height="90">
+    <p id="loginReason"></p>
+    <button id="chooseAccount"><img src="assets/google.png" width="21" height="21" alt="">Continuar con Google</button>
+    <p class="sub">Acceso simulado con cuentas de prueba.<br>No se utiliza tu cuenta real de Google.</p>
+  </section>
+  <section id="accounts" hidden></section>
+  <section id="myProfile" hidden>
+    <div class="identity"><b class="avatar"></b><div><strong></strong><small></small></div><button id="logout">Salir</button></div>
+    <nav aria-label="Mi perfil"><button>Mis videos</button><button>Favoritos</button><button>Actividad</button></nav>
+    <div id="profileItems"></div>
+  </section>
+  <small id="storageWarning" hidden>Sin almacenamiento disponible. Este perfil solo durará hasta que recargues.</small>
+</dialog>
+<script src="js/perfil.js"></script>
 <script>
 (() => {
   const logo = document.querySelector('.brand img');
@@ -359,9 +379,26 @@ html,body{overscroll-behavior:none}
   const sound = document.getElementById('sound'), progress = document.getElementById('progress');
   let current = 0, failed = 0, cameraActive = false;
   let heldBy = null, resumeOnReturn = false;
+  let profileOpen = false, resumeFeed = false;
+  const profiles = setupProfiles(clips, {
+    pause() {
+      profileOpen = true;
+      resumeFeed = !video.paused || heldBy !== null || resumeOnReturn;
+      releaseHold();
+      video.pause();
+      clearWave();
+    },
+    resume(clip) {
+      profileOpen = false;
+      if (clip && clips.includes(clip)) {
+        failed = 0;
+        load(clips.indexOf(clip));
+      } else if (resumeFeed && !video.ended && !video.error) play();
+    }
+  });
   function showMessage(text) { messageText.textContent = text; message.hidden = false; }
   function play() {
-    if (cameraActive || heldBy !== null || resumeOnReturn) return;
+    if (profileOpen || cameraActive || heldBy !== null || resumeOnReturn) return;
     const attempt = video.play();
     if (attempt) attempt.catch(error => {
       if (error.name !== 'AbortError' && video.paused && !video.error && heldBy === null)
@@ -538,6 +575,7 @@ html,body{overscroll-behavior:none}
 
   function addLike(id, clientX, clientY) {
     const state = likes.get(id);
+    profiles.like(id);
     state.total++;
     state.pending++;
     clearTimeout(state.timer);
@@ -631,7 +669,7 @@ html,body{overscroll-behavior:none}
     }
   }
   player.addEventListener('pointerdown', event => {
-    if (cameraActive || refreshing) return;
+    if (profileOpen || cameraActive || refreshing) return;
     if (!event.isPrimary) {
       releaseHold();
       return;
@@ -720,14 +758,15 @@ html,body{overscroll-behavior:none}
   video.addEventListener('timeupdate', () => { progress.style.width = (Number.isFinite(video.duration) && video.duration > 0 ? video.currentTime / video.duration * 100 : 0) + '%'; });
   video.addEventListener('error', () => { if (++failed < clips.length) load(current + 1); else showMessage('No se pudieron cargar los videos.'); });
   retry.addEventListener('click', () => { failed = 0; if (video.error) load(current); else play(); });
-  sound.addEventListener('click', () => { video.muted = !video.muted; sound.textContent = video.muted ? '♪' : '♫'; const label = video.muted ? 'Activar sonido' : 'Silenciar'; sound.setAttribute('aria-label', label); sound.title = label; });
+  sound.addEventListener('click', () => { video.muted = !video.muted; sound.setAttribute('aria-pressed', String(!video.muted)); const label = video.muted ? 'Activar sonido' : 'Silenciar'; sound.setAttribute('aria-label', label); sound.title = label; });
   load(0);
 
   // La cámara mantiene el mismo video y la posición de lectura del reproductor.
-  const cameraReady = import('./js/camara.js?v=3').then(({ setupCamera }) => {
+  const cameraReady = import('./js/camara.js?v=4').then(({ setupCamera }) => {
     const status = document.getElementById('publishStatus');
     let wasPlaying = false, toastTimer;
     return setupCamera({
+      profiles,
       token: <?= json_encode($publishToken, JSON_HEX_TAG) ?>,
       onOpen() {
         clearTimeout(toastTimer);

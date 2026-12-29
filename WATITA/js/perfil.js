@@ -1,0 +1,201 @@
+// Simulador de WATITA. Los perfiles y su historial pertenecen a este navegador.
+function setupProfiles(clips, feed) {
+  const byId = id => document.getElementById(id);
+  const people = {
+    bryan: ['Bryan Paredes','bryan.paredes','BP','gmail.com'],
+    sol: ['Sol Andrade','sol.andrade','SA','example.com'],
+    nico: ['Nico Rivera','nico.rivera','NR','example.com'],
+    ana: ['Ana Vega','ana.vega','AV','example.com']
+  };
+  const dialog = byId('profile'), account = byId('account'), title = byId('profileTitle');
+  const pages = [byId('signIn'), byId('accounts'), byId('myProfile')];
+  const items = byId('profileItems'), tabs = [...dialog.querySelectorAll('nav button')];
+  const key = 'watita.demo.profiles.v1';
+  let current = '', data = {}, timer, pending, preview, resumePreview;
+  const valid = id => Object.prototype.hasOwnProperty.call(people, id);
+  try {
+    const saved = JSON.parse(localStorage.getItem(key));
+    if (saved && valid(saved.current)) current = saved.current;
+    for (const id of Object.keys(people)) {
+      const record = saved?.data?.[id];
+      if (Array.isArray(record?.videos) && Array.isArray(record?.favorites) && Array.isArray(record?.events)) data[id] = record;
+    }
+  } catch { byId('storageWarning').hidden = false; }
+  function historyFor(id) {
+    return data[id] ||= { videos: [], favorites: [], events: [] };
+  }
+  function save() {
+    clearTimeout(timer);
+    timer = null;
+    try { localStorage.setItem(key, JSON.stringify({ current, data })); }
+    catch { byId('storageWarning').hidden = false; }
+  }
+  function flush() { if (timer) save(); }
+  window.addEventListener('pagehide', flush);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) flush(); });
+  function activity(h, clip, kind, actor) {
+    const last = h.events[0], now = Date.now();
+    if (kind !== 'post' && last?.kind === kind && last.actor === actor && last.clip === clip && now - last.time < 2000) {
+      last.count++;
+      last.time = now;
+    } else h.events.unshift({ kind, clip, actor, time: now, count: 1 });
+    h.events.splice(60);
+  }
+  function record(id, clip, kind) {
+    const h = historyFor(id), list = kind === 'post' ? h.videos : h.favorites;
+    const index = list.indexOf(clip);
+    if (index >= 0) list.splice(index, 1);
+    list.unshift(clip);
+    activity(h, clip, kind, id);
+    if (kind === 'like') {
+      for (const [owner, profile] of Object.entries(data)) {
+        if (owner !== id && profile.videos.includes(clip)) activity(profile, clip, 'received', id);
+      }
+    }
+    if (kind === 'post') save();
+    else {
+      clearTimeout(timer);
+      timer = setTimeout(save, 2000);
+    }
+  }
+  function icon() {
+    account.classList.toggle('signed', !!current);
+    account.querySelector('span').hidden = !current;
+    account.querySelector('span').textContent = current ? people[current][2] : '';
+    account.setAttribute('aria-label', current ? 'Mi perfil, ' + people[current][0] : 'Iniciar sesión');
+  }
+  function page(n, heading) {
+    pages.forEach((p, i) => p.hidden = i !== n);
+    title.textContent = heading;
+    if (!dialog.open) dialog.showModal();
+    dialog.scrollTop = 0;
+    title.focus({ preventScroll: true });
+  }
+  function close(clip, author) {
+    if (!dialog.open) return;
+    dialog.close();
+    items.replaceChildren();
+    if (pending) {
+      const done = pending;
+      pending = null;
+      if (resumePreview) preview.play().catch(() => {});
+      preview = null;
+      done(author || '');
+    } else feed.resume(clip);
+  }
+  function enter() {
+    byId('loginReason').textContent = pending ? 'Elige un perfil para publicar esta toma.' :
+      'Guarda tus videos, favoritos y actividad en este dispositivo.';
+    page(0, 'Tu universo te espera');
+  }
+  function node(tag, label, cls) {
+    const el = document.createElement(tag);
+    if (label) el.textContent = label;
+    if (cls) el.className = cls;
+    return el;
+  }
+  function render(tab) {
+    const h = historyFor(current);
+    const lists = [h.videos, h.favorites, h.events].map(list =>
+      list.filter(e => clips.includes(typeof e === 'string' ? e : e.clip)));
+    tabs.forEach((btn, i) => {
+      btn.setAttribute('aria-pressed', String(i === tab));
+      btn.textContent = ['Mis videos', 'Favoritos', 'Actividad'][i] + ' · ' + lists[i].length;
+    });
+    items.replaceChildren();
+    items.className = tab === 2 ? 'timeline' : 'tiles';
+    if (tab === 2) items.append(node('h2','Actividad reciente'));
+    const list = lists[tab];
+    if (!list.length) {
+      items.append(node('p', ['Tus videos publicados aparecerán aquí.', 'Los videos que te gusten aparecerán aquí.',
+        'Aquí verás tus publicaciones y los Me gusta que des.'][tab], 'empty'));
+      const explore = node('button', 'Explorar videos', 'explore');
+      explore.onclick = () => close();
+      items.append(explore);
+      return;
+    }
+    let offset = 0;
+    function more() {
+      const end = Math.min(offset + 9, list.length);
+      for (; offset < end; offset++) {
+        const entry = list[offset], clip = tab === 2 ? entry.clip : entry;
+        const button = node('button');
+        button.onclick = () => close(clip);
+        if (tab === 2) {
+          const post = entry.kind === 'post';
+          const action = entry.kind === 'received' && valid(entry.actor)
+            ? 'A ' + people[entry.actor][0] + ' le gustó tu video' : 'Diste Me gusta';
+          const copy = node('span', post ? 'Publicaste un video' : action + (entry.count > 1 ? ' × ' + entry.count : ''));
+          copy.append(node('small', new Date(entry.time).toLocaleString('es-EC', { dateStyle:'medium', timeStyle:'short' })));
+          button.append(node('b', post ? '▶︎' : '♥︎', post ? 'posted' : 'liked'), copy, node('span','›'));
+        } else {
+          button.setAttribute('aria-label', 'Reproducir video ' + (offset + 1));
+          const thumb = node('video');
+          thumb.muted = true;
+          thumb.playsInline = true;
+          thumb.preload = 'metadata';
+          thumb.src = clip + '#t=0.1';
+          button.append(thumb, node('span','▶︎'));
+        }
+        items.append(button);
+      }
+      if (offset < list.length) {
+        const next = node('button','Ver más','explore');
+        next.onclick = () => { next.remove(); more(); };
+        items.append(next);
+      }
+    }
+    more();
+  }
+  function showProfile() {
+    const [, alias, initials, domain] = people[current];
+    dialog.querySelector('.identity .avatar').textContent = initials;
+    dialog.querySelector('.identity strong').textContent = '@' + alias;
+    dialog.querySelector('.identity small').textContent = alias + '@' + domain;
+    render(0);
+    page(2, 'Mi perfil');
+  }
+  for (const [id, [name, alias, initials, domain]] of Object.entries(people)) {
+    const button = node('button'), label = node('span', name);
+    label.append(node('small', alias + '@' + domain));
+    button.append(node('b', initials, 'avatar'), label, node('span','›'));
+    button.onclick = () => {
+      current = id;
+      save();
+      icon();
+      if (pending) close(null, id);
+      else showProfile();
+    };
+    pages[1].append(button);
+  }
+  tabs.forEach((btn, i) => btn.onclick = () => render(i));
+  account.onclick = () => {
+    if (dialog.open) return;
+    feed.pause();
+    if (current) showProfile();
+    else enter();
+  };
+  byId('chooseAccount').onclick = () => page(1, pending ? 'Publicar como…' : 'Elige una cuenta');
+  byId('logout').onclick = () => { current = ''; save(); icon(); close(); };
+  byId('closeProfile').onclick = () => close();
+  dialog.addEventListener('cancel', e => { e.preventDefault(); close(); });
+  dialog.onclick = e => {
+    if (e.target !== dialog) return;
+    const r = dialog.getBoundingClientRect();
+    if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) close();
+  };
+  icon();
+  return {
+    isOpen: () => dialog.open,
+    like(clip) { if (current) record(current, clip, 'like'); },
+    publish(id, clip) { record(id, clip, 'post'); },
+    author(take) {
+      if (current) return current;
+      if (dialog.open) return '';
+      preview = take;
+      resumePreview = !take.paused;
+      take.pause();
+      return new Promise(resolve => { pending = resolve; enter(); });
+    }
+  };
+}
