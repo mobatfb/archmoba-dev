@@ -23,19 +23,24 @@
   width:clamp(72px, 21vw, 96px);
   width:clamp(72px, min(21vw, 11dvh), 96px);
   aspect-ratio:1;
+  visibility:hidden;
+  opacity:0;
+  transform-origin:50% 50%;
   user-select:none;
   filter:drop-shadow(0 2px 3px #000b) drop-shadow(0 0 9px #a6ff373d);
 }
+.brand.ready{visibility:visible;opacity:1}
 .brand img{display:block;width:100%;height:auto}
 .buttons{display:flex;gap:8px;margin-top:8px;pointer-events:auto}
 @media (max-height:480px){
   .brand{width:clamp(52px, 16vh, 68px)}
 }
 @media (prefers-reduced-motion:no-preference){
-  .brand.ready{animation:logo-in .55s cubic-bezier(.2,.85,.26,1.35) both}
+  .brand.ready{animation:logo-in .9s cubic-bezier(.2,.65,.32,1) both}
   @keyframes logo-in{
-    from{opacity:0;transform:translateY(-5px) scale(.82) rotate(-8deg)}
-    to{opacity:1;transform:none}
+    from{opacity:0;transform:rotate(-360deg) scale(.03)}
+    18%{opacity:1}
+    to{opacity:1;transform:rotate(0deg) scale(1)}
   }
   @supports (mask-image:url("assets/watita.webp")) or (-webkit-mask-image:url("assets/watita.webp")){
     .brand.ready::after{
@@ -45,7 +50,7 @@
       -webkit-mask:url("assets/watita.webp") center/contain no-repeat;
       mask:url("assets/watita.webp") center/contain no-repeat;
       background:linear-gradient(112deg,transparent 41%,#fffff32e 47%,#fff9 50%,#fffff32e 53%,transparent 59%) 100% 50%/300% 100% no-repeat;
-      animation:logo-glint .95s .36s ease-in-out both;
+      animation:logo-glint .85s .9s ease-in-out both;
     }
     @keyframes logo-glint{to{background-position:0% 50%}}
   }
@@ -64,8 +69,19 @@ button{border:1px solid #ffffff50;border-radius:50%;background:#171b19a8;color:w
 <script>
 (() => {
   const logo = document.querySelector('.brand img');
-  const revealLogo = () => logo.parentElement.classList.add('ready');
-  if (logo.complete && logo.naturalWidth) revealLogo();
+  async function revealLogo() {
+    if (!logo.naturalWidth) return;
+    if (typeof logo.decode === 'function') {
+      try {
+        await logo.decode();
+      } catch {
+        // Algunas WebViews rechazan decode() pese a haber completado la carga.
+        if (!logo.complete || !logo.naturalWidth) return;
+      }
+    }
+    requestAnimationFrame(() => logo.parentElement.classList.add('ready'));
+  }
+  if (logo.complete) revealLogo();
   else logo.addEventListener('load', revealLogo, { once: true });
 
   const clips = ['assets/cielo.mp4', 'assets/jaguar.mp4', 'assets/taxi.mp4'];
