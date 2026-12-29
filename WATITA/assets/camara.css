@@ -216,3 +216,7 @@
   #shutter::after { transition: none; }
   #cameraPanel.urgent::after, #shutter.recording.second { animation: none; }
 }
+
+/* El visor se muestra solo cuando live.play() confirma la reproducción. */
+#cameraPanel.opening { background: #05060669; }
+#cameraPanel.opening #viewfinder, #takePreview.preparing { opacity: 0; pointer-events: none; }

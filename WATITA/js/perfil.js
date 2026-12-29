@@ -76,7 +76,7 @@ function setupProfiles(clips, feed) {
   function close(clip, author) {
     if (!dialog.open) return;
     dialog.close();
-    items.replaceChildren();
+    clearTiles();
     if (pending) {
       const done = pending;
       pending = null;
@@ -100,6 +100,67 @@ function setupProfiles(clips, feed) {
     try { return Number(localStorage.getItem('watita.views.' + clip)) || 0; }
     catch { return 0; }
   }
+  // La cuadrícula no monta reproductores. Dos lectores fuera del DOM extraen
+  // fotogramas y liberan sus recursos al cerrar el perfil o cambiar de pestaña.
+  const covers = new Map(), jobs = [], active = new Set();
+  function clearTiles() {
+    jobs.length = 0;
+    for (const cancel of active) cancel();
+    items.replaceChildren();
+  }
+  function pump() {
+    while (active.size < 2 && jobs.length) {
+      const { image, clip } = jobs.shift();
+      const reader = node('video');
+      reader.muted = reader.playsInline = true;
+      reader.preload = 'auto';
+      const timer = setTimeout(finish, 10000);
+      function finish() {
+        if (!active.delete(finish)) return;
+        clearTimeout(timer);
+        reader.onloadedmetadata = reader.onloadeddata = reader.onseeked = reader.onerror = null;
+        reader.removeAttribute('src');
+        reader.load();
+        pump();
+      }
+      function capture() {
+        if (reader.seeking || reader.readyState < 2 || !reader.videoWidth) return;
+        try {
+          const canvas = node('canvas');
+          canvas.width = 270;
+          canvas.height = 360;
+          const scale = Math.max(270 / reader.videoWidth, 360 / reader.videoHeight);
+          const w = reader.videoWidth * scale, h = reader.videoHeight * scale;
+          canvas.getContext('2d').drawImage(reader, (270-w)/2, (360-h)/2, w, h);
+          const src = canvas.toDataURL('image/jpeg', .83);
+          image.src = src;
+          covers.set(clip, src);
+          if (covers.size > 48) covers.delete(covers.keys().next().value);
+        } catch { /* Conservar la imagen de WATITA si no se puede leer el archivo. */ }
+        finish();
+      }
+      active.add(finish);
+      reader.onerror = finish;
+      reader.onloadedmetadata = () => {
+        if (Number.isFinite(reader.duration) && reader.duration > .2 && reader.seekable.length) {
+          try { reader.currentTime = .1; } catch { capture(); }
+        }
+      };
+      reader.onloadeddata = reader.onseeked = capture;
+      reader.src = clip;
+    }
+  }
+  function thumbnail(clip) {
+    const image = node('img');
+    image.alt = '';
+    image.draggable = false;
+    image.src = covers.get(clip) || 'assets/watita.webp';
+    if (!covers.has(clip)) {
+      jobs.push({image, clip});
+      pump();
+    }
+    return image;
+  }
   function render(tab) {
     const h = historyFor(current);
     const lists = [h.videos, h.favorites, h.events].map(list =>
@@ -112,7 +173,7 @@ function setupProfiles(clips, feed) {
     feed.countLikes(lists[0]).then(total => {
       if (owner === current) byId('postLikes').textContent = total.toLocaleString('es-EC');
     });
-    items.replaceChildren();
+    clearTiles();
     items.className = tab === 2 ? 'timeline' : 'tiles';
     if (tab === 2) items.append(node('h2','Actividad reciente'));
     const list = lists[tab];
@@ -140,12 +201,7 @@ function setupProfiles(clips, feed) {
           button.append(node('b', post ? '▶︎' : '♥︎', post ? 'posted' : 'liked'), copy, node('span','›'));
         } else {
           button.setAttribute('aria-label', 'Reproducir video ' + (offset + 1));
-          const thumb = node('video');
-          thumb.muted = true;
-          thumb.playsInline = true;
-          thumb.preload = 'metadata';
-          thumb.src = clip + '#t=0.1';
-          button.append(thumb, node('span', '', 'playMark'));
+          button.append(thumbnail(clip));
         }
         items.append(button);
       }

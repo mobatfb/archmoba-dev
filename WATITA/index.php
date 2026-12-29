@@ -135,8 +135,8 @@ html,body{overscroll-behavior:none}
   #swipeCue[data-state="drag"]{scale:.92}
 }
 </style>
-<link rel="stylesheet" href="assets/camara.css?v=2">
-<link rel="stylesheet" href="assets/perfil.css?v=5">
+<link rel="stylesheet" href="assets/camara.css?v=3">
+<link rel="stylesheet" href="assets/perfil.css?v=6">
 <link rel="stylesheet" href="assets/recorte.css">
 </head>
 <body>
@@ -169,7 +169,7 @@ html,body{overscroll-behavior:none}
 <input type="file" accept="video/*" id="localVideo" hidden>
 <section id="trimPanel" aria-label="Editor de video" hidden>
   <header><button id="trimClose" aria-label="Cerrar editor">×</button><strong>Recortar video</strong><button id="trimChange">Cambiar</button></header>
-  <div class="trimStage"><video id="trimVideo" playsinline preload="auto" disablepictureinpicture></video>
+  <div class="trimStage"><video id="trimVideo" poster="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" playsinline preload="auto" disablepictureinpicture></video>
     <div id="trimStatus" role="status" hidden></div>
   </div>
   <div id="trimTools">
@@ -183,8 +183,8 @@ html,body{overscroll-behavior:none}
   </div>
 </section>
 <section id="cameraPanel" aria-label="Cámara de WATITA" hidden>
-  <video id="viewfinder" muted playsinline autoplay aria-label="Visor de cámara"></video>
-  <video id="takePreview" muted playsinline loop controls aria-label="Vista previa de la toma" hidden></video>
+  <video id="viewfinder" poster="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" muted playsinline autoplay aria-label="Visor de cámara"></video>
+  <video id="takePreview" poster="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" muted playsinline loop aria-label="Vista previa de la toma" hidden></video>
   <button id="exitCamera" type="button" aria-label="Cerrar cámara" title="Cerrar cámara">×</button>
   <span id="recordTime" hidden>0,0 s</span>
   <span id="lastSeconds" aria-hidden="true" hidden></span>
@@ -237,7 +237,7 @@ html,body{overscroll-behavior:none}
   </section>
   <small id="storageWarning" hidden>Sin almacenamiento disponible. Este perfil solo durará hasta que recargues.</small>
 </dialog>
-<script src="js/perfil.js?v=5"></script>
+<script src="js/perfil.js?v=6"></script>
 <script>
 (() => {
   const logo = document.querySelector('.brand img');
@@ -1014,7 +1014,7 @@ html,body{overscroll-behavior:none}
   load(0);
 
   // La cámara mantiene el mismo video y la posición de lectura del reproductor.
-  const cameraReady = import('./js/camara.js?v=5').then(({ setupCamera }) => {
+  const cameraReady = import('./js/camara.js?v=6').then(({ setupCamera }) => {
     const status = document.getElementById('publishStatus');
     let wasPlaying = false, toastTimer;
     return setupCamera({

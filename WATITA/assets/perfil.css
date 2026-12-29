@@ -78,8 +78,8 @@
 #profile nav button[aria-pressed=true]{color:#baff70;border-color:currentColor}
 #profile .tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2px}
 #profile .tiles button:not(.explore){position:relative;display:block;width:100%;padding:0;overflow:hidden;aspect-ratio:3/4;border:0;border-radius:0}
-#profile .tiles video{display:block;width:100%;height:100%;object-fit:cover;pointer-events:none}
-#profile .playMark{position:absolute;bottom:10px;left:10px;border:6px solid transparent;border-left:10px solid white;filter:drop-shadow(0 1px 3px #000b)}
+#profile .tiles img{display:block;width:100%;height:100%;object-fit:cover;pointer-events:none}
+#profile .tiles img[src="assets/watita.webp"]{object-fit:contain;padding:29%;background:#101912;opacity:.48}
 #profile .timeline{padding:0 14px}
 #profile .empty{grid-column:1/-1;text-align:center;color:#b9c8cc;margin:clamp(28px,9vh,86px) auto 14px;font-size:15px;max-width:28ch}
 #profile #profileItems .explore{grid-column:1/-1;display:block;text-align:center;width:auto;margin:8px auto 24px;padding:12px 24px;color:#172212;border:none;border-radius:24px;background:#baff70}

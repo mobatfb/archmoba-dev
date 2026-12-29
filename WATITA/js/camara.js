@@ -29,6 +29,7 @@ export function setupCamera({ profiles, onOpen, onClose, token: publishToken }) 
     panel.parentElement.classList.toggle('camera-open', !feed);
     panel.classList.toggle('error', error);
     panel.classList.toggle('review', review);
+    panel.classList.toggle('opening', next === 'opening');
     if (!recording && !finishing) {
       panel.classList.remove('urgent', 'final-seconds');
       shutter.classList.remove('second', 'final-seconds');
@@ -67,6 +68,8 @@ export function setupCamera({ profiles, onOpen, onClose, token: publishToken }) 
   function clearPreview() {
     take = null;
     if (!previewURL) return;
+    preview.onplaying = preview.onerror = null;
+    preview.controls = false;
     preview.pause();
     preview.removeAttribute('src');
     preview.load();
@@ -158,9 +161,24 @@ export function setupCamera({ profiles, onOpen, onClose, token: publishToken }) 
     previewURL = URL.createObjectURL(take);
     save.href = previewURL;
     save.download = 'WATITA-' + Date.now() + (type.includes('mp4') ? '.mp4' : '.webm');
-    preview.src = previewURL;
+    const url = previewURL;
+    const reveal = () => {
+      if (url !== previewURL) return;
+      preview.classList.remove('preparing');
+      preview.controls = true;
+      preview.onplaying = null;
+    };
+    preview.classList.add('preparing');
+    preview.onplaying = reveal;
+    preview.onerror = () => {
+      if (url === previewURL) say('No se pudo mostrar la vista previa.');
+    };
+    preview.src = url;
     setPhase('review');
-    preview.play().catch(() => { /* La reproducción manual sigue disponible. */ });
+    preview.play().catch(() => {
+      // Si se bloquea el inicio automático, conservar el control manual.
+      if (!preview.error) reveal();
+    });
   }
   function busy(value) {
     sending = value;
