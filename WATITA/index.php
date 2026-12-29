@@ -21,7 +21,7 @@
   -webkit-user-select:none;
   user-select:none;
 }.shade{position:absolute;inset:0;pointer-events:none;background:linear-gradient(180deg,rgba(0,0,0,.55),transparent 22%,transparent 72%,rgba(0,0,0,.6))}
-#vortex{position:absolute;pointer-events:none}
+#vortex,#touchWave{position:absolute;pointer-events:none}
 .top{
   position:absolute;
   top:calc(env(safe-area-inset-top, 0px) + 12px);
@@ -77,6 +77,7 @@ button{border:1px solid #ffffff50;border-radius:50%;background:#171b19a8;color:w
 <body>
 <main class="player" aria-label="Videos de WATITA">
 <video id="video" playsinline muted preload="auto"></video>
+<canvas id="touchWave" aria-hidden="true" hidden></canvas>
 <canvas id="vortex" aria-hidden="true" hidden></canvas>
 <div class="shade"></div>
 <div class="top"><span class="brand"><img src="assets/watita.webp" alt="WATITA" width="288" height="288" fetchpriority="high" draggable="false"></span><div class="buttons"><button id="sound" type="button" aria-label="Activar sonido" title="Activar sonido">♪</button></div></div>
@@ -279,6 +280,73 @@ button{border:1px solid #ffffff50;border-radius:50%;background:#171b19a8;color:w
         showMessage('Toca para iniciar el video.');
     });
   }
+  // Una onda breve en la parte visible del video, por debajo del aro y los controles.
+  const wave = document.getElementById('touchWave');
+  let waveFrame = null;
+  function clearWave() {
+    if (waveFrame !== null) cancelAnimationFrame(waveFrame);
+    waveFrame = null;
+    wave.hidden = true;
+  }
+  function rippleAt(event) {
+    clearWave();
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const ctx = wave.getContext('2d');
+    if (!ctx) return;
+    const box = video.getBoundingClientRect();
+    const player = video.parentElement.getBoundingClientRect();
+    const top = Math.max(box.top, player.top);
+    const width = box.width, height = Math.min(box.bottom, player.bottom) - top;
+    if (width <= 0 || height <= 0) return;
+    const x = event.clientX - box.left, y = event.clientY - top;
+    const ratio = Math.min(window.devicePixelRatio || 1, 1.5);
+    wave.width = Math.ceil(width * ratio);
+    wave.height = Math.ceil(height * ratio);
+    wave.style.cssText = 'left:0;top:' + (top - player.top) + 'px;width:' + width + 'px;height:' + height + 'px';
+    ctx.setTransform(wave.width / width, 0, 0, wave.height / height, 0, 0);
+    const reach = Math.min(440, width * 0.95,
+      Math.hypot(Math.max(x, width-x), Math.max(y, height-y)));
+    const start = performance.now();
+    function drawWave(now) {
+      const t = Math.max(0, (now - start) / 720);
+      if (t >= 1 || document.hidden) { clearWave(); return; }
+      const r = 8 + reach * (1 - Math.pow(1 - t, 1.65));
+      const inner = Math.max(0, r - 15), outer = r + 9;
+      ctx.clearRect(0, 0, width, height);
+      ctx.save();
+      ctx.globalAlpha = (1 - t) * (1 - t * t);
+      ctx.beginPath();
+      ctx.arc(x, y, outer, 0, Math.PI * 2);
+      if (inner > 0) {
+        ctx.moveTo(x + inner, y);
+        ctx.arc(x, y, inner, 0, Math.PI * 2, true);
+      }
+      ctx.clip('evenodd');
+      // Refractar una franja del fotograma detenido sin mover el resto.
+      if (video.paused && video.readyState >= 2) {
+        const zoom = 1 + 3.5 / (r + 12);
+        ctx.drawImage(video, x * (1 - zoom), y + (box.top - top - y) * zoom,
+          width * zoom, box.height * zoom);
+      }
+      const light = ctx.createRadialGradient(x, y, inner, x, y, outer);
+      light.addColorStop(0, 'rgba(165,255,82,0)');
+      light.addColorStop(0.38, 'rgba(156,255,74,.16)');
+      light.addColorStop(0.54, 'rgba(15,53,28,.32)');
+      light.addColorStop(0.62, 'rgba(244,255,229,.95)');
+      light.addColorStop(0.69, 'rgba(177,255,94,.56)');
+      light.addColorStop(1, 'rgba(177,255,94,0)');
+      ctx.fillStyle = light;
+      ctx.fillRect(x-outer, y-outer, outer*2, outer*2);
+      ctx.restore();
+      wave.hidden = false;
+      waveFrame = requestAnimationFrame(drawWave);
+    }
+    waveFrame = requestAnimationFrame(drawWave);
+  }
+  video.addEventListener('emptied', clearWave);
+  window.addEventListener('resize', clearWave);
+  document.addEventListener('visibilitychange', clearWave);
+
   // Capturar el gesto sobre el video permite soltar fuera del cuadro.
   video.addEventListener('pointerdown', event => {
     if (!event.isPrimary || event.button !== 0 || heldBy !== null ||
@@ -287,6 +355,7 @@ button{border:1px solid #ffffff50;border-radius:50%;background:#171b19a8;color:w
     heldBy = event.pointerId;
     video.classList.add('held');
     video.pause();
+    rippleAt(event);
   });
   function releaseHold() {
     if (heldBy === null) return;
