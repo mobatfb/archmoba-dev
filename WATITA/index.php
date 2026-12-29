@@ -1,3 +1,8 @@
+<?php
+declare(strict_types=1);
+require_once __DIR__ . '/php/publicaciones.php';
+[$publishToken, $published] = Watita\prepareFeed();
+?>
 <!doctype html>
 <html lang="es">
 <head>
@@ -107,7 +112,7 @@ video.held ~ .top .brand.ready,
 video.held ~ .top .brand.ready::after{animation-play-state:paused}
 button{border:1px solid #ffffff50;border-radius:50%;background:#171b19a8;color:white;width:44px;height:44px;font-size:1.2rem;cursor:pointer;backdrop-filter:blur(8px)}button:focus-visible{outline:3px solid #b6ff72;outline-offset:2px}.bottom{position:absolute;bottom:0;left:0;right:0}.progress{width:100%;height:4px;background:#ffffff55;overflow:hidden}.progress span{display:block;width:0;height:100%;background:#a7f773}.nav{display:flex;align-items:center;justify-content:center;gap:18px;margin-top:16px}.nav button{width:48px;height:48px}.message{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);text-align:center;width:min(80%,320px);padding:16px;border-radius:16px;background:#111d;color:#fff}.message button{width:auto;height:auto;padding:10px 16px;border-radius:20px;font-size:1rem;margin-top:10px}[hidden]{display:none!important}
 </style>
-<link rel="stylesheet" href="assets/camara.css">
+<link rel="stylesheet" href="assets/camara.css?v=2">
 </head>
 <body>
 <main class="player" aria-label="Videos de WATITA">
@@ -132,13 +137,16 @@ button{border:1px solid #ffffff50;border-radius:50%;background:#171b19a8;color:w
   <video id="takePreview" muted playsinline loop controls aria-label="Vista previa de la toma" hidden></video>
   <button id="exitCamera" type="button" aria-label="Cerrar cámara" title="Cerrar cámara">×</button>
   <span id="recordTime" hidden>0,0 s</span>
+  <span id="lastSeconds" aria-hidden="true" hidden></span>
   <div id="cameraNotice" role="status" hidden></div>
   <button id="cameraRetry" type="button" hidden>Reintentar</button>
   <div id="takeActions" hidden>
     <button id="newTake" type="button">Repetir</button>
     <a id="saveTake" download>Guardar</a>
+    <button id="publishTake" type="button">Publicar</button>
   </div>
 </section>
+<div id="publishStatus" role="status" hidden></div>
 <button id="shutter" type="button" aria-label="Abrir cámara" aria-controls="cameraPanel" aria-expanded="false" hidden></button>
 </main>
 <script>
@@ -322,7 +330,10 @@ button{border:1px solid #ffffff50;border-radius:50%;background:#171b19a8;color:w
     refresh();
   }
 
-  const clips = ['assets/velero.mp4', 'assets/cielo.mp4', 'assets/jaguar.mp4', 'assets/taxi.mp4'];
+  const clips = [
+    ...<?= json_encode($published, JSON_UNESCAPED_SLASHES | JSON_HEX_TAG) ?>,
+    'assets/velero.mp4', 'assets/cielo.mp4', 'assets/jaguar.mp4', 'assets/taxi.mp4'
+  ];
   const video = document.getElementById('video'), message = document.getElementById('message');
   const messageText = document.getElementById('messageText'), retry = document.getElementById('retry');
   const sound = document.getElementById('sound'), progress = document.getElementById('progress');
@@ -620,18 +631,37 @@ button{border:1px solid #ffffff50;border-radius:50%;background:#171b19a8;color:w
   load(0);
 
   // La cámara mantiene el mismo video y la posición de lectura del reproductor.
-  import('./js/camara.js').then(({ setupCamera }) => {
-    let wasPlaying = false;
+  import('./js/camara.js?v=2').then(({ setupCamera }) => {
+    const status = document.getElementById('publishStatus');
+    let wasPlaying = false, toastTimer;
     setupCamera({
+      token: <?= json_encode($publishToken, JSON_HEX_TAG) ?>,
       onOpen() {
+        clearTimeout(toastTimer);
+        status.hidden = true;
         wasPlaying = !video.paused || heldBy !== null || resumeOnReturn;
         cameraActive = true;
         releaseHold();
         clearWave();
         video.pause();
       },
-      onClose() {
+      onClose(publishedClip) {
         cameraActive = false;
+        if (publishedClip) {
+          const previous = clips.indexOf(publishedClip);
+          if (previous !== -1) clips.splice(previous, 1);
+          clips.unshift(publishedClip);
+          if (!likes.has(publishedClip)) {
+            likes.set(publishedClip, { total: 0, pending: 0, timer: null });
+          }
+          failed = 0;
+          resumeOnReturn = document.hidden;
+          load(0);
+          status.textContent = 'Video publicado';
+          status.hidden = false;
+          toastTimer = setTimeout(() => { status.hidden = true; }, 2100);
+          return;
+        }
         if (!wasPlaying || video.error) return;
         if (document.hidden) resumeOnReturn = true;
         else if (!video.ended) play();

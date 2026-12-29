@@ -1,12 +1,15 @@
-// Visor y grabación de WATITA. Los clips se mantienen en el dispositivo.
-export function setupCamera({ onOpen, onClose }) {
+// La toma es local hasta que la persona pulsa Publicar.
+export function setupCamera({ onOpen, onClose, token: publishToken }) {
   const get = id => document.getElementById(id);
   const panel = get('cameraPanel'), shutter = get('shutter');
   const live = get('viewfinder'), preview = get('takePreview');
   const exit = get('exitCamera'), retry = get('cameraRetry');
   const notice = get('cameraNotice'), clock = get('recordTime');
   const actions = get('takeActions'), save = get('saveTake'), retake = get('newTake');
+  const publish = get('publishTake'), countdown = get('lastSeconds');
   const LAP = 5000, LIMIT = LAP * 2;
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  let take = null, sending = false, numberPulse = null;
   let phase = 'feed', session = 0, stream = null, recorder = null;
   let pointer = null, holdTimer = null, limitTimer = null, frame = null;
   let pressReady = false, previewURL = null, started = 0;
@@ -22,6 +25,14 @@ export function setupCamera({ onOpen, onClose }) {
     panel.hidden = feed;
     panel.parentElement.classList.toggle('camera-open', !feed);
     panel.classList.toggle('error', error);
+    panel.classList.toggle('review', review);
+    if (!recording && !finishing) {
+      panel.classList.remove('urgent', 'final-seconds');
+      shutter.classList.remove('second', 'final-seconds');
+      countdown.hidden = true;
+      countdown.textContent = '';
+      if (numberPulse) numberPulse.cancel();
+    }
     live.hidden = feed || review || error;
     actions.hidden = preview.hidden = !review;
     retry.hidden = !error;
@@ -49,6 +60,7 @@ export function setupCamera({ onOpen, onClose }) {
     stream = null;
   }
   function clearPreview() {
+    take = null;
     if (!previewURL) return;
     preview.pause();
     preview.removeAttribute('src');
@@ -67,11 +79,11 @@ export function setupCamera({ onOpen, onClose }) {
     stopStream();
     clearPreview();
   }
-  function closeCamera() {
-    if (phase === 'feed') return;
+  function closeCamera(publishedClip = null) {
+    if (phase === 'feed' || sending) return;
     reset();
     setPhase('feed');
-    onClose();
+    onClose(publishedClip);
   }
   function fail(text) {
     reset();
@@ -130,21 +142,84 @@ export function setupCamera({ onOpen, onClose }) {
       return;
     }
     const type = parts[0].type || format || 'video/webm';
-    const file = new Blob(parts, { type });
-    previewURL = URL.createObjectURL(file);
+    take = new Blob(parts, { type });
+    previewURL = URL.createObjectURL(take);
     save.href = previewURL;
     save.download = 'WATITA-' + Date.now() + (type.includes('mp4') ? '.mp4' : '.webm');
     preview.src = previewURL;
     setPhase('review');
     preview.play().catch(() => { /* La reproducción manual sigue disponible. */ });
   }
+  function busy(value) {
+    sending = value;
+    publish.disabled = retake.disabled = exit.disabled = value;
+    actions.setAttribute('aria-busy', String(value));
+    publish.textContent = value ? 'Subiendo…' : 'Publicar';
+  }
+
+  async function publishTake() {
+    if (sending || phase !== 'review' || !take) return;
+    if (!publishToken) {
+      say('No se pudo iniciar la sesión. Guarda el video antes de recargar.');
+      return;
+    }
+    const body = new FormData();
+    body.append('video', take, save.download);
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 60000);
+    busy(true);
+    say('');
+    let published = null;
+    try {
+      const response = await fetch('index.php', {
+        method: 'POST', credentials: 'same-origin', cache: 'no-store',
+        body, signal: controller.signal,
+        headers: { 'X-Watita-Token': publishToken, 'Accept': 'application/json' }
+      });
+      const result = await response.json().catch(() => null);
+      if (response.ok && typeof result?.clip === 'string' &&
+          /^uploads\/[a-f0-9]{64}\.(mp4|webm)$/.test(result.clip)) {
+        published = result.clip;
+      } else if (typeof result?.error === 'string') {
+        say(result.error);
+      } else {
+        say(response.status === 413 ? 'El archivo supera el límite de subida del hosting.'
+          : 'El hosting no confirmó la publicación. Puedes volver a intentarlo.');
+      }
+    } catch {
+      say('No se confirmó la publicación. Comprueba tu conexión y vuelve a intentarlo.');
+    } finally {
+      clearTimeout(timeout);
+      busy(false);
+    }
+    if (published) closeCamera(published);
+  }
+
   function progressAt(ms) {
-    const second = ms > LAP;
+    const second = ms >= LAP;
     const fraction = Math.min(1, Math.max(0, (ms - (second ? LAP : 0)) / LAP));
     shutter.classList.toggle('second', second);
     shutter.style.setProperty('--sweep', (fraction * 360) + 'deg');
-    const label = (Math.floor(ms / 100) / 10).toFixed(1).replace('.', ',') + ' s';
+    const remaining = Math.max(0, LIMIT - ms);
+    const final = remaining <= 3000 && remaining > 0;
+    panel.classList.toggle('urgent', second);
+    panel.classList.toggle('final-seconds', final);
+    shutter.classList.toggle('final-seconds', final);
+    const tenths = second ? Math.ceil(remaining / 100) : Math.floor(ms / 100);
+    const label = (second ? 'Quedan ' : '') + (tenths / 10).toFixed(1).replace('.', ',') + ' s';
     if (clock.textContent !== label) clock.textContent = label;
+    countdown.hidden = !final;
+    const digit = String(Math.ceil(remaining / 1000));
+    if (final && countdown.textContent !== digit) {
+      countdown.textContent = digit;
+      if (countdown.animate && !reducedMotion.matches) {
+        if (numberPulse) numberPulse.cancel();
+        numberPulse = countdown.animate([
+          { transform: 'translate(-50%,-50%) scale(1.33)', opacity: .45 },
+          { transform: 'translate(-50%,-50%) scale(1)', opacity: 1 }
+        ], { duration: 260, easing: 'ease-out' });
+      }
+    }
   }
   function tick() {
     if (phase !== 'recording') return;
@@ -169,7 +244,9 @@ export function setupCamera({ onOpen, onClose }) {
       const mimeType = formats.find(type => MediaRecorder.isTypeSupported?.(type));
       let rec;
       try {
-        rec = new MediaRecorder(stream, mimeType ? { mimeType } : {});
+        const options = { videoBitsPerSecond: 1250000 };
+        if (mimeType) options.mimeType = mimeType;
+        rec = new MediaRecorder(stream, options);
       } catch {
         rec = new MediaRecorder(stream);
       }
@@ -240,6 +317,7 @@ export function setupCamera({ onOpen, onClose }) {
   });
   retry.addEventListener('click', openCamera);
   retake.addEventListener('click', openCamera);
+  publish.addEventListener('click', publishTake);
   function exitCamera() {
     if (phase === 'recording') release();
     else if (phase !== 'finishing') closeCamera();

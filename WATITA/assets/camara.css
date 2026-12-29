@@ -45,7 +45,16 @@
   background: conic-gradient(var(--fill) var(--sweep, 0deg), var(--track) 0deg);
   box-shadow: 0 0 0 1px #0004, 0 0 18px #0007;
 }
-#shutter.recording.second { --fill: #ff2339; --track: #a7ff44; }
+#shutter.recording.second {
+  --fill: #ff2339;
+  --track: #a7ff44;
+  box-shadow: 0 0 0 5px #ff233952, 0 0 20px #ff233991;
+  animation: recording-beat 1s ease-in-out infinite;
+}
+#shutter.recording.final-seconds { animation-duration: .55s; }
+@keyframes recording-beat {
+  50% { box-shadow: 0 0 0 12px #ff233922, 0 0 32px #ff2339cc; }
+}
 #shutter.recording::after { inset: 27%; border-radius: 24%; background: #ff273e; }
 .camera-open .top, .camera-open .message { visibility: hidden; }
 #cameraPanel {
@@ -103,6 +112,38 @@
   border-radius: 50%;
   background: #ff3545;
 }
+/* La señal queda encima del visor y no forma parte de la grabación. */
+#cameraPanel.urgent::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  box-shadow: inset 0 0 36px 3px #ff2339a1;
+  opacity: .68;
+  animation: recording-edge 1s ease-in-out infinite;
+}
+#cameraPanel.final-seconds::after {
+  animation-duration: .55s;
+  box-shadow: inset 0 0 50px 4px #ff2339bd;
+}
+@keyframes recording-edge { 50% { opacity: .34; } }
+#cameraPanel.urgent #recordTime {
+  background: #b00828ed;
+  box-shadow: 0 2px 14px #3903115c;
+  font-weight: 800;
+}
+#cameraPanel.urgent #recordTime::before { background: white; }
+#lastSeconds {
+  position: absolute;
+  left: 50%;
+  top: 42%;
+  transform: translate(-50%, -50%);
+  font: 900 clamp(62px, min(22vw, 15vh), 110px)/1 system-ui, sans-serif;
+  color: white;
+  text-shadow: 0 2px 6px #450311bf, 0 0 24px #ff183b;
+  pointer-events: none;
+  user-select: none;
+}
 #cameraNotice {
   width: max-content;
   max-width: 86%;
@@ -111,30 +152,67 @@
   font-weight: 500;
 }
 #cameraPanel.error #cameraNotice { top: 43%; bottom: auto; transform: translate(-50%, -50%); }
-#cameraRetry { top: 60%; }
+#cameraPanel.review #cameraNotice {
+  bottom: auto;
+  top: 33%;
+  background: #090a0be6;
+}
+#cameraRetry { top: 60%; min-width: 112px; }
 #takeActions {
   display: flex;
-  gap: 12px;
-  justify-content: center;
-  width: 100%;
+  gap: 8px;
+  width: min(100%, 440px);
+  padding: 0 12px;
   bottom: var(--shutter-bottom);
 }
-#cameraRetry, #newTake, #saveTake {
+#takeActions > * {
+  flex: 1 1 0;
+  min-width: 0;
+  white-space: nowrap;
+}
+#cameraRetry, #newTake, #saveTake, #publishTake {
   width: auto;
-  min-width: 112px;
   height: 46px;
   border-radius: 25px;
-  padding: 0 20px;
+  padding: 0 8px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font: 700 16px/1 system-ui, sans-serif;
+  font: 700 clamp(13px, 3.8vw, 16px)/1 system-ui, sans-serif;
   text-decoration: none;
+  touch-action: manipulation;
 }
-#saveTake, #cameraRetry { background: #b6ff72; color: #0f1b12; }
+#saveTake, #newTake {
+  background: #191d1b;
+  border: 1px solid #ffffff42;
+  color: #fff;
+}
+#publishTake, #cameraRetry {
+  flex-grow: 1.2;
+  border: none;
+  background: #b6ff72;
+  color: #0f1b12;
+}
+#cameraPanel button:disabled { opacity: .65; cursor: wait; }
+#publishStatus {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(var(--shutter-bottom) + var(--shutter-size) + 16px);
+  z-index: 2;
+  color: #b6ff72;
+  font-size: 15px;
+  font-weight: 700;
+  background: #090f0ce6;
+  border-radius: 22px;
+  padding: 10px 18px;
+  pointer-events: none;
+  white-space: nowrap;
+}
 @media (max-height:480px) {
   .player { --shutter-bottom: calc(12px + env(safe-area-inset-bottom, 0px)); --shutter-size: 60px; }
 }
 @media (prefers-reduced-motion:reduce) {
   #shutter::after { transition: none; }
+  #cameraPanel.urgent::after, #shutter.recording.second { animation: none; }
 }
