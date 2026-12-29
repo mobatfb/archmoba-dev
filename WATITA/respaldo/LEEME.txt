@@ -1,0 +1,159 @@
+WATITA · Demo PHP v3.3 · Notificaciones de Me gusta y seguidores
+
+Acceso de prueba
+
+Toca «Continuar con Google» y elige una de las cuatro cuentas de prueba.
+WATITA simula el selector. No se conecta con Google ni pide contraseñas.
+Para cambiar de cuenta entra en «Mi perfil», toca «Salir» y elige otro perfil.
+Cada cuenta conserva sus viajes, videos, favoritas y seguidos. Al volver
+a abrir la página en el mismo navegador se mantiene el último perfil activo.
+
+La primera opción es Bryan Paredes (@bryan.paredes). Por defecto muestra
+un correo de ejemplo. Para personalizarlo en el hosting puedes definir la
+variable de entorno WATITA_CORREO_BRYAN. Cualquier visitante de la demo
+que abra el selector verá la dirección configurada.
+
+Compartir entre cuentas
+
+1. Abre una mezcla revelada de tu viaje y pulsa «Me gusta». Elige «Compartir»
+   para que aparezca en «Todo» y en tu perfil público. Si usaste la cámara,
+   otras cuentas podrán ver tanto la grabación de cinco segundos como su
+   mezcla. «Solo para mí» la deja en tus favoritas sin publicarla.
+2. Tus publicaciones de versiones anteriores permanecen privadas. Para mostrar
+   una, abre «Mi perfil», pulsa «Revisar anteriores», busca la mezcla y toca
+   «Compartir en Todo». Confirma con «Compartir». Puedes repetirlo con cada una.
+3. Entra con otra cuenta y toca «Todo». Las publicaciones más recientes van
+   primero. Si ya estás en «Todo», toca la pestaña otra vez para actualizar.
+   Pulsa el nombre del autor para ver sus publicaciones o seguirlo.
+4. También funciona en otros navegadores y dispositivos que abran la misma
+   instalación. Los perfiles públicos muestran el alias, las publicaciones
+   y los contadores de seguidores y «Me gusta». Las demás tomas, los viajes
+   y las listas de favoritas y seguidos quedan en cada perfil de prueba.
+   El selector de acceso sigue siendo una simulación.
+
+Visitar a otros creadores
+
+1. En «Todo», toca la foto o el nombre de un creador encima del video.
+   También puedes deslizar la fila «Explora perfiles» y elegir una foto.
+2. Prueba con @celin. Toca «Seguir» y abre «El gol del jaguar». Usa las
+   flechas o desliza a los lados para ver sus otras dos publicaciones.
+3. Toca «Me gusta» para guardar el video en «Favoritas». Con «Volver al
+   perfil» verás el contador actualizado. La flecha de arriba a la izquierda
+   te devuelve a la pantalla anterior.
+4. En «Mi perfil» encontrarás a los creadores que sigues en «Siguiendo».
+   Para dejar de seguir a alguien, abre su perfil y vuelve a tocar «Siguiendo».
+
+Los creadores @watita, @luna.ec, @celin y @maria.ec son ficticios. Sus cifras
+iniciales son de ejemplo. Solo para esos cuatro perfiles las interacciones
+se calculan por cuenta. Sus 12 publicaciones duran cinco segundos. Hay
+tres videos de WATITA y nueve animaciones que se dibujan en el navegador.
+No hace falta activar la cámara ni iniciar un viaje para visitar los perfiles.
+Cada cuenta de acceso conserva sus grabaciones por separado.
+
+Instalar en cPanel
+
+1. Usa PHP 8.0 o superior, de preferencia 8.2 o posterior. Activa HTTPS para
+   usar la cámara del teléfono. No necesitas MySQL, Composer ni Google Cloud.
+2. Abre la carpeta de destino en el administrador de archivos de cPanel.
+   Si usas el repositorio, comprime el contenido de WATITA/demo-php/ sin
+   incluir la carpeta contenedora. Sube el ZIP y extráelo. index.php quedará
+   en esa carpeta, junto a api.php, config.php, assets/ y src/.
+3. Si eliges public_html, abre https://tudominio.com/ con tu propio dominio.
+   Si usas una carpeta o un subdominio, abre la dirección correspondiente.
+   Una vez instalado, retira el ZIP de la zona pública.
+
+Actualizar una instalación existente
+
+El parche v3.3 funciona sobre la demo PHP v3, v3.1 y v3.2. Incluye los avisos
+de viaje, las publicaciones entre cuentas y las notificaciones. Reemplaza los
+archivos incluidos y recarga la página. No modifica src/cuentas.php, config.php
+ni los videos guardados. Para instalar desde cero, usa la versión completa.
+
+Guarda una copia de la aplicación y de watita_datos. Extrae el ZIP dentro de
+la carpeta donde ya está el index.php de WATITA. Si antes lo tenías en
+public_html/watita, extrae el ZIP directamente allí. Si personalizaste
+config.php, conserva tus valores de almacenamiento.
+Mantén la misma ruta, dominio y cookies para conservar el acceso a tus pruebas.
+Si vienes de la versión 2 se conservan los viajes y las favoritas. No borres
+watita_datos. Las nuevas fichas de ejemplo están en src/creadores.php.
+Si vienes de la primera versión, toca «Continuar con Google» y elige
+«Mi perfil anterior» para recuperar el nombre y los viajes originales.
+
+Probar un viaje
+
+1. En «Mi perfil», pulsa «Iniciar viaje». La duración indica durante cuánto
+   tiempo quieres recibir avisos. En una hora recibirás tres avisos. En tres
+   o seis horas recibirás cuatro. El primer aviso llega al iniciar el viaje.
+2. Toca «Usar escena de prueba» o «Usar mi cámara» para grabar cinco segundos
+   sin sonido. El conteo previo se puede cancelar.
+3. Pulsa «Demo · Adelantar al aviso». La segunda toma revela la primera mezcla.
+   Usa «Me gusta» para guardarla en «Favoritas».
+4. Al terminar el tiempo o pulsar «Terminar viaje», se cancelan los avisos
+   pendientes y se revela la última mezcla. Pulsa «Iniciar otro viaje»
+   enseguida, incluso si cerraste el anterior sin grabar. Cada cuenta puede
+   tener un viaje activo a la vez. Los anteriores quedan en «Mi perfil».
+
+Notificaciones de Me gusta y seguidores
+
+«Actividad» muestra los avisos recibidos por la cuenta seleccionada. El número
+verde indica cuántos quedan sin leer. Pulsa el aviso de un Me gusta para abrir
+el video. Si el nuevo seguidor tiene publicaciones, puedes abrir su perfil.
+Usa «Marcar como leídas» para quitar el contador sin borrar los avisos.
+
+Puedes probarlo desde un segundo navegador o cambiando de cuenta. Comparte
+una mezcla de Bryan. Entra como Sol, pulsa «Me gusta» en ese video y sigue
+a Bryan. Al regresar a Bryan, abre «Actividad» para ver ambos avisos.
+
+La web comprueba los cambios cada ocho segundos mientras está activa. En
+«Actividad» puedes pulsar «Activar avisos del navegador» si usas HTTPS y tu
+navegador lo permite. La opción es independiente de los avisos del viaje.
+Con la página cerrada o suspendida, revisa los avisos al regresar a la cuenta
+en el navegador original. El selector de Google sigue siendo simulado.
+
+Se guardan hasta 100 avisos por perfil en notificaciones.json. Solo cuentan
+las interacciones nuevas de otras cuentas en tus publicaciones y perfil.
+Al retirar un Me gusta o dejar de seguir, desaparece el aviso correspondiente.
+
+Avisos del viaje
+
+Deja abierta la página de WATITA para recibir los avisos. Cada uno dura tres
+minutos y ofrece una sola toma. Los avisos aparecen dentro de la demo.
+En HTTPS y con un navegador compatible puedes pulsar «Activar notificaciones
+del navegador» y conceder permiso para los siguientes avisos. Ese permiso
+es opcional. Puedes desactivarlo desde «Nuevo viaje».
+
+Esta demo no envía notificaciones con la página cerrada. Si el teléfono
+suspende el navegador, los avisos pueden retrasarse. Al volver se comprueba
+si el turno sigue vigente. «Demo · Adelantar al aviso» sirve para probarlo
+sin esperar. Solo cambia el reloj de la cuenta activa.
+
+Datos de la demo
+
+PHP crea watita_datos junto a public_html, fuera del sitio público. Cada
+instalación guarda la selección del navegador en seleccion.json y cada perfil
+tiene su propio perfil.json y sus tomas de video. El ZIP viene sin datos de uso.
+El índice privado comunidad/ permite localizar los perfiles participantes.
+No hay una segunda copia de los videos. Los efectos se dibujan en el navegador.
+Las escenas de prueba no suben videos.
+
+El navegador conserva una cookie durante 180 días desde la última apertura.
+Cambiar de navegador, cerrar una ventana de incógnito o borrar la cookie puede
+dejar tus perfiles anteriores sin acceso. Elegir el mismo correo en otro
+dispositivo abre un perfil independiente, aunque el alias sea el mismo.
+
+Este selector simulado no verifica identidades. Quien use el mismo navegador
+podrá entrar en los perfiles de prueba. Si quieres limitar las visitas, activa
+«Privacidad del directorio» en cPanel.
+
+Si algo falla
+
+- Si PHP no puede crear watita_datos, crea esa carpeta al mismo nivel que
+  public_html y da permiso de escritura al usuario de PHP. Puedes indicar
+  una ruta absoluta en el campo 'datos' de config.php, fuera del sitio público.
+- Si no aparece la cámara, comprueba HTTPS y los permisos del navegador.
+  También puedes probar el viaje con una escena de muestra.
+- Para subir tomas, activa file_uploads y configura upload_max_filesize en
+  2 MB o más y post_max_size en 4 MB o más.
+- El límite de video es de 2 MB por toma y 256 MB por instalación. Puedes
+  modificar este último en config.php. El hosting conserva los videos hasta
+  que su responsable los retire. No hay limpieza automática.
