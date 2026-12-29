@@ -7,7 +7,16 @@
 <title>WATITA</title>
 <link rel="icon" type="image/webp" href="assets/watita.webp">
 <style>
-*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;height:100dvh;background:#101912;color:#fff;font-family:system-ui,-apple-system,sans-serif}body{display:flex;justify-content:center;overflow:hidden}.player{position:relative;width:100%;max-width:580px;height:100%;overflow:hidden;background:#000}video{display:block;width:100%;height:100%;object-fit:contain;background:#000}.shade{position:absolute;inset:0;pointer-events:none;background:linear-gradient(180deg,rgba(0,0,0,.55),transparent 22%,transparent 72%,rgba(0,0,0,.6))}
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;height:100dvh;background:#101912;color:#fff;font-family:system-ui,-apple-system,sans-serif}body{display:flex;justify-content:center;overflow:hidden}.player{position:relative;width:100%;max-width:580px;height:100%;overflow:hidden;background:#000}video{
+  position:absolute;
+  left:0;
+  top:50%;
+  transform:translateY(-50%);
+  display:block;
+  width:100%;
+  height:auto;
+  background:#000;
+}.shade{position:absolute;inset:0;pointer-events:none;background:linear-gradient(180deg,rgba(0,0,0,.55),transparent 22%,transparent 72%,rgba(0,0,0,.6))}
 #vortex{position:absolute;pointer-events:none}
 .top{
   position:absolute;
@@ -119,6 +128,8 @@ button{border:1px solid #ffffff50;border-radius:50%;background:#171b19a8;color:w
       precision mediump float;
       varying mediump vec2 p;
       uniform sampler2D frame;
+      uniform vec4 videoBounds;
+      uniform float insetUV;
       uniform float t;
       void main() {
         float r = length(p);
@@ -131,7 +142,15 @@ button{border:1px solid #ffffff50;border-radius:50%;background:#171b19a8;color:w
         float twist = -falloff * (0.32 + 0.15*wave + 0.52*pulse);
         float s = sin(twist), c = cos(twist);
         vec2 bend = mat2(c,s,-s,c)*p * (1.0 + 0.105*falloff*cos(phase));
-        vec3 color = texture2D(frame, 0.5 + 0.5*bend).rgb;
+        // Reflejar las muestras que saldrían del video sin modificar el aro.
+        vec2 original = 0.5 + 0.5*p;
+        vec2 uv = 0.5 + 0.5*bend;
+        vec2 lo = videoBounds.xy + insetUV;
+        vec2 hi = videoBounds.zw - insetUV;
+        uv = lo + abs(uv - lo);
+        uv = hi - abs(hi - uv);
+        vec2 inside = step(videoBounds.xy, original) * step(original, videoBounds.zw);
+        vec3 color = texture2D(frame, clamp(uv, lo, hi)).rgb * inside.x * inside.y;
         float rim = pow(max(0.0, wave), 12.0);
         float arc = 0.5 + 0.5*cos(phase*0.5 + 1.9*r + 1.65*t);
         color += vec3(0.50,1.0,0.36) * falloff * (0.035 + rim*(0.08 + 0.23*arc));
@@ -153,25 +172,33 @@ button{border:1px solid #ffffff50;border-radius:50%;background:#171b19a8;color:w
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     const time = gl.getUniformLocation(program, 't');
+    const bounds = gl.getUniformLocation(program, 'videoBounds');
+    const inset = gl.getUniformLocation(program, 'insetUV');
     const patch = document.createElement('canvas');
     const ctx = patch.getContext('2d', { alpha: false });
     if (!ctx) return;
     let crop;
     function layout() {
+      crop = null;
       if (!video.videoWidth || !video.videoHeight) return;
-      // Usar las medidas sin rotación del logo y respetar object-fit: contain.
+      // El video ocupa el ancho del reproductor y se centra verticalmente.
       const size = brand.offsetWidth;
       const side = 2 * size;
       const x = brand.offsetParent.offsetLeft + brand.offsetLeft - size / 2;
       const y = brand.offsetParent.offsetTop + brand.offsetTop - size / 2;
-      const scale = Math.min(video.clientWidth / video.videoWidth, video.clientHeight / video.videoHeight);
-      if (!scale || !side) return;
-      const left = (video.clientWidth - video.videoWidth * scale) / 2;
-      const top = (video.clientHeight - video.videoHeight * scale) / 2;
+      const player = video.parentElement.getBoundingClientRect();
+      const rect = video.getBoundingClientRect();
+      const scale = rect.width / video.videoWidth;
+      if (!scale || !side || !rect.height) return;
+      const left = rect.left - player.left;
+      const top = rect.top - player.top;
       const pixels = Math.min(320, Math.round(side * devicePixelRatio));
       canvas.style.cssText = 'left:'+x+'px;top:'+y+'px;width:'+side+'px;height:'+side+'px';
       canvas.width = canvas.height = patch.width = patch.height = pixels;
       gl.viewport(0, 0, pixels, pixels);
+      gl.uniform4f(bounds, (left-x)/side, (top-y)/side,
+        (left+rect.width-x)/side, (top+rect.height-y)/side);
+      gl.uniform1f(inset, 1.5 / pixels);
       crop = [(x-left)/scale, (y-top)/scale, side/scale, side/scale, 0, 0, pixels, pixels];
     }
     const start = performance.now();
@@ -211,6 +238,7 @@ button{border:1px solid #ffffff50;border-radius:50%;background:#171b19a8;color:w
     }
     if (window.ResizeObserver) {
       const observer = new ResizeObserver(refresh);
+      observer.observe(video.parentElement);
       observer.observe(video);
       observer.observe(brand);
     }
