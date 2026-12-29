@@ -13,6 +13,7 @@ export function setupCamera({ onOpen, onClose, token: publishToken }) {
   let phase = 'feed', session = 0, stream = null, recorder = null;
   let pointer = null, holdTimer = null, limitTimer = null, frame = null;
   let pressReady = false, previewURL = null, started = 0;
+  let handsFree = false;
 
   function say(text) {
     notice.textContent = text;
@@ -22,6 +23,7 @@ export function setupCamera({ onOpen, onClose, token: publishToken }) {
     phase = next;
     const feed = next === 'feed', review = next === 'review', error = next === 'error';
     const recording = next === 'recording', finishing = next === 'finishing';
+    if (feed || review || error) handsFree = false;
     panel.hidden = feed;
     panel.parentElement.classList.toggle('camera-open', !feed);
     panel.classList.toggle('error', error);
@@ -41,6 +43,7 @@ export function setupCamera({ onOpen, onClose, token: publishToken }) {
     shutter.classList.toggle('recording', recording || finishing);
     shutter.setAttribute('aria-expanded', String(!feed));
     shutter.setAttribute('aria-label', feed ? 'Abrir cámara' :
+      recording && handsFree ? 'Detener grabación' :
       recording ? 'Suelta para detener la grabación' : 'Mantén pulsado para grabar');
     exit.setAttribute('aria-label', review ? 'Descartar la toma y cerrar' : 'Cerrar cámara');
     say(text);
@@ -89,6 +92,12 @@ export function setupCamera({ onOpen, onClose, token: publishToken }) {
     reset();
     setPhase('error', text);
   }
+  // El deslizamiento ya terminó cuando llega el permiso de cámara.
+  function recordFromSwipe() {
+    if (phase !== 'feed' || document.hidden) return;
+    handsFree = true;
+    openCamera();
+  }
   async function openCamera() {
     if (phase === 'feed') onOpen();
     clearPreview();
@@ -123,7 +132,7 @@ export function setupCamera({ onOpen, onClose, token: publishToken }) {
         return;
       }
       setPhase('ready', 'Mantén pulsado para grabar · Máx. 10 s');
-      if (pointer !== null && pressReady) start();
+      if (handsFree || (pointer !== null && pressReady)) start();
     } catch (e) {
       if (token !== session) return;
       if (e.name === 'NotAllowedError') fail('Permite el acceso a la cámara en el navegador y vuelve a intentarlo.');
@@ -237,7 +246,7 @@ export function setupCamera({ onOpen, onClose, token: publishToken }) {
     if (recorder && recorder.state !== 'inactive') recorder.stop();
   }
   function start() {
-    if (phase !== 'ready' || !stream || pointer === null || document.hidden) return;
+    if (phase !== 'ready' || !stream || (!handsFree && pointer === null) || document.hidden) return;
     const parts = [];
     try {
       const formats = ['video/mp4', 'video/webm;codecs=vp8', 'video/webm'];
@@ -263,7 +272,7 @@ export function setupCamera({ onOpen, onClose, token: publishToken }) {
       rec.start();
       started = performance.now();
       limitTimer = setTimeout(finish, LIMIT);
-      setPhase('recording');
+      setPhase('recording', handsFree ? 'Toca el botón rojo para detener' : '');
       tick();
     } catch {
       fail('No se pudo iniciar la grabación en este dispositivo.');
@@ -271,6 +280,10 @@ export function setupCamera({ onOpen, onClose, token: publishToken }) {
   }
 
   function press(id) {
+    if (handsFree) {
+      if (phase === 'recording') finish();
+      return;
+    }
     if (pointer !== null || !['feed', 'opening', 'ready'].includes(phase)) return;
     pointer = id;
     if (phase === 'ready') {
@@ -313,7 +326,9 @@ export function setupCamera({ onOpen, onClose, token: publishToken }) {
   });
   shutter.addEventListener('blur', () => { if (pointer === 'keyboard') release(); });
   shutter.addEventListener('click', event => {
-    if (event.detail === 0 && phase === 'feed') openCamera();
+    if (event.detail !== 0) return;
+    if (phase === 'feed') openCamera();
+    else if (handsFree && phase === 'recording') finish();
   });
   retry.addEventListener('click', openCamera);
   retake.addEventListener('click', openCamera);
@@ -337,4 +352,5 @@ export function setupCamera({ onOpen, onClose, token: publishToken }) {
     if (phase !== 'feed' && phase !== 'review') closeCamera();
   });
   shutter.hidden = false;
+  return { recordFromSwipe };
 }

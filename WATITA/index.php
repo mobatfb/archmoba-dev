@@ -111,6 +111,25 @@ require_once __DIR__ . '/php/publicaciones.php';
 video.held ~ .top .brand.ready,
 video.held ~ .top .brand.ready::after{animation-play-state:paused}
 button{border:1px solid #ffffff50;border-radius:50%;background:#171b19a8;color:white;width:44px;height:44px;font-size:1.2rem;cursor:pointer;backdrop-filter:blur(8px)}button:focus-visible{outline:3px solid #b6ff72;outline-offset:2px}.bottom{position:absolute;bottom:0;left:0;right:0}.progress{width:100%;height:4px;background:#ffffff55;overflow:hidden}.progress span{display:block;width:0;height:100%;background:#a7f773}.nav{display:flex;align-items:center;justify-content:center;gap:18px;margin-top:16px}.nav button{width:48px;height:48px}.message{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);text-align:center;width:min(80%,320px);padding:16px;border-radius:16px;background:#111d;color:#fff}.message button{width:auto;height:auto;padding:10px 16px;border-radius:20px;font-size:1rem;margin-top:10px}[hidden]{display:none!important}
+html,body{overscroll-behavior:none}
+.player:not(.camera-open){
+  touch-action:none;touch-action:pinch-zoom;
+  -webkit-user-select:none;user-select:none;-webkit-touch-callout:none
+}
+.bottom{pointer-events:none}
+#swipeCue{
+  position:absolute;z-index:2;left:50%;top:50%;transform:translate(-50%,-50%);
+  padding:10px 17px;border-radius:24px;white-space:nowrap;
+  font:700 15px/1.3 system-ui,sans-serif;pointer-events:none;
+  background:#111714ca;color:#fff;box-shadow:0 3px 18px #0003;
+  border:1px solid #ffffff45
+}
+#swipeCue[data-state="ready"]{background:#b6ff72;color:#0f1b12;border-color:transparent}
+#swipeCue[data-state="record"]{background:#c31135;color:white;border-color:#ffffff4d}
+@media (prefers-reduced-motion:no-preference){
+  #swipeCue{transition:background-color .12s,color .12s,scale .12s}
+  #swipeCue[data-state="drag"]{scale:.92}
+}
 </style>
 <link rel="stylesheet" href="assets/camara.css?v=2">
 </head>
@@ -121,6 +140,7 @@ button{border:1px solid #ffffff50;border-radius:50%;background:#171b19a8;color:w
 <canvas id="vortex" aria-hidden="true" hidden></canvas>
 <div class="shade"></div>
 <div id="hearts" aria-hidden="true"></div>
+<div id="swipeCue" aria-hidden="true" hidden></div>
 <div class="top">
   <span class="brand"><img src="assets/watita.webp" alt="WATITA" width="288" height="288" fetchpriority="high" draggable="false"></span>
   <div class="buttons">
@@ -472,7 +492,7 @@ button{border:1px solid #ffffff50;border-radius:50%;background:#171b19a8;color:w
     };
     tx.onabort = () => { state.pending += amount; };
   }
-  function initLikes() {
+  function initLikes(ready) {
     function restore(id, value) {
       const state = likes.get(id);
       state.total = validCount(value) + state.pending;
@@ -483,6 +503,7 @@ button{border:1px solid #ffffff50;border-radius:50%;background:#171b19a8;color:w
       for (const [id, state] of likes) {
         if (state.pending && state.timer === null) saveLikes(id);
       }
+      ready();
     }
     function fallback() {
       for (const id of likes.keys()) {
@@ -513,7 +534,7 @@ button{border:1px solid #ffffff50;border-radius:50%;background:#171b19a8;color:w
   }
   window.addEventListener('pagehide', flushLikes);
   document.addEventListener('visibilitychange', () => { if (document.hidden) flushLikes(); });
-  initLikes();
+  const likesReady = new Promise(initLikes);
 
   function addLike(id, clientX, clientY) {
     const state = likes.get(id);
@@ -549,36 +570,103 @@ button{border:1px solid #ffffff50;border-radius:50%;background:#171b19a8;color:w
       event.detail ? event.clientY : box.top + box.height/2);
   });
 
-  // Un toque suma al clip que estaba bajo el dedo. Mantener pulsado solo congela.
+  // Los gestos funcionan también en las franjas libres de los videos horizontales.
+  // Solo los toques sobre el video pueden dar un Me gusta o congelar el fotograma.
+  const player = video.parentElement;
+  const cue = document.getElementById('swipeCue');
   const holdDelay = 250, tapTolerance = 14;
-  let press = null;
+  const swipeLabels = { left: '← Anterior', right: 'Siguiente →', up: '↑ Grabar', down: '↓ Actualizar' };
+  let press = null, refreshing = false;
   function cancelPress() {
     if (press) clearTimeout(press.timer);
     press = null;
+    if (!refreshing) cue.hidden = true;
   }
-  function moved(event) {
-    return Math.hypot(event.clientX - press.clientX, event.clientY - press.clientY) > tapTolerance;
+  function readSwipe(point, event) {
+    const dx = event.clientX - point.clientX, dy = event.clientY - point.clientY;
+    const x = Math.abs(dx), y = Math.abs(dy);
+    if (Math.hypot(x, y) <= tapTolerance) return null;
+    if (!point.dragged) {
+      point.dragged = true;
+      clearTimeout(point.timer);
+    }
+    // Una diagonal ambigua no debe recargar la página ni encender la cámara.
+    if (x >= y * 1.35) return { dir: dx < 0 ? 'left' : 'right', ready: x >= point.minX };
+    if (y >= x * 1.35) return { dir: dy < 0 ? 'up' : 'down', ready: y >= point.minY };
+    return null;
   }
-  video.addEventListener('pointerdown', event => {
-    if (!event.isPrimary || event.button !== 0 || press || heldBy !== null ||
-        video.paused || video.ended || video.error || video.readyState < 2) return;
-    video.setPointerCapture(event.pointerId);
-    press = {
+  function refreshPage() {
+    refreshing = true;
+    cue.textContent = '↓ Actualizando…';
+    cue.dataset.state = 'ready';
+    cue.hidden = false;
+    // Antes de recargar, dejar que IndexedDB confirme los Me gusta pendientes.
+    const saved = likesReady.then(() => {
+      flushLikes();
+      if (!likesDB) return;
+      return new Promise(resolve => {
+        const afterWrites = likesDB.transaction('likes', 'readonly');
+        afterWrites.oncomplete = afterWrites.onabort = resolve;
+        afterWrites.objectStore('likes').get(clips[current]);
+      });
+    });
+    const reload = () => window.location.reload();
+    Promise.race([saved, new Promise(resolve => setTimeout(resolve, 700))]).then(reload, reload);
+  }
+  function runSwipe(dir, index) {
+    if (dir === 'down') {
+      refreshPage();
+    } else if (dir === 'up') {
+      cameraReady.then(camera => {
+        if (camera) camera.recordFromSwipe();
+        else showMessage('No se pudo cargar la cámara. Desliza hacia abajo para actualizar.');
+      });
+    } else {
+      // Partir del clip bajo el dedo incluso si terminó durante el gesto.
+      const target = (index + (dir === 'left' ? -1 : 1) + clips.length) % clips.length;
+      if (target === current && !video.error) return;
+      failed = 0;
+      clearWave();
+      load(target);
+    }
+  }
+  player.addEventListener('pointerdown', event => {
+    if (cameraActive || refreshing) return;
+    if (!event.isPrimary) {
+      releaseHold();
+      return;
+    }
+    if (event.button !== 0 || press || heldBy !== null ||
+        (event.target !== video && event.target !== player)) return;
+    player.setPointerCapture(event.pointerId);
+    const point = press = {
       pointerId: event.pointerId, clientX: event.clientX, clientY: event.clientY,
-      clip: clips[current], start: event.timeStamp
+      clip: clips[current], index: current, start: event.timeStamp, dragged: false,
+      minX: Math.max(48, Math.min(76, player.clientWidth * .15)),
+      minY: Math.max(68, Math.min(108, player.clientHeight * .13)),
+      canReact: event.target === video && !video.paused && !video.ended && !video.error && video.readyState >= 2
     };
-    press.timer = setTimeout(() => {
-      const point = press;
+    if (!point.canReact) return;
+    point.timer = setTimeout(() => {
+      if (press !== point || point.dragged || point.clip !== clips[current] ||
+          video.paused || video.ended || video.error) return;
       press = null;
-      if (!point || point.clip !== clips[current] || video.paused || video.ended || video.error) return;
       heldBy = point.pointerId;
       video.classList.add('held');
       video.pause();
       rippleAt(point);
     }, holdDelay);
   });
-  video.addEventListener('pointermove', event => {
-    if (press && press.pointerId === event.pointerId && moved(event)) cancelPress();
+  player.addEventListener('pointermove', event => {
+    if (!press || press.pointerId !== event.pointerId) return;
+    const swipe = readSwipe(press, event);
+    cue.hidden = !swipe;
+    if (!swipe) return;
+    let label = swipeLabels[swipe.dir];
+    if (swipe.ready && swipe.dir === 'up') label = '↑ Suelta para grabar';
+    if (swipe.ready && swipe.dir === 'down') label = '↓ Suelta para actualizar';
+    if (cue.textContent !== label) cue.textContent = label;
+    cue.dataset.state = swipe.ready ? (swipe.dir === 'up' ? 'record' : 'ready') : 'drag';
   });
   function releaseHold() {
     cancelPress();
@@ -590,17 +678,22 @@ button{border:1px solid #ffffff50;border-radius:50%;background:#171b19a8;color:w
     else play();
   }
   for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) {
-    video.addEventListener(name, event => {
+    player.addEventListener(name, event => {
+      if (name === 'lostpointercapture' && event.target !== player) return;
       if (event.pointerId === heldBy) { releaseHold(); return; }
       if (!press || event.pointerId !== press.pointerId) return;
       const point = press;
-      const tap = name === 'pointerup' && event.timeStamp - point.start < holdDelay && !moved(event);
       cancelPress();
-      if (tap) addLike(point.clip, point.clientX, point.clientY);
+      if (name !== 'pointerup' || cameraActive || document.hidden) return;
+      const swipe = readSwipe(point, event);
+      if (swipe?.ready) runSwipe(swipe.dir, point.index);
+      else if (point.canReact && !point.dragged && event.timeStamp - point.start < holdDelay) {
+        addLike(point.clip, point.clientX, point.clientY);
+      }
     });
   }
-  video.addEventListener('contextmenu', event => {
-    if (press || heldBy !== null || event.pointerType === 'touch') event.preventDefault();
+  player.addEventListener('contextmenu', event => {
+    if (press || heldBy !== null || (event.target === video && event.pointerType === 'touch')) event.preventDefault();
   });
   window.addEventListener('blur', releaseHold);
   document.addEventListener('visibilitychange', () => {
@@ -631,10 +724,10 @@ button{border:1px solid #ffffff50;border-radius:50%;background:#171b19a8;color:w
   load(0);
 
   // La cámara mantiene el mismo video y la posición de lectura del reproductor.
-  import('./js/camara.js?v=2').then(({ setupCamera }) => {
+  const cameraReady = import('./js/camara.js?v=3').then(({ setupCamera }) => {
     const status = document.getElementById('publishStatus');
     let wasPlaying = false, toastTimer;
-    setupCamera({
+    return setupCamera({
       token: <?= json_encode($publishToken, JSON_HEX_TAG) ?>,
       onOpen() {
         clearTimeout(toastTimer);
