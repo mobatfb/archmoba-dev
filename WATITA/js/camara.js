@@ -1,0 +1,262 @@
+// Visor y grabación de WATITA. Los clips se mantienen en el dispositivo.
+export function setupCamera({ onOpen, onClose }) {
+  const get = id => document.getElementById(id);
+  const panel = get('cameraPanel'), shutter = get('shutter');
+  const live = get('viewfinder'), preview = get('takePreview');
+  const exit = get('exitCamera'), retry = get('cameraRetry');
+  const notice = get('cameraNotice'), clock = get('recordTime');
+  const actions = get('takeActions'), save = get('saveTake'), retake = get('newTake');
+  const LAP = 5000, LIMIT = LAP * 2;
+  let phase = 'feed', session = 0, stream = null, recorder = null;
+  let pointer = null, holdTimer = null, limitTimer = null, frame = null;
+  let pressReady = false, previewURL = null, started = 0;
+
+  function say(text) {
+    notice.textContent = text;
+    notice.hidden = !text;
+  }
+  function setPhase(next, text = '') {
+    phase = next;
+    const feed = next === 'feed', review = next === 'review', error = next === 'error';
+    const recording = next === 'recording', finishing = next === 'finishing';
+    panel.hidden = feed;
+    panel.parentElement.classList.toggle('camera-open', !feed);
+    panel.classList.toggle('error', error);
+    live.hidden = feed || review || error;
+    actions.hidden = preview.hidden = !review;
+    retry.hidden = !error;
+    clock.hidden = !recording && !finishing;
+    shutter.hidden = review || error;
+    shutter.classList.toggle('recording', recording || finishing);
+    shutter.setAttribute('aria-expanded', String(!feed));
+    shutter.setAttribute('aria-label', feed ? 'Abrir cámara' :
+      recording ? 'Suelta para detener la grabación' : 'Mantén pulsado para grabar');
+    exit.setAttribute('aria-label', review ? 'Descartar la toma y cerrar' : 'Cerrar cámara');
+    say(text);
+  }
+  function clearPress() {
+    clearTimeout(holdTimer);
+    pressReady = false;
+    pointer = null;
+  }
+  function stopClock() {
+    cancelAnimationFrame(frame);
+    clearTimeout(limitTimer);
+  }
+  function stopStream() {
+    if (stream) stream.getTracks().forEach(track => track.stop());
+    live.srcObject = null;
+    stream = null;
+  }
+  function clearPreview() {
+    if (!previewURL) return;
+    preview.pause();
+    preview.removeAttribute('src');
+    preview.load();
+    save.removeAttribute('href');
+    URL.revokeObjectURL(previewURL);
+    previewURL = null;
+  }
+  function reset() {
+    ++session;
+    clearPress();
+    stopClock();
+    const old = recorder;
+    recorder = null;
+    if (old && old.state !== 'inactive') old.stop();
+    stopStream();
+    clearPreview();
+  }
+  function closeCamera() {
+    if (phase === 'feed') return;
+    reset();
+    setPhase('feed');
+    onClose();
+  }
+  function fail(text) {
+    reset();
+    setPhase('error', text);
+  }
+  async function openCamera() {
+    if (phase === 'feed') onOpen();
+    clearPreview();
+    setPhase('opening', 'Abriendo cámara…');
+    const token = ++session;
+    if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+      fail('Abre WATITA por HTTPS en un navegador con acceso a la cámara.');
+      return;
+    }
+    try {
+      const source = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 },
+          height: { ideal: 720 }, frameRate: { ideal: 30, max: 30 } },
+        audio: false
+      });
+      if (token !== session || document.hidden) {
+        source.getTracks().forEach(track => track.stop());
+        if (token === session) closeCamera();
+        return;
+      }
+      stream = source;
+      source.getVideoTracks()[0].addEventListener('ended', () => {
+        if (token !== session) return;
+        if (phase === 'recording') finish();
+        else if (phase === 'ready' || phase === 'opening') fail('Se interrumpió la cámara.');
+      });
+      live.srcObject = source;
+      await live.play();
+      if (token !== session) return;
+      if (!window.MediaRecorder) {
+        fail('Este navegador no permite grabar video. Prueba con otro navegador.');
+        return;
+      }
+      setPhase('ready', 'Mantén pulsado para grabar · Máx. 10 s');
+      if (pointer !== null && pressReady) start();
+    } catch (e) {
+      if (token !== session) return;
+      if (e.name === 'NotAllowedError') fail('Permite el acceso a la cámara en el navegador y vuelve a intentarlo.');
+      else if (e.name === 'NotFoundError') fail('No se encontró una cámara en el dispositivo.');
+      else fail('No se pudo abrir la cámara. Comprueba si otra aplicación está usándola.');
+    }
+  }
+
+  function showTake(parts, format) {
+    clearPress();
+    stopClock();
+    stopStream();
+    recorder = null;
+    if (!parts.length) {
+      fail('La toma fue demasiado corta. Mantén el botón presionado un poco más.');
+      return;
+    }
+    const type = parts[0].type || format || 'video/webm';
+    const file = new Blob(parts, { type });
+    previewURL = URL.createObjectURL(file);
+    save.href = previewURL;
+    save.download = 'WATITA-' + Date.now() + (type.includes('mp4') ? '.mp4' : '.webm');
+    preview.src = previewURL;
+    setPhase('review');
+    preview.play().catch(() => { /* La reproducción manual sigue disponible. */ });
+  }
+  function progressAt(ms) {
+    const second = ms > LAP;
+    const fraction = Math.min(1, Math.max(0, (ms - (second ? LAP : 0)) / LAP));
+    shutter.classList.toggle('second', second);
+    shutter.style.setProperty('--sweep', (fraction * 360) + 'deg');
+    const label = (Math.floor(ms / 100) / 10).toFixed(1).replace('.', ',') + ' s';
+    if (clock.textContent !== label) clock.textContent = label;
+  }
+  function tick() {
+    if (phase !== 'recording') return;
+    const elapsed = performance.now() - started;
+    if (elapsed >= LIMIT) { finish(); return; }
+    progressAt(elapsed);
+    frame = requestAnimationFrame(tick);
+  }
+  function finish() {
+    if (phase !== 'recording') return;
+    clearPress();
+    stopClock();
+    progressAt(Math.min(LIMIT, performance.now() - started));
+    setPhase('finishing');
+    if (recorder && recorder.state !== 'inactive') recorder.stop();
+  }
+  function start() {
+    if (phase !== 'ready' || !stream || pointer === null || document.hidden) return;
+    const parts = [];
+    try {
+      const formats = ['video/mp4', 'video/webm;codecs=vp8', 'video/webm'];
+      const mimeType = formats.find(type => MediaRecorder.isTypeSupported?.(type));
+      let rec;
+      try {
+        rec = new MediaRecorder(stream, mimeType ? { mimeType } : {});
+      } catch {
+        rec = new MediaRecorder(stream);
+      }
+      recorder = rec;
+      rec.ondataavailable = event => {
+        if (rec === recorder && event.data.size) parts.push(event.data);
+      };
+      rec.onerror = () => {
+        if (rec === recorder) fail('La grabación se interrumpió. Inténtalo nuevamente.');
+      };
+      rec.onstop = () => {
+        if (rec === recorder) showTake(parts, rec.mimeType);
+      };
+      rec.start();
+      started = performance.now();
+      limitTimer = setTimeout(finish, LIMIT);
+      setPhase('recording');
+      tick();
+    } catch {
+      fail('No se pudo iniciar la grabación en este dispositivo.');
+    }
+  }
+
+  function press(id) {
+    if (pointer !== null || !['feed', 'opening', 'ready'].includes(phase)) return;
+    pointer = id;
+    if (phase === 'ready') {
+      start();
+      return;
+    }
+    // Desde el feed, un toque abre el visor. El mismo gesto largo también graba.
+    holdTimer = setTimeout(() => {
+      if (pointer !== id) return;
+      pressReady = true;
+      if (phase === 'ready') start();
+    }, 250);
+    if (phase === 'feed') openCamera();
+  }
+  function release() {
+    clearPress();
+    finish();
+  }
+  shutter.addEventListener('pointerdown', event => {
+    if (!event.isPrimary || event.button !== 0 || pointer !== null) return;
+    shutter.setPointerCapture(event.pointerId);
+    press(event.pointerId);
+  });
+  for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+    shutter.addEventListener(name, event => {
+      if (pointer === event.pointerId) release();
+    });
+  }
+  shutter.addEventListener('contextmenu', event => event.preventDefault());
+  shutter.addEventListener('keydown', event => {
+    if (![' ', 'Enter'].includes(event.key)) return;
+    event.preventDefault();
+    if (!event.repeat) press('keyboard');
+  });
+  shutter.addEventListener('keyup', event => {
+    if (pointer === 'keyboard' && [' ', 'Enter'].includes(event.key)) {
+      event.preventDefault();
+      release();
+    }
+  });
+  shutter.addEventListener('blur', () => { if (pointer === 'keyboard') release(); });
+  shutter.addEventListener('click', event => {
+    if (event.detail === 0 && phase === 'feed') openCamera();
+  });
+  retry.addEventListener('click', openCamera);
+  retake.addEventListener('click', openCamera);
+  function exitCamera() {
+    if (phase === 'recording') release();
+    else if (phase !== 'finishing') closeCamera();
+  }
+  exit.addEventListener('click', exitCamera);
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && !event.repeat) exitCamera();
+  });
+  window.addEventListener('blur', release);
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) return;
+    if (phase === 'recording') release();
+    if (phase === 'finishing') stopStream();
+    else if (phase === 'opening' || phase === 'ready') closeCamera();
+  });
+  window.addEventListener('pagehide', () => {
+    if (phase !== 'feed' && phase !== 'review') closeCamera();
+  });
+  shutter.hidden = false;
+}

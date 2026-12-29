@@ -7,7 +7,7 @@
 <title>WATITA</title>
 <link rel="icon" type="image/webp" href="assets/watita.webp">
 <style>
-*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;height:100dvh;background:#101912;color:#fff;font-family:system-ui,-apple-system,sans-serif}body{display:flex;justify-content:center;overflow:hidden}.player{position:relative;width:100%;max-width:580px;height:100%;overflow:hidden;background:#000}video{
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;height:100dvh;background:#101912;color:#fff;font-family:system-ui,-apple-system,sans-serif}body{display:flex;justify-content:center;overflow:hidden}.player{position:relative;width:100%;max-width:580px;height:100%;overflow:hidden;background:#000}#video{
   position:absolute;
   left:0;
   top:50%;
@@ -107,6 +107,7 @@ video.held ~ .top .brand.ready,
 video.held ~ .top .brand.ready::after{animation-play-state:paused}
 button{border:1px solid #ffffff50;border-radius:50%;background:#171b19a8;color:white;width:44px;height:44px;font-size:1.2rem;cursor:pointer;backdrop-filter:blur(8px)}button:focus-visible{outline:3px solid #b6ff72;outline-offset:2px}.bottom{position:absolute;bottom:0;left:0;right:0}.progress{width:100%;height:4px;background:#ffffff55;overflow:hidden}.progress span{display:block;width:0;height:100%;background:#a7f773}.nav{display:flex;align-items:center;justify-content:center;gap:18px;margin-top:16px}.nav button{width:48px;height:48px}.message{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);text-align:center;width:min(80%,320px);padding:16px;border-radius:16px;background:#111d;color:#fff}.message button{width:auto;height:auto;padding:10px 16px;border-radius:20px;font-size:1rem;margin-top:10px}[hidden]{display:none!important}
 </style>
+<link rel="stylesheet" href="assets/camara.css">
 </head>
 <body>
 <main class="player" aria-label="Videos de WATITA">
@@ -126,6 +127,19 @@ button{border:1px solid #ffffff50;border-radius:50%;background:#171b19a8;color:w
 </div>
 <div id="message" class="message" hidden><span id="messageText"></span><br><button id="retry" type="button">Reproducir</button></div>
 <div class="bottom"><div class="progress" aria-hidden="true"><span id="progress"></span></div></div>
+<section id="cameraPanel" aria-label="Cámara de WATITA" hidden>
+  <video id="viewfinder" muted playsinline autoplay aria-label="Visor de cámara"></video>
+  <video id="takePreview" muted playsinline loop controls aria-label="Vista previa de la toma" hidden></video>
+  <button id="exitCamera" type="button" aria-label="Cerrar cámara" title="Cerrar cámara">×</button>
+  <span id="recordTime" hidden>0,0 s</span>
+  <div id="cameraNotice" role="status" hidden></div>
+  <button id="cameraRetry" type="button" hidden>Reintentar</button>
+  <div id="takeActions" hidden>
+    <button id="newTake" type="button">Repetir</button>
+    <a id="saveTake" download>Guardar</a>
+  </div>
+</section>
+<button id="shutter" type="button" aria-label="Abrir cámara" aria-controls="cameraPanel" aria-expanded="false" hidden></button>
 </main>
 <script>
 (() => {
@@ -312,11 +326,11 @@ button{border:1px solid #ffffff50;border-radius:50%;background:#171b19a8;color:w
   const video = document.getElementById('video'), message = document.getElementById('message');
   const messageText = document.getElementById('messageText'), retry = document.getElementById('retry');
   const sound = document.getElementById('sound'), progress = document.getElementById('progress');
-  let current = 0, failed = 0;
+  let current = 0, failed = 0, cameraActive = false;
   let heldBy = null, resumeOnReturn = false;
   function showMessage(text) { messageText.textContent = text; message.hidden = false; }
   function play() {
-    if (heldBy !== null || resumeOnReturn) return;
+    if (cameraActive || heldBy !== null || resumeOnReturn) return;
     const attempt = video.play();
     if (attempt) attempt.catch(error => {
       if (error.name !== 'AbortError' && video.paused && !video.error && heldBy === null)
@@ -604,6 +618,26 @@ button{border:1px solid #ffffff50;border-radius:50%;background:#171b19a8;color:w
   retry.addEventListener('click', () => { failed = 0; if (video.error) load(current); else play(); });
   sound.addEventListener('click', () => { video.muted = !video.muted; sound.textContent = video.muted ? '♪' : '♫'; const label = video.muted ? 'Activar sonido' : 'Silenciar'; sound.setAttribute('aria-label', label); sound.title = label; });
   load(0);
+
+  // La cámara mantiene el mismo video y la posición de lectura del reproductor.
+  import('./js/camara.js').then(({ setupCamera }) => {
+    let wasPlaying = false;
+    setupCamera({
+      onOpen() {
+        wasPlaying = !video.paused || heldBy !== null || resumeOnReturn;
+        cameraActive = true;
+        releaseHold();
+        clearWave();
+        video.pause();
+      },
+      onClose() {
+        cameraActive = false;
+        if (!wasPlaying || video.error) return;
+        if (document.hidden) resumeOnReturn = true;
+        else if (!video.ended) play();
+      }
+    });
+  }).catch(error => console.error('No se pudo cargar la cámara de WATITA.', error));
 })();
 </script>
 </body>
