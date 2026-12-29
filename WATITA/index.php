@@ -136,7 +136,7 @@ html,body{overscroll-behavior:none}
 }
 </style>
 <link rel="stylesheet" href="assets/camara.css?v=3">
-<link rel="stylesheet" href="assets/perfil.css?v=6">
+<link rel="stylesheet" href="assets/perfil.css?v=7">
 <link rel="stylesheet" href="assets/recorte.css">
 </head>
 <body>
@@ -199,6 +199,14 @@ html,body{overscroll-behavior:none}
 <div id="publishStatus" role="status" hidden></div>
 <button id="shutter" type="button" aria-label="Abrir cámara" aria-controls="cameraPanel" aria-expanded="false" hidden></button>
 </main>
+<dialog id="clipPreview" aria-labelledby="clipTitle">
+  <video playsinline loop muted disablepictureinpicture poster="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"></video>
+  <header>
+    <button id="backToProfile" aria-label="Volver al perfil" autofocus><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m11 5-7 7 7 7M4 12h16"/></svg></button>
+    <strong id="clipTitle"></strong>
+  </header>
+  <p role="status"></p>
+</dialog>
 <dialog id="profile" aria-labelledby="profileTitle">
   <header><span>WATITA <small>DEMO</small></span><button id="closeProfile" aria-label="Cerrar"><span>×</span><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m11 5-7 7 7 7M4 12h16"/></svg></button>
     <strong id="profileHeading">Mi perfil</strong><button id="logout" title="Cerrar sesión" aria-label="Cerrar sesión"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 4H4v16h6M9 12h12m-5-5 5 5-5 5"/></svg></button></header>
@@ -237,7 +245,7 @@ html,body{overscroll-behavior:none}
   </section>
   <small id="storageWarning" hidden>Sin almacenamiento disponible. Este perfil solo durará hasta que recargues.</small>
 </dialog>
-<script src="js/perfil.js?v=6"></script>
+<script src="js/perfil.js?v=7"></script>
 <script>
 (() => {
   const logo = document.querySelector('.brand img');
@@ -447,12 +455,10 @@ html,body{overscroll-behavior:none}
       pauseFeed();
       clearWave();
     },
-    resume(clip) {
+    isMuted: () => muted,
+    resume() {
       profileOpen = false;
-      if (clip && clips.includes(clip)) {
-        failed = 0;
-        startAt(clip);
-      } else if (resumeFeed && (pendingClip || (!video.ended && !video.error))) play();
+      if (resumeFeed && (pendingClip || (!video.ended && !video.error))) play();
     }
   });
   function showMessage(text) { messageText.textContent = text; message.hidden = false; }

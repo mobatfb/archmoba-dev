@@ -73,7 +73,7 @@ function setupProfiles(clips, feed) {
     dialog.scrollTop = 0;
     title.focus({ preventScroll: true });
   }
-  function close(clip, author) {
+  function close(author) {
     if (!dialog.open) return;
     dialog.close();
     clearTiles();
@@ -83,7 +83,7 @@ function setupProfiles(clips, feed) {
       if (resumePreview) preview.play().catch(() => {});
       preview = null;
       done(author || '');
-    } else feed.resume(clip);
+    } else feed.resume();
   }
   function enter() {
     byId('loginReason').textContent = pending ? 'Elige un perfil para publicar esta toma.' :
@@ -191,7 +191,7 @@ function setupProfiles(clips, feed) {
       for (; offset < end; offset++) {
         const entry = list[offset], clip = tab === 2 ? entry.clip : entry;
         const button = node('button');
-        button.onclick = () => close(clip);
+        button.onclick = () => showClip(clip, tab);
         if (tab === 2) {
           const post = entry.kind === 'post';
           const action = entry.kind === 'received' && valid(entry.actor)
@@ -215,6 +215,49 @@ function setupProfiles(clips, feed) {
   }
   const sheet = byId('profileSheet');
   const nameOf = id => data[id]?.name || people[id][0];
+  const viewer = byId('clipPreview'), movie = viewer.querySelector('video');
+  const notice = viewer.querySelector('p');
+  const audio = byId('sound').cloneNode(true);
+  audio.id = 'clipSound';
+  viewer.querySelector('header').append(audio);
+  function soundOff(value) {
+    movie.muted = value;
+    audio.setAttribute('aria-pressed', String(!value));
+    audio.title = value ? 'Activar sonido' : 'Silenciar';
+    audio.setAttribute('aria-label', audio.title);
+  }
+  audio.onclick = () => soundOff(!movie.muted);
+  async function playClip() {
+    try { await movie.play(); }
+    catch (error) {
+      if (!viewer.open || error.name === 'AbortError') return;
+      notice.textContent = error.name === 'NotAllowedError'
+        ? 'Toca para reproducir' : 'No se pudo reproducir este video.';
+    }
+  }
+  function showClip(clip, tab) {
+    byId('clipTitle').textContent = ['Videos de ', 'Favoritos de ', 'Actividad de '][tab] + nameOf(current);
+    notice.textContent = 'Cargando…';
+    soundOff(feed.isMuted());
+    movie.src = clip;
+    viewer.showModal();
+    playClip();
+  }
+  movie.onplaying = () => { notice.textContent = ''; };
+  movie.onerror = () => { if (viewer.open) notice.textContent = 'No se pudo reproducir este video.'; };
+  movie.onclick = () => {
+    if (movie.paused) playClip();
+    else { movie.pause(); notice.textContent = 'Toca para continuar'; }
+  };
+  function leaveClip() {
+    movie.pause();
+    movie.removeAttribute('src');
+    movie.load();
+    viewer.close();
+  }
+  byId('backToProfile').onclick = leaveClip;
+  viewer.oncancel = e => { e.preventDefault(); leaveClip(); };
+
   function identity() {
     const h = historyFor(current);
     h.following ||= [];
@@ -301,7 +344,7 @@ function setupProfiles(clips, feed) {
       current = id;
       save();
       icon();
-      if (pending) close(null, id);
+      if (pending) close(id);
       else showProfile();
     };
     pages[1].append(button);
