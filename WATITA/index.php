@@ -132,7 +132,7 @@ html,body{overscroll-behavior:none}
 }
 </style>
 <link rel="stylesheet" href="assets/camara.css?v=2">
-<link rel="stylesheet" href="assets/perfil.css?v=4">
+<link rel="stylesheet" href="assets/perfil.css?v=5">
 <link rel="stylesheet" href="assets/recorte.css">
 </head>
 <body>
@@ -195,7 +195,7 @@ html,body{overscroll-behavior:none}
 </main>
 <dialog id="profile" aria-labelledby="profileTitle">
   <header><span>WATITA <small>DEMO</small></span><button id="closeProfile" aria-label="Cerrar"><span>×</span><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m11 5-7 7 7 7M4 12h16"/></svg></button>
-    <div class="profileActions"><button id="editProfile" aria-label="Editar perfil" title="Editar perfil"><svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 16 17 3q2-2 4 2L8 19l-5 1zM15 5l4 4M3 23h17"/></svg></button><button id="findPeople" aria-label="Personas" title="Personas"><svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M1 21v-2c0-7 14-7 14 0v2zM15 5a4 4 0 0 1 0 7m2 3q6 0 6 6h-5"/></svg></button><button id="openMenu" aria-label="Menú" title="Menú"><svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h18M3 12h18M3 19h18"/></svg></button></div></header>
+    <strong id="profileHeading">Mi perfil</strong><button id="logout" title="Cerrar sesión" aria-label="Cerrar sesión"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 4H4v16h6M9 12h12m-5-5 5 5-5 5"/></svg></button></header>
   <h1 id="profileTitle" tabindex="-1"></h1>
   <section id="signIn" hidden>
     <img src="assets/watita.webp" alt="" width="90" height="90">
@@ -206,7 +206,7 @@ html,body{overscroll-behavior:none}
   <section id="accounts" hidden></section>
   <section id="myProfile" hidden>
     <div class="identity">
-      <div class="details"><strong id="profileName"></strong><span id="handle"></span>
+      <div class="details"><button id="profileName" title="Editar nombre"></button><span id="handle"></span>
         <div class="profileStats">
           <button id="following"><b></b>Siguiendo</button>
           <button id="followers"><b></b>Seguidores</button>
@@ -216,24 +216,22 @@ html,body{overscroll-behavior:none}
       <button id="profilePhoto" aria-label="Cambiar foto de perfil"><b class="avatar"></b><span>+</span></button>
       <input id="selectPhoto" type="file" accept="image/jpeg,image/webp,image/png" hidden>
     </div>
-    <button id="profileBio" aria-label="Editar biografía"></button>
     <nav aria-label="Mi perfil">
-      <button id="mine" aria-label="Mis videos" title="Mis videos"><svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3v7m7-7v7m7-7v7M5 14v7m7-7v7m7-7v7"/></svg></button><button id="recent" aria-label="Actividad reciente" title="Actividad reciente"><svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 6v6l4 2"/></svg></button><button id="saved" aria-label="Favoritos" title="Favoritos"><svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4z"/></svg></button><button id="liked" aria-label="Me gusta" title="Me gusta"><svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21C9 18 2 14 2 8a5 5 0 0 1 10-1A5 5 0 0 1 22 8c0 6-7 10-10 13z"/></svg></button>
+      <button><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h16v16H4zM4 9h16M4 15h16M9 4v16M15 4v16"/></svg>Mis videos</button>
+      <button><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17l-6-4-6 4z"/></svg>Favoritos</button>
+      <button><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 10a7 7 0 0 1 14 0c0 4 2 5 2 7H3c0-2 2-3 2-7M9 20q3 3 6 0"/></svg>Actividad</button>
     </nav>
     <div id="profileItems"></div>
-    <footer><button id="goHome" aria-label="Inicio" title="Inicio"><svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 10 9-8 9 8v11h-6v-7H9v7H3z"/></svg>Inicio</button><button id="friends" aria-label="Amigos" title="Amigos"><svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M1 21v-2c0-7 14-7 14 0v2zM15 5a4 4 0 0 1 0 7m2 3q6 0 6 6h-5"/></svg>Amigos</button><button id="create" aria-label="Crear" title="Crear"><svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v16M4 12h16"/></svg></button><button id="inbox" aria-label="Actividad" title="Actividad"><svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h18v14h-7l-5 4v-4H3zM8 11h8"/></svg>Actividad</button><button id="me" aria-label="Perfil" title="Perfil"><svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 7a5 5 0 1 1-10 0 5 5 0 1 1 10 0M3 22v-2c0-9 18-9 18 0v2z"/></svg>Perfil</button></footer>
     <dialog id="profileSheet" aria-labelledby="sheetTitle">
       <button id="dismissSheet" aria-label="Cerrar">×</button><h2 id="sheetTitle"></h2>
-      <form id="editForm" hidden><label>Nombre<input id="displayName" maxlength="30" required></label>
-        <label>Biografía<textarea id="bio" maxlength="140" rows="3"></textarea></label>
-        <button>Guardar cambios</button></form>
+      <form id="editForm" hidden><label>Nombre<input id="displayName" maxlength="30" required></label><button>Guardar</button></form>
       <div id="contactList" hidden></div>
-      <div id="userOptions" hidden><button id="changeDetails">Editar perfil</button><button id="changeAccount">Cambiar de cuenta</button><button id="logout">Cerrar sesión</button></div>
+      <button id="findPeople">Buscar personas</button>
     </dialog>
   </section>
   <small id="storageWarning" hidden>Sin almacenamiento disponible. Este perfil solo durará hasta que recargues.</small>
 </dialog>
-<script src="js/perfil.js?v=4"></script>
+<script src="js/perfil.js?v=5"></script>
 <script>
 (() => {
   const logo = document.querySelector('.brand img');
