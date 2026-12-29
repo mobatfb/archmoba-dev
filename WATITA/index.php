@@ -45,7 +45,41 @@
 }
 .brand.ready{visibility:visible;opacity:1}
 .brand img{display:block;width:100%;height:auto}
-.buttons{display:flex;gap:8px;margin-top:8px;pointer-events:auto}
+.buttons{display:flex;align-items:center;gap:10px;margin-top:8px;pointer-events:auto}
+#likeButton{
+  display:inline-flex;align-items:center;justify-content:center;gap:7px;
+  height:44px;width:auto;min-width:72px;padding:0 12px 0 14px;
+  border-radius:24px;background:rgba(15,16,20,.53);border-color:#ffffff38;
+  font:700 17px/1 system-ui,sans-serif;font-variant-numeric:tabular-nums;
+  text-shadow:0 1px 4px #0008;touch-action:manipulation;
+  user-select:none;-webkit-tap-highlight-color:transparent;
+}
+.heart{
+  display:inline-block;font:normal 24px/1 system-ui,sans-serif;color:#ff4166;
+  text-shadow:none;filter:drop-shadow(0 1px 4px #d7003860);
+}
+@supports (-webkit-background-clip:text){
+  .heart{
+    background:linear-gradient(150deg,#ff93ad 12%,#ff355f 52%,#ec003e 87%);
+    -webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;
+  }
+}
+#hearts{position:absolute;inset:0;overflow:hidden;pointer-events:none}
+#hearts .heart{
+  position:absolute;font-size:clamp(48px,14vw,72px);
+  filter:drop-shadow(0 3px 7px #71092f66);will-change:transform,opacity;
+  animation:heart-rise .94s cubic-bezier(.22,.61,.36,1) forwards;
+}
+@keyframes heart-rise{
+  0%{opacity:0;transform:translate(-50%,-50%) scale(.25) rotate(var(--tilt))}
+  15%{opacity:1;transform:translate(-50%,calc(-50% - 14px)) scale(1.18) rotate(var(--tilt))}
+  36%{opacity:1;transform:translate(calc(-50% - var(--drift) * .3),calc(-50% - var(--rise) * .38)) scale(.98)}
+  100%{opacity:0;transform:translate(calc(-50% + var(--drift)),calc(-50% - var(--rise))) scale(.63) rotate(calc(-1 * var(--tilt)))}
+}
+@media (prefers-reduced-motion:reduce){
+  #hearts .heart{transform:translate(-50%,-50%);animation:heart-fade .35s ease-out forwards}
+  @keyframes heart-fade{from{opacity:1}to{opacity:0}}
+}
 @media (max-height:480px){
   .brand{width:clamp(52px, 16vh, 68px)}
 }
@@ -80,7 +114,16 @@ button{border:1px solid #ffffff50;border-radius:50%;background:#171b19a8;color:w
 <canvas id="touchWave" aria-hidden="true" hidden></canvas>
 <canvas id="vortex" aria-hidden="true" hidden></canvas>
 <div class="shade"></div>
-<div class="top"><span class="brand"><img src="assets/watita.webp" alt="WATITA" width="288" height="288" fetchpriority="high" draggable="false"></span><div class="buttons"><button id="sound" type="button" aria-label="Activar sonido" title="Activar sonido">♪</button></div></div>
+<div id="hearts" aria-hidden="true"></div>
+<div class="top">
+  <span class="brand"><img src="assets/watita.webp" alt="WATITA" width="288" height="288" fetchpriority="high" draggable="false"></span>
+  <div class="buttons">
+    <button id="sound" type="button" aria-label="Activar sonido" title="Activar sonido">♪</button>
+    <button id="likeButton" type="button" aria-label="Dar Me gusta">
+      <span id="likeCount">0</span><span class="heart" aria-hidden="true">&#x2764;&#xFE0E;</span>
+    </button>
+  </div>
+</div>
 <div id="message" class="message" hidden><span id="messageText"></span><br><button id="retry" type="button">Reproducir</button></div>
 <div class="bottom"><div class="progress" aria-hidden="true"><span id="progress"></span></div></div>
 </main>
@@ -347,17 +390,173 @@ button{border:1px solid #ffffff50;border-radius:50%;background:#171b19a8;color:w
   window.addEventListener('resize', clearWave);
   document.addEventListener('visibilitychange', clearWave);
 
-  // Capturar el gesto sobre el video permite soltar fuera del cuadro.
+  // Cada video conserva su propia cola aunque el reproductor ya haya pasado al siguiente.
+  const likeButton = document.getElementById('likeButton');
+  const likeCount = document.getElementById('likeCount');
+  const hearts = document.getElementById('hearts');
+  const heartIcon = likeButton.querySelector('.heart');
+  const likes = new Map(clips.map(id => [id, { total: 0, pending: 0, timer: null }]));
+  const saveDelay = 2000;
+  let likesDB, likePulse;
+  function compactLikes(n) {
+    if (n < 1000) return String(n);
+    const unit = n >= 1000000 ? 1000000 : 1000;
+    return String(Math.floor(n * 10 / unit) / 10) + (unit === 1000 ? 'k' : 'M');
+  }
+  function renderLikes() {
+    const state = likes.get(clips[current]);
+    const n = state.total;
+    // Mostrar cada incremento durante una ráfaga y luego abreviar los miles.
+    likeCount.textContent = state.timer !== null ? String(n) : compactLikes(n);
+    likeButton.title = n + ' Me gusta';
+    likeButton.setAttribute('aria-label', 'Dar Me gusta. Total: ' + n);
+  }
+  function validCount(value) {
+    return Number.isSafeInteger(value) && value >= 0 ? value : 0;
+  }
+  function saveLikes(id) {
+    const state = likes.get(id);
+    clearTimeout(state.timer);
+    state.timer = null;
+    if (id === clips[current]) renderLikes();
+    if (!state.pending || likesDB === undefined) return;
+    const amount = state.pending;
+    if (!likesDB) {
+      try {
+        localStorage.setItem('watita.likes.' + id, String(state.total));
+        state.pending = 0;
+      } catch { /* El contador sigue disponible en memoria si el navegador bloquea el almacenamiento. */ }
+      return;
+    }
+    // Lectura y suma en una transacción asíncrona para conservar los toques de otras pestañas.
+    let tx;
+    try {
+      tx = likesDB.transaction('likes', 'readwrite');
+    } catch { return; }
+    state.pending = 0;
+    const store = tx.objectStore('likes');
+    const read = store.get(id);
+    let saved;
+    read.onsuccess = () => {
+      saved = validCount(read.result) + amount;
+      store.put(saved, id);
+    };
+    tx.oncomplete = () => {
+      state.total = Math.max(state.total, saved + state.pending);
+      if (id === clips[current]) renderLikes();
+    };
+    tx.onabort = () => { state.pending += amount; };
+  }
+  function initLikes() {
+    function restore(id, value) {
+      const state = likes.get(id);
+      state.total = validCount(value) + state.pending;
+      if (id === clips[current]) renderLikes();
+    }
+    function finish(db) {
+      likesDB = db;
+      for (const [id, state] of likes) {
+        if (state.pending && state.timer === null) saveLikes(id);
+      }
+    }
+    function fallback() {
+      for (const id of likes.keys()) {
+        try { restore(id, Number(localStorage.getItem('watita.likes.' + id))); }
+        catch { break; }
+      }
+      finish(null);
+    }
+    let request;
+    try { request = indexedDB.open('watita-local-likes', 1); }
+    catch { fallback(); return; }
+    request.onupgradeneeded = () => request.result.createObjectStore('likes');
+    request.onerror = fallback;
+    request.onsuccess = () => {
+      const db = request.result;
+      const tx = db.transaction('likes', 'readonly');
+      const store = tx.objectStore('likes');
+      for (const id of likes.keys()) {
+        const read = store.get(id);
+        read.onsuccess = () => restore(id, read.result);
+      }
+      tx.oncomplete = () => finish(db);
+      tx.onabort = fallback;
+    };
+  }
+  function flushLikes() {
+    for (const [id, state] of likes) if (state.pending) saveLikes(id);
+  }
+  window.addEventListener('pagehide', flushLikes);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) flushLikes(); });
+  initLikes();
+
+  function addLike(id, clientX, clientY) {
+    const state = likes.get(id);
+    state.total++;
+    state.pending++;
+    clearTimeout(state.timer);
+    state.timer = setTimeout(() => saveLikes(id), saveDelay);
+    if (id !== clips[current]) return;
+    renderLikes();
+    const box = hearts.getBoundingClientRect();
+    const x = clientX - box.left, y = clientY - box.top;
+    const heart = heartIcon.cloneNode(true);
+    heart.style.left = x + 'px';
+    heart.style.top = y + 'px';
+    const direction = x < 60 ? 1 : x > box.width - 60 ? -1 : Math.random() < .5 ? -1 : 1;
+    heart.style.setProperty('--drift', direction * (18 + Math.random() * 32) + 'px');
+    heart.style.setProperty('--rise', Math.min(160 + Math.random() * 65, Math.max(68, y + 18)) + 'px');
+    heart.style.setProperty('--tilt', direction * (8 + Math.random() * 13) + 'deg');
+    heart.addEventListener('animationend', () => heart.remove(), { once: true });
+    heart.addEventListener('animationcancel', () => heart.remove(), { once: true });
+    hearts.appendChild(heart);
+    if (heartIcon.animate && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      if (likePulse) likePulse.cancel();
+      likePulse = heartIcon.animate([
+        { transform: 'scale(1)' }, { transform: 'scale(1.32)' }, { transform: 'scale(1)' }
+      ], { duration: 230, easing: 'ease-out' });
+    }
+  }
+  likeButton.addEventListener('click', event => {
+    if (video.readyState < 2 || video.error || !message.hidden) return;
+    const box = heartIcon.getBoundingClientRect();
+    addLike(clips[current], event.detail ? event.clientX : box.left + box.width/2,
+      event.detail ? event.clientY : box.top + box.height/2);
+  });
+
+  // Un toque suma al clip que estaba bajo el dedo. Mantener pulsado solo congela.
+  const holdDelay = 250, tapTolerance = 14;
+  let press = null;
+  function cancelPress() {
+    if (press) clearTimeout(press.timer);
+    press = null;
+  }
+  function moved(event) {
+    return Math.hypot(event.clientX - press.clientX, event.clientY - press.clientY) > tapTolerance;
+  }
   video.addEventListener('pointerdown', event => {
-    if (!event.isPrimary || event.button !== 0 || heldBy !== null ||
-        video.paused || video.ended || video.error) return;
+    if (!event.isPrimary || event.button !== 0 || press || heldBy !== null ||
+        video.paused || video.ended || video.error || video.readyState < 2) return;
     video.setPointerCapture(event.pointerId);
-    heldBy = event.pointerId;
-    video.classList.add('held');
-    video.pause();
-    rippleAt(event);
+    press = {
+      pointerId: event.pointerId, clientX: event.clientX, clientY: event.clientY,
+      clip: clips[current], start: event.timeStamp
+    };
+    press.timer = setTimeout(() => {
+      const point = press;
+      press = null;
+      if (!point || point.clip !== clips[current] || video.paused || video.ended || video.error) return;
+      heldBy = point.pointerId;
+      video.classList.add('held');
+      video.pause();
+      rippleAt(point);
+    }, holdDelay);
+  });
+  video.addEventListener('pointermove', event => {
+    if (press && press.pointerId === event.pointerId && moved(event)) cancelPress();
   });
   function releaseHold() {
+    cancelPress();
     if (heldBy === null) return;
     heldBy = null;
     video.classList.remove('held');
@@ -367,11 +566,16 @@ button{border:1px solid #ffffff50;border-radius:50%;background:#171b19a8;color:w
   }
   for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) {
     video.addEventListener(name, event => {
-      if (event.pointerId === heldBy) releaseHold();
+      if (event.pointerId === heldBy) { releaseHold(); return; }
+      if (!press || event.pointerId !== press.pointerId) return;
+      const point = press;
+      const tap = name === 'pointerup' && event.timeStamp - point.start < holdDelay && !moved(event);
+      cancelPress();
+      if (tap) addLike(point.clip, point.clientX, point.clientY);
     });
   }
   video.addEventListener('contextmenu', event => {
-    if (heldBy !== null || event.pointerType === 'touch') event.preventDefault();
+    if (press || heldBy !== null || event.pointerType === 'touch') event.preventDefault();
   });
   window.addEventListener('blur', releaseHold);
   document.addEventListener('visibilitychange', () => {
@@ -384,6 +588,9 @@ button{border:1px solid #ffffff50;border-radius:50%;background:#171b19a8;color:w
 
   function load(index) {
     current = (index + clips.length) % clips.length;
+    hearts.textContent = '';
+    if (likePulse) likePulse.cancel();
+    renderLikes();
     progress.style.width = '0%';
     message.hidden = true;
     video.src = clips[current];
