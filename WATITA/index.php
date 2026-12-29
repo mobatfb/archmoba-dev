@@ -250,7 +250,7 @@ button{border:1px solid #ffffff50;border-radius:50%;background:#171b19a8;color:w
     refresh();
   }
 
-  const clips = ['assets/cielo.mp4', 'assets/jaguar.mp4', 'assets/taxi.mp4'];
+  const clips = ['assets/velero.mp4', 'assets/cielo.mp4', 'assets/jaguar.mp4', 'assets/taxi.mp4'];
   const video = document.getElementById('video'), message = document.getElementById('message');
   const messageText = document.getElementById('messageText'), retry = document.getElementById('retry');
   const sound = document.getElementById('sound'), progress = document.getElementById('progress');
