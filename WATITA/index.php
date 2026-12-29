@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#101912">
 <title>WATITA</title>
-<link rel="icon" type="image/png" href="assets/watita.png">
+<link rel="icon" type="image/webp" href="assets/watita.webp">
 <style>
 *{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;height:100dvh;background:#101912;color:#fff;font-family:system-ui,-apple-system,sans-serif}body{display:flex;justify-content:center;overflow:hidden}.player{position:relative;width:100%;max-width:580px;height:100%;overflow:hidden;background:#000}video{display:block;width:100%;height:100%;object-fit:contain;background:#000}.shade{position:absolute;inset:0;pointer-events:none;background:linear-gradient(180deg,rgba(0,0,0,.55),transparent 22%,transparent 72%,rgba(0,0,0,.6))}
 .top{
@@ -37,13 +37,13 @@
     from{opacity:0;transform:translateY(-5px) scale(.82) rotate(-8deg)}
     to{opacity:1;transform:none}
   }
-  @supports (mask-image:url("assets/watita.png")) or (-webkit-mask-image:url("assets/watita.png")){
+  @supports (mask-image:url("assets/watita.webp")) or (-webkit-mask-image:url("assets/watita.webp")){
     .brand.ready::after{
       content:"";
       position:absolute;
       inset:0;
-      -webkit-mask:url("assets/watita.png") center/contain no-repeat;
-      mask:url("assets/watita.png") center/contain no-repeat;
+      -webkit-mask:url("assets/watita.webp") center/contain no-repeat;
+      mask:url("assets/watita.webp") center/contain no-repeat;
       background:linear-gradient(112deg,transparent 41%,#fffff32e 47%,#fff9 50%,#fffff32e 53%,transparent 59%) 100% 50%/300% 100% no-repeat;
       animation:logo-glint .95s .36s ease-in-out both;
     }
@@ -57,7 +57,7 @@ button{border:1px solid #ffffff50;border-radius:50%;background:#171b19a8;color:w
 <main class="player" aria-label="Videos de WATITA">
 <video id="video" playsinline muted preload="auto"></video>
 <div class="shade"></div>
-<div class="top"><span class="brand"><img src="assets/watita.png" alt="WATITA" width="1254" height="1254" fetchpriority="high" draggable="false"></span><div class="buttons"><button id="sound" type="button" aria-label="Activar sonido" title="Activar sonido">♪</button></div></div>
+<div class="top"><span class="brand"><img src="assets/watita.webp" alt="WATITA" width="288" height="288" fetchpriority="high" draggable="false"></span><div class="buttons"><button id="sound" type="button" aria-label="Activar sonido" title="Activar sonido">♪</button></div></div>
 <div id="message" class="message" hidden><span id="messageText"></span><br><button id="retry" type="button">Reproducir</button></div>
 <div class="bottom"><div class="progress" aria-hidden="true"><span id="progress"></span></div></div>
 </main>
