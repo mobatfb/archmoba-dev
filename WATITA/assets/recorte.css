@@ -1,0 +1,42 @@
+#pickVideo{
+ position:absolute;z-index:2;right:max(16px,env(safe-area-inset-right,0px));
+ bottom:calc(var(--shutter-bottom) + (var(--shutter-size) - 44px)/2);
+ display:grid;place-items:center;padding:0;background:#111714ab;border-color:#ffffff42;touch-action:manipulation
+}
+.camera-open #pickVideo{display:none}
+#trimPanel{
+ position:absolute;inset:0;z-index:5;background:#090f12;color:white;
+ display:flex;flex-direction:column;overflow:auto;overscroll-behavior:contain;
+ padding:max(10px,env(safe-area-inset-top)) 14px max(14px,env(safe-area-inset-bottom));
+ font-size:14px;font-variant-numeric:tabular-nums;user-select:none;-webkit-user-select:none
+}
+#trimPanel header,.trimTimes,.trimActions{display:flex;align-items:center;justify-content:space-between;gap:10px}
+#trimPanel header{padding-bottom:10px;font-size:17px}
+#trimPanel button{font:700 14px system-ui;width:auto;height:42px;border-radius:25px;padding:0 14px;touch-action:manipulation}
+#trimPanel button:disabled{opacity:.5}
+#trimPanel #trimClose{width:42px;padding:0;font-size:24px;font-weight:400}
+#trimPanel #trimChange{border:none;background:none;color:#bbff75;padding:0 4px}
+.trimStage{position:relative;flex:1;min-height:135px;border-radius:16px;background:black;overflow:hidden}
+#trimVideo{position:absolute;width:100%;height:100%;object-fit:contain;inset:0;pointer-events:none}
+#trimStatus{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:#111b1eee;padding:14px 18px;border-radius:16px;text-align:center;width:max-content;max-width:94%}
+.trimTimes{color:#d7ddda;margin:10px 0;font-weight:600}
+#trimLength{background:#baff701c;color:#baff70;padding:4px 12px;border-radius:18px}
+#trimTrack{position:relative;height:40px;touch-action:none;background:repeating-linear-gradient(90deg,#536061 0 1px,#212e30 1px 9px);border-radius:8px;overflow:hidden;cursor:grab}
+#trimRegion{position:absolute;inset-block:0;background:#a8ff5442;border:2px solid #baff70;border-inline-width:6px;border-radius:7px;min-width:4px;max-width:100%}
+#trimCursor{position:absolute;inset-block:0;background:white;width:2px;box-shadow:0 0 6px #000}
+.trimRow{display:grid;grid-template-columns:70px 38px minmax(0,1fr) 38px;align-items:center;gap:5px;height:46px}
+.trimRow label{font-weight:600}
+.trimRow span{font-size:12px;color:#bcc9c7;text-align:center}
+#trimPanel .trimRow button{width:38px;height:38px;padding:0;font-size:19px;background:#192226;border:none}
+.trimRow input{accent-color:#baff70;width:100%;margin:0;height:40px;touch-action:none}
+.trimActions{margin-top:6px}
+#trimPanel .trimActions button{flex:1;height:46px;padding:0 4px}
+#trimPanel #trimApply{color:#102118;background:#baff70}
+@media (orientation:landscape) and (max-height:490px){
+ #trimPanel{display:grid;grid-template-columns:1fr 1.25fr;grid-template-rows:auto 1fr;column-gap:12px;padding-block:4px}
+ #trimPanel header{grid-column:1/-1;padding-bottom:2px}
+ #trimTools{align-self:center}
+}
+#trimTrack canvas{display:block;width:100%;height:100%;opacity:.65;pointer-events:none}
+#trimRegion{background:#c4ff831c;box-shadow:0 0 0 1200px #01050888}
+#trimPlay::before{content:'';display:inline-block;border:5px solid transparent;border-left:8px solid currentColor;margin-right:2px}

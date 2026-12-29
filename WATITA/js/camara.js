@@ -13,7 +13,7 @@ export function setupCamera({ profiles, onOpen, onClose, token: publishToken }) 
   let phase = 'feed', session = 0, stream = null, recorder = null;
   let pointer = null, holdTimer = null, limitTimer = null, frame = null;
   let pressReady = false, previewURL = null, started = 0;
-  let handsFree = false;
+  let handsFree = false, editor = null;
 
   function say(text) {
     notice.textContent = text;
@@ -24,7 +24,8 @@ export function setupCamera({ profiles, onOpen, onClose, token: publishToken }) 
     const feed = next === 'feed', review = next === 'review', error = next === 'error';
     const recording = next === 'recording', finishing = next === 'finishing';
     if (feed || review || error) handsFree = false;
-    panel.hidden = feed;
+    const editing = next === 'editing';
+    panel.hidden = feed || editing;
     panel.parentElement.classList.toggle('camera-open', !feed);
     panel.classList.toggle('error', error);
     panel.classList.toggle('review', review);
@@ -39,7 +40,8 @@ export function setupCamera({ profiles, onOpen, onClose, token: publishToken }) 
     actions.hidden = preview.hidden = !review;
     retry.hidden = !error;
     clock.hidden = !recording && !finishing;
-    shutter.hidden = review || error;
+    shutter.hidden = editing || review || error;
+    retake.textContent = editor?.active ? 'Editar' : 'Repetir';
     shutter.classList.toggle('recording', recording || finishing);
     shutter.setAttribute('aria-expanded', String(!feed));
     shutter.setAttribute('aria-label', feed ? 'Abrir cámara' :
@@ -73,6 +75,7 @@ export function setupCamera({ profiles, onOpen, onClose, token: publishToken }) 
     previewURL = null;
   }
   function reset() {
+    editor?.reset();
     ++session;
     clearPress();
     stopClock();
@@ -336,7 +339,12 @@ export function setupCamera({ profiles, onOpen, onClose, token: publishToken }) 
     else if (handsFree && phase === 'recording') finish();
   });
   retry.addEventListener('click', openCamera);
-  retake.addEventListener('click', openCamera);
+  retake.addEventListener('click', () => {
+    if (!editor?.active) return openCamera();
+    clearPreview();
+    setPhase('editing');
+    editor.edit();
+  });
   publish.addEventListener('click', publishTake);
   function exitCamera() {
     if (phase === 'recording') release();
@@ -357,5 +365,20 @@ export function setupCamera({ profiles, onOpen, onClose, token: publishToken }) 
     if (phase !== 'feed' && phase !== 'review') closeCamera();
   });
   shutter.hidden = false;
+  import('./recorte.js').then(({ setupTrim }) => {
+    editor = setupTrim({
+      open() {
+        if (phase === 'feed') onOpen();
+        else if (phase !== 'editing') return false;
+        setPhase('editing');
+        return true;
+      },
+      cancel: () => closeCamera(),
+      accept(blob) {
+        if (phase === 'editing') showTake([blob], blob.type);
+      }
+    });
+    get('pickVideo').hidden = false;
+  }).catch(error => console.error('Error al abrir el editor', error));
   return { recordFromSwipe };
 }

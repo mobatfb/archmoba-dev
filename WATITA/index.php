@@ -133,6 +133,7 @@ html,body{overscroll-behavior:none}
 </style>
 <link rel="stylesheet" href="assets/camara.css?v=2">
 <link rel="stylesheet" href="assets/perfil.css">
+<link rel="stylesheet" href="assets/recorte.css">
 </head>
 <body>
 <main class="player" aria-label="Videos de WATITA">
@@ -154,6 +155,27 @@ html,body{overscroll-behavior:none}
 <div id="message" class="message" hidden><span id="messageText"></span><br><button id="retry" type="button">Reproducir</button></div>
 <div class="bottom"><div class="progress" aria-hidden="true"><span id="progress"></span></div></div>
 <button id="sound" type="button" aria-label="Activar sonido" title="Activar sonido" aria-pressed="false"><svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3z"/><path class="silent" d="m16 10 5 5m0-5-5 5"/><path class="audible" d="M16 9q3 3 0 6m3-9q6 6 0 12"/></svg></button>
+<button type="button" id="pickVideo" title="Subir video" aria-label="Subir video del dispositivo" hidden>
+  <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <rect x="3" y="3" width="18" height="18" rx="4"/><path d="m3 16 5-5 4 4 3-3 6 6"/><circle cx="15.5" cy="8" r="1.5"/>
+  </svg>
+</button>
+<input type="file" accept="video/*" id="localVideo" hidden>
+<section id="trimPanel" aria-label="Editor de video" hidden>
+  <header><button id="trimClose" aria-label="Cerrar editor">×</button><strong>Recortar video</strong><button id="trimChange">Cambiar</button></header>
+  <div class="trimStage"><video id="trimVideo" playsinline preload="auto" disablepictureinpicture></video>
+    <div id="trimStatus" role="status" hidden></div>
+  </div>
+  <div id="trimTools">
+    <div class="trimTimes"><output id="trimFrom"></output><b id="trimLength"></b><output id="trimTo"></output></div>
+    <div id="trimTrack"><div id="trimRegion"></div><i id="trimCursor"></i></div>
+    <div class="trimRow"><label for="trimStart">Inicio</label><button data-delta="-1" aria-label="Retroceder una décima">−</button>
+      <input id="trimStart" type="range" min="0" step="1" value="0"><button data-delta="1" aria-label="Avanzar una décima">+</button>
+    </div>
+    <div class="trimRow"><label for="trimDuration">Duración</label><span>5 s</span><input id="trimDuration" type="range" min="50" max="100" value="50" step="1"><span>10 s</span></div>
+    <div class="trimActions"><button id="trimPlay">Ver recorte</button><button id="trimApply">Usar recorte</button></div>
+  </div>
+</section>
 <section id="cameraPanel" aria-label="Cámara de WATITA" hidden>
   <video id="viewfinder" muted playsinline autoplay aria-label="Visor de cámara"></video>
   <video id="takePreview" muted playsinline loop controls aria-label="Vista previa de la toma" hidden></video>
@@ -762,7 +784,7 @@ html,body{overscroll-behavior:none}
   load(0);
 
   // La cámara mantiene el mismo video y la posición de lectura del reproductor.
-  const cameraReady = import('./js/camara.js?v=4').then(({ setupCamera }) => {
+  const cameraReady = import('./js/camara.js?v=5').then(({ setupCamera }) => {
     const status = document.getElementById('publishStatus');
     let wasPlaying = false, toastTimer;
     return setupCamera({
