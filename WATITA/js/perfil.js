@@ -272,7 +272,9 @@ function setupProfiles(clips, feed) {
   const notice = viewer.querySelector(':scope > p');
   let viewedClip = '', viewedTab = 0, previewList = [], previewIndex = 0, previewName = '', previewContext = '', previewGeneration = 0;
   const previewStill = byId('previewStill');
-  let swipeStart = null, ignoreMovieClick = false;
+  const previewHearts = byId('previewHearts'), previewWaves = byId('previewWaves');
+  const holdDelay = 250, tapTolerance = 14;
+  let swipeStart = null, heldPointer = null, previewReturn = false, likeLoginPending = false;
   const actionDialog = byId('clipActionDialog'), actionForm = byId('clipActionForm');
   const actionTitle = byId('clipActionTitle'), actionMessage = byId('clipActionMessage');
   const clipDescription = byId('editClipDescription'), shareLink = byId('shareClipLink');
@@ -332,14 +334,44 @@ function setupProfiles(clips, feed) {
     byId('previewComment').title = count + ' comentarios';
     byId('previewComment').setAttribute('aria-label','Comentar. Total: ' + count);
   }
-  byId('previewLike').onclick = () => {
-    if (!viewer.open || !viewedClip) return;
-    feed.likeClip(viewedClip);
+  function reactToPreview(x, y) {
+    if (!viewer.open || !viewedClip || !feed.likeClip(viewedClip)) return;
     const heart = byId('previewLike').querySelector('.heart');
+    feed.floatHeart(previewHearts, heart, x, y);
     if (heart.animate && !matchMedia('(prefers-reduced-motion: reduce)').matches)
       heart.animate([{transform:'scale(1)'},{transform:'scale(1.35)'},{transform:'scale(1)'}],{duration:230});
+  }
+  byId('previewLike').onclick = event => {
+    const box = byId('previewLike').getBoundingClientRect();
+    reactToPreview(event.detail ? event.clientX : box.left + box.width/2,
+      event.detail ? event.clientY : box.top + box.height/2);
   };
+  function requestLikeLogin() {
+    if (dialog.open || likeLoginPending) return;
+    const inViewer = viewer.open, generation = previewGeneration, wasPlaying = !movie.paused;
+    likeLoginPending = true;
+    if (inViewer) movie.pause();
+    else feed.pause();
+    preview = null;
+    resumePreview = false;
+    pending = () => {
+      likeLoginPending = false;
+      if (inViewer) {
+        if (viewer.open && generation === previewGeneration) {
+          byId('editClip').hidden = byId('deleteClip').hidden = !canManage(viewedClip);
+          if (wasPlaying) playClip();
+        }
+      } else feed.resume();
+    };
+    enter();
+    byId('loginReason').textContent = 'Inicia sesión para dar Me gusta.';
+  }
   function displayClip(clip) {
+    cancelPreviewPress();
+    heldPointer = null;
+    previewReturn = false;
+    previewWaves.replaceChildren();
+    previewHearts.replaceChildren();
     ++previewGeneration;
     viewedClip = clip;
     viewer.dataset.context = previewContext;
@@ -374,32 +406,92 @@ function setupProfiles(clips, feed) {
     setTimeout(reveal, 500);
   };
   movie.onerror = () => { if (viewer.open) notice.textContent = 'No se pudo reproducir este video.'; };
-  movie.onclick = () => {
-    if (ignoreMovieClick) { ignoreMovieClick = false; return; }
-    if (movie.paused) playClip();
-    else { movie.pause(); notice.textContent = 'Toca para continuar'; }
-  };
-  movie.addEventListener('pointerdown', event => {
-    if (!event.isPrimary || event.button !== 0 || actionDialog.open) return;
-    swipeStart = { id:event.pointerId, x:event.clientX, y:event.clientY };
-    movie.setPointerCapture(event.pointerId);
-  });
-  movie.addEventListener('pointerup', event => {
-    if (!swipeStart || swipeStart.id !== event.pointerId) return;
-    const dx = event.clientX - swipeStart.x, dy = event.clientY - swipeStart.y;
+  function cancelPreviewPress() {
+    if (swipeStart) clearTimeout(swipeStart.timer);
     swipeStart = null;
-    if (Math.abs(dx) < 50 || Math.abs(dx) <= Math.abs(dy) * 1.25) return;
-    ignoreMovieClick = true;
-    setTimeout(() => { ignoreMovieClick = false; }, 500);
-    movePreview(dx < 0 ? 1 : -1);
-  });
-  for (const eventName of ['pointercancel', 'lostpointercapture']) {
-    movie.addEventListener(eventName, event => { if (swipeStart?.id === event.pointerId) swipeStart = null; });
   }
+  function previewBlocked() {
+    return !viewer.open || actionDialog.open || commentsDialog.open || profileTrim.open || likeLoginPending || document.hidden;
+  }
+  function waveAt(x, y) {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    previewWaves.replaceChildren();
+    const box = previewWaves.getBoundingClientRect(), ring = node('i');
+    ring.style.left = (x - box.left) + 'px';
+    ring.style.top = (y - box.top) + 'px';
+    ring.style.setProperty('--wave-size', Math.min(880, box.width * 1.9) + 'px');
+    ring.addEventListener('animationend', () => ring.remove(), {once:true});
+    previewWaves.append(ring);
+  }
+  function releasePreviewHold() {
+    cancelPreviewPress();
+    if (heldPointer === null) return;
+    heldPointer = null;
+    if (document.hidden) previewReturn = true;
+    else if (!previewBlocked() && !movie.error && !movie.ended) playClip();
+  }
+  movie.addEventListener('pointerdown', event => {
+    if (!event.isPrimary) { releasePreviewHold(); return; }
+    if (event.button !== 0 || previewBlocked() || swipeStart || heldPointer !== null) return;
+    const point = swipeStart = {id:event.pointerId, x:event.clientX, y:event.clientY,
+      start:event.timeStamp, clip:viewedClip, generation:previewGeneration, dragged:false};
+    movie.setPointerCapture(event.pointerId);
+    if (!movie.paused && !movie.ended && !movie.error && movie.readyState >= 2) {
+      point.timer = setTimeout(() => {
+        if (swipeStart !== point || point.dragged || previewBlocked() || point.generation !== previewGeneration || movie.paused) return;
+        cancelPreviewPress();
+        heldPointer = point.id;
+        movie.pause();
+        waveAt(point.x, point.y);
+      }, holdDelay);
+    }
+  });
+  function trackPreviewDrag(point, event) {
+    const dx = event.clientX - point.x, dy = event.clientY - point.y;
+    if (Math.hypot(dx,dy) > tapTolerance) {
+      point.dragged = true;
+      clearTimeout(point.timer);
+    }
+    return {dx,dy};
+  }
+  movie.addEventListener('pointermove', event => {
+    if (swipeStart?.id === event.pointerId) trackPreviewDrag(swipeStart,event);
+  });
+  for (const type of ['pointerup','pointercancel','lostpointercapture']) {
+    movie.addEventListener(type, event => {
+      if (heldPointer === event.pointerId) { releasePreviewHold(); return; }
+      if (swipeStart?.id !== event.pointerId) return;
+      const point = swipeStart, {dx,dy} = trackPreviewDrag(point,event);
+      cancelPreviewPress();
+      if (type !== 'pointerup' || previewBlocked() || point.generation !== previewGeneration) return;
+      if (Math.abs(dx) >= Math.max(48,Math.min(76,viewer.clientWidth*.15)) && Math.abs(dx) >= Math.abs(dy)*1.35) {
+        movePreview(dx < 0 ? 1 : -1);
+      } else if (!point.dragged && event.timeStamp - point.start < holdDelay) {
+        if (movie.paused || movie.readyState < 2) { if (!movie.error) playClip(); }
+        else if (!movie.ended && !movie.error) reactToPreview(point.x,point.y);
+      }
+    });
+  }
+  movie.addEventListener('contextmenu', event => event.preventDefault());
+  window.addEventListener('blur',releasePreviewHold);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      releasePreviewHold();
+      previewWaves.replaceChildren();
+      if (viewer.open && !movie.paused) { previewReturn = true; movie.pause(); }
+    } else if (previewReturn) {
+      previewReturn = false;
+      if (!previewBlocked() && !movie.error && !movie.ended) playClip();
+    }
+  });
   function leaveClip() {
     ++previewGeneration;
     previewStill.hidden = true;
-    swipeStart = null;
+    cancelPreviewPress();
+    heldPointer = null;
+    previewReturn = false;
+    previewWaves.replaceChildren();
+    previewHearts.replaceChildren();
     if (actionDialog.open) actionDialog.close();
     movie.pause();
     movie.removeAttribute('src');
@@ -1221,7 +1313,11 @@ function setupProfiles(clips, feed) {
     view(clip) {
       try { localStorage.setItem('watita.views.' + clip, String(views(clip) + 1)); } catch {}
     },
-    like(clip) { if (current) record(current, clip, 'like'); },
+    like(clip) {
+      if (!current) { requestLikeLogin(); return false; }
+      record(current, clip, 'like');
+      return true;
+    },
     publish(id, clip, key) {
       record(id, clip, 'post');
       if (key) { (historyFor(id).keys ||= {})[clip] = key; save(); }

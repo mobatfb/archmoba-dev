@@ -244,3 +244,9 @@
 
 #editClipCount{text-align:right;color:#b6c4c1;font-size:12px;margin-top:-8px}
 #clipActionDialog[data-mode="delete"] #confirmClipAction{background:#db3352;color:white}
+
+/* El visor conserva los mismos gestos que el inicio, sin resaltado nativo. */
+#clipPreview,#clipPreview video{touch-action:pinch-zoom;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+#previewWaves{position:absolute;inset:0;overflow:hidden;pointer-events:none}
+#previewWaves i{position:absolute;width:var(--wave-size);height:var(--wave-size);border:2px solid #e4ffb9;border-radius:50%;box-shadow:0 0 12px #b6ff72aa,inset 0 0 12px #b6ff7270;transform:translate(-50%,-50%) scale(.03);animation:preview-wave .72s ease-out forwards}
+@keyframes preview-wave{0%{opacity:.95;transform:translate(-50%,-50%) scale(.03)}100%{opacity:0;transform:translate(-50%,-50%) scale(1)}}
