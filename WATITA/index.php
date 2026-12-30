@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__ . '/php/publicaciones.php';
-[$publishToken, $published, $descriptions, $hashtags] = Watita\prepareFeed();
+[$publishToken, $published, $descriptions, $hashtags, $commentCounts] = Watita\prepareFeed();
 ?>
 <!doctype html>
 <html lang="es">
@@ -147,7 +147,7 @@ html,body{overscroll-behavior:none}
 #filterBadge b{font-size:20px;line-height:1}
 </style>
 <link rel="stylesheet" href="assets/camara.css?v=5">
-<link rel="stylesheet" href="assets/perfil.css?v=21">
+<link rel="stylesheet" href="assets/perfil.css?v=22">
 <link rel="stylesheet" href="assets/recorte.css?v=3">
 </head>
 <body>
@@ -165,7 +165,7 @@ html,body{overscroll-behavior:none}
     <button id="likeButton" type="button" aria-label="Dar Me gusta">
       <span id="likeCount">0</span><span class="heart" aria-hidden="true">&#x2764;&#xFE0E;</span>
     </button>
-  <button id="feedCommentClip" type="button" aria-label="Comentar" title="Comentar"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11.5a8 8 0 0 1-8 8H4l1.8-4.6A8 8 0 1 1 20 11.5Z"/><path d="M8 11h8M8 14h5"/></svg></button>
+  <button id="feedCommentClip" type="button" aria-label="Comentar" title="Comentar"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11.5a8 8 0 0 1-8 8H4l1.8-4.6A8 8 0 1 1 20 11.5Z"/><path d="M8 11h8M8 14h5"/></svg><span id="commentCount">0</span></button>
     <button id="feedShareClip" type="button" aria-label="Compartir video" title="Compartir"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 10.5 6.8-4m-6.8 7 6.8 4"/></svg></button>
     <button id="feedEditClip" hidden type="button" aria-label="Editar video" title="Editar"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4z"/></svg></button>
     <button id="feedDeleteClip" hidden type="button" aria-label="Eliminar video" title="Eliminar"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5"/></svg></button>
@@ -315,7 +315,7 @@ html,body{overscroll-behavior:none}
   </section>
   <small id="storageWarning" hidden>Sin almacenamiento disponible. Este perfil solo durará hasta que recargues.</small>
 </dialog>
-<script src="js/perfil.js?v=19"></script>
+<script src="js/perfil.js?v=20"></script>
 <script>
 (() => {
   const logo = document.querySelector('.brand img');
@@ -511,6 +511,7 @@ html,body{overscroll-behavior:none}
     description: "Viaje al horizonte, guardando cada instante ¿A dónde irías? #WATITA #Viajes #Mar #Momentos #Aventura"
   };
   const rawHashtags = <?= json_encode((object) $hashtags, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+  const commentCounts = <?= json_encode((object) $commentCounts, JSON_UNESCAPED_SLASHES | JSON_HEX_TAG) ?>;
   const hashtagGuide = new Map();
   function tagKeys(text) {
     return [...new Set((text.match(/#[\p{L}\p{N}_]+/gu) || []).map(tag => tag.toLowerCase()))];
@@ -593,6 +594,10 @@ html,body{overscroll-behavior:none}
   let profileOpen = false, resumeFeed = false;
   const profiles = setupProfiles(clips, { 
     refreshActions: () => refreshFeedActions(clips[current]),
+    updateCommentCount(clip, count) {
+      commentCounts[clip] = count;
+      if (clips[current] === clip) renderCommentCount(clip);
+    },
     toast(text) {
       const status = document.getElementById('publishStatus');
       status.textContent = text;
@@ -642,6 +647,7 @@ html,body{overscroll-behavior:none}
       const playing = clips[current];
       clips.splice(at, 1);
       delete descriptions[clip];
+      delete commentCounts[clip];
       reindexClip(clip, null);
       clearFilter(false);
       current = Math.max(0, clips.indexOf(playing));
@@ -658,7 +664,15 @@ html,body{overscroll-behavior:none}
     }
   });
   const feedActions = document.getElementById('feedActions');
+  function renderCommentCount(clip) {
+    const count = Number(commentCounts[clip]) || 0;
+    document.getElementById('commentCount').textContent = compactLikes(count);
+    const button = document.getElementById('feedCommentClip');
+    button.title = count + ' comentarios';
+    button.setAttribute('aria-label', 'Comentar. Total: ' + count);
+  }
   function refreshFeedActions(clip) {
+    renderCommentCount(clip);
     const own = profiles.canManage(clip);
     document.getElementById('feedEditClip').hidden = !own;
     document.getElementById('feedDeleteClip').hidden = !own;

@@ -537,7 +537,9 @@ function setupProfiles(clips, feed) {
       headers:{ 'X-Watita-Token':feed.token, 'Accept':'application/json' }, body });
     const result = await response.json();
     if (!response.ok || !result.ok) throw Error(result.error || 'No se pudieron cargar los comentarios.');
-    return result.comments;
+    const comments = Array.isArray(result.comments) ? result.comments : [];
+    feed.updateCommentCount(clip, comments.length);
+    return comments;
   }
   function setCommentAvatar(avatar, name, photo) {
     avatar.textContent = name.trim().charAt(0).toUpperCase() || 'U';
@@ -552,6 +554,7 @@ function setupProfiles(clips, feed) {
   }
   function renderComments(comments) {
     commentsList.replaceChildren();
+    byId('feedCommentsTitle').textContent = 'Comentarios (' + comments.length + ')';
     if (!comments.length) commentsList.append(node('p', 'Todavía no hay comentarios.', 'commentEmpty'));
     for (const comment of comments) {
       const row = node('div', '', 'commentRow'), body = node('div', '', 'commentBody');
@@ -570,6 +573,7 @@ function setupProfiles(clips, feed) {
   async function openComments() {
     const target = viewedClip, generation = ++commentsGeneration;
     commentError('');
+    byId('feedCommentsTitle').textContent = 'Comentarios';
     commentsList.replaceChildren(node('p','Cargando…','commentEmpty'));
     commentForm.hidden = !current;
     commentLogin.hidden = !!current;

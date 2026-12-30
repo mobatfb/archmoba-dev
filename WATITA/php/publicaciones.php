@@ -469,7 +469,16 @@ function prepareFeed(): array {
     $descriptions = [];
     foreach ($clips as $clip) $descriptions[$clip] = detailsFor($clip);
     $hashtags = $locked ? readHashtagIndex($clips) : buildHashtagIndex($clips);
+    $commentCounts = [];
+    if (!is_link(MEDIA_DIR) && is_dir(MEDIA_DIR)) {
+        foreach (array_merge($clips, ['assets/velero.mp4', 'assets/cielo.mp4', 'assets/jaguar.mp4', 'assets/taxi.mp4']) as $clip) {
+            $path = commentPath($clip);
+            if (is_link($path) || !is_file($path)) continue;
+            $items = json_decode((string) @file_get_contents($path), true);
+            if (is_array($items)) $commentCounts[$clip] = count($items);
+        }
+    }
     if ($locked) flock($lock, LOCK_UN);
     if ($lock) fclose($lock);
-    return [$token, $clips, $descriptions, $hashtags];
+    return [$token, $clips, $descriptions, $hashtags, $commentCounts];
 }
