@@ -680,7 +680,10 @@
     return null;
   }
   function refreshPage() {
+    if (refreshing) return;
     refreshing = true;
+    player.classList.add('refresh-wave');
+    const effect = new Promise(resolve => setTimeout(resolve, matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 200));
     cue.textContent = '↓ Actualizando…';
     cue.dataset.state = 'ready';
     cue.hidden = false;
@@ -695,7 +698,7 @@
       });
     });
     const reload = () => window.location.reload();
-    Promise.race([saved, new Promise(resolve => setTimeout(resolve, 700))]).then(reload, reload);
+    Promise.all([effect, Promise.race([saved, new Promise(resolve => setTimeout(resolve, 700))]).catch(() => {})]).then(reload, reload);
   }
   function runSwipe(dir, index) {
     if (dir === 'down') {
@@ -711,7 +714,7 @@
       if (target === position && !video.error) return;
       failed = 0;
       clearWave();
-      load(target);
+      load(target, dir);
     }
   }
   player.addEventListener('pointerdown', event => {
@@ -851,6 +854,7 @@
   }
   // El elemento visible conserva su imagen. Solo se cambia la fuente del otro.
   const still = document.getElementById('clipStill');
+  const feedSlide = watitaSlide();
   function keepPicture() {
     if (!still.hidden || player.classList.contains('starting') || video.readyState < 2 || !video.videoWidth) return;
     // Si Android recicla la superficie de video, la última imagen sigue en el lienzo.
@@ -918,7 +922,7 @@
     video.removeAttribute('aria-hidden');
     player.classList.remove('starting');
     feedActions.hidden = false;
-    still.hidden = true;
+    feedSlide.start(video, still, request.direction, true);
     current = clips.indexOf(request.clip);
     showDescription(request.clip);
     failed = 0;
@@ -935,7 +939,7 @@
     preload();
     warmNext();
   }
-  function load(index) {
+  function load(index, direction = '') {
     if (unavailableShared) {
       unavailableShared = false;
       try { const url = new URL(location.href); url.searchParams.delete('clip'); history.replaceState(history.state,'',url.href); } catch {}
@@ -945,6 +949,7 @@
     if (index + Math.min(10,clips.length-1) >= order.length) appendRound();
     clearTimeout(warmTimer);
     cancelPending();
+    feedSlide.cancel();
     position = index;
     repeatPending = false;
     const clip = order[index];
@@ -954,7 +959,7 @@
     message.hidden = true;
     prepare(standby, clip, 'auto');
     standby.loop = false; // Cada vuelta se reinicia explícitamente para contarla.
-    pendingClip = { media: standby, clip };
+    pendingClip = { media: standby, clip, direction };
     if (document.hidden) resumeOnReturn = true;
     play();
   }
@@ -1071,7 +1076,7 @@
   } else load(0);
 
   // La cámara mantiene el mismo video y la posición de lectura del reproductor.
-  const cameraReady = import('./camara.js?v=15').then(({ setupCamera }) => {
+  const cameraReady = import('./camara.js?v=16').then(({ setupCamera }) => {
     const status = document.getElementById('publishStatus');
     let wasPlaying = false, toastTimer;
     return setupCamera({

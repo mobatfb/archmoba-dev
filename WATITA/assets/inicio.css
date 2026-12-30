@@ -129,3 +129,8 @@ button,a,[role="button"]{-webkit-tap-highlight-color:transparent;-webkit-user-se
 .publisherText span{display:block;white-space:pre-wrap;overflow-wrap:anywhere;max-height:10em;overflow:hidden}
 .camera-open #feedInfo{display:none}
 #feedInfo .hashtag,#clipPreview #previewInfo .hashtag{display:inline;padding:0;margin:0;border:0;border-radius:0;background:transparent;color:#54b7ff;font:inherit;font-weight:700;line-height:inherit;text-shadow:0 1px 4px #000;width:auto;height:auto;cursor:pointer;pointer-events:auto;backdrop-filter:none}
+
+/* Destello de actualización, únicamente tras el gesto manual. */
+.player.refresh-wave::after{content:"";position:absolute;z-index:6;inset:0;pointer-events:none;background:linear-gradient(180deg,transparent 12%,#94ff6d20 36%,#d7ffbaaa 48%,#6aff503d 54%,transparent 86%);backdrop-filter:blur(1.5px) saturate(1.45);animation:watita-refresh-wave .2s ease-out both}
+@keyframes watita-refresh-wave{0%{transform:translateY(-100%);opacity:0}30%{opacity:1}100%{transform:translateY(100%);opacity:0}}
+@media(prefers-reduced-motion:reduce){.player.refresh-wave::after{display:none}}

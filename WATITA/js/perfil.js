@@ -274,6 +274,8 @@ function setupProfiles(clips, feed) {
   const notice = viewer.querySelector(':scope > p');
   let viewedClip = '', viewedTab = 0, previewList = [], previewIndex = 0, previewName = '', previewContext = '', previewGeneration = 0;
   const previewStill = byId('previewStill');
+  const previewSlide = watitaSlide();
+  let previewSlideDirection = '';
   let previewViewPending = false;
   const previewHearts = byId('previewHearts'), previewWaves = byId('previewWaves');
   const holdDelay = 250, tapTolerance = 14;
@@ -310,6 +312,7 @@ function setupProfiles(clips, feed) {
     previewContext = context;
     previewList = sequence.slice();
     previewIndex = index;
+    previewSlide.cancel();
     previewStill.hidden = true;
     soundOff(feed.isMuted());
     if (!viewer.open) viewer.showModal();
@@ -369,7 +372,8 @@ function setupProfiles(clips, feed) {
     enter();
     byId('loginReason').textContent = 'Inicia sesión para dar Me gusta.';
   }
-  function displayClip(clip) {
+  function displayClip(clip, direction = '') {
+    previewSlideDirection = direction;
     cancelPreviewPress();
     heldPointer = null;
     previewReturn = false;
@@ -396,16 +400,25 @@ function setupProfiles(clips, feed) {
     let next = previewIndex + step;
     while (next >= 0 && next < previewList.length && !clips.includes(previewList[next])) next += step;
     if (next < 0 || next >= previewList.length) return;
+    previewSlide.cancel();
     holdPreviewFrame();
     previewIndex = next;
-    displayClip(previewList[next]);
+    displayClip(previewList[next], step > 0 ? 'left' : 'right');
   }
   movie.onplaying = () => {
     notice.textContent = '';
     const generation = previewGeneration;
+    let revealed = false;
     const reveal = () => {
       if (generation === previewGeneration && viewer.open && !movie.paused && movie.readyState >= 2) {
-        previewStill.hidden = true;
+        if (!revealed) {
+          revealed = true;
+          if (previewSlideDirection) {
+            const direction = previewSlideDirection;
+            previewSlideDirection = '';
+            previewSlide.start(movie, previewStill, direction);
+          } else if (!previewSlide.active()) previewStill.hidden = true;
+        }
         if (previewViewPending) { previewViewPending = false; feed.recordView(viewedClip); }
       }
     };
@@ -499,6 +512,8 @@ function setupProfiles(clips, feed) {
     }
   });
   function leaveClip() {
+    previewSlide.cancel();
+    previewSlideDirection = '';
     ++previewGeneration;
     previewStill.hidden = true;
     cancelPreviewPress();

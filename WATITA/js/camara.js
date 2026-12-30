@@ -124,6 +124,10 @@ export function setupCamera({ profiles, onOpen, onClose, token: publishToken }) 
     if (phase !== 'feed' || document.hidden) return;
     handsFree = true;
     openCamera();
+    if (!panel.hidden && panel.animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      panel.animate([{transform:'translateY(100%)'},{transform:'translateY(0)'}],
+        {duration:180,easing:'cubic-bezier(.2,.75,.3,1)'});
+    }
   }
   async function openCamera() {
     if (phase === 'feed') onOpen();
