@@ -460,10 +460,18 @@ function setupProfiles(clips, feed) {
     playClip();
     retryPreviewStart(previewGeneration);
   }
+  function nextPreviewIndex(step) {
+    const length = previewList.length;
+    // La lista del visor es circular; ignorar elementos eliminados.
+    for (let offset = 1; offset < length; offset++) {
+      const index = (previewIndex + step * offset + length) % length;
+      if (clips.includes(previewList[index])) return index;
+    }
+    return -1;
+  }
   function movePreview(step, fraction = 0) {
-    let next = previewIndex + step;
-    while (next >= 0 && next < previewList.length && !clips.includes(previewList[next])) next += step;
-    if (next < 0 || next >= previewList.length) return;
+    const next = nextPreviewIndex(step);
+    if (next < 0) return;
     previewSlide.cancel();
     holdPreviewFrame();
     previewIndex = next;
@@ -494,7 +502,7 @@ function setupProfiles(clips, feed) {
           clearTimeout(neighborTimer);
           neighborTimer = setTimeout(() => {
             if (generation !== previewGeneration || !viewer.open || movie.paused) return;
-            for (const neighbor of [previewList[previewIndex+1],previewList[previewIndex-1]])
+            for (const neighbor of new Set([previewList[nextPreviewIndex(1)],previewList[nextPreviewIndex(-1)]]))
               if (neighbor) watitaFirstFrames.get(feed.mediaUrl(neighbor));
           }, 350);
         }
@@ -567,8 +575,7 @@ function setupProfiles(clips, feed) {
     if (swipeStart?.id !== event.pointerId) return;
     const {dx,dy} = trackPreviewDrag(swipeStart,event);
     const step = dx < 0 ? 1 : -1;
-    let next = previewIndex + step;
-    while (next >= 0 && next < previewList.length && !clips.includes(previewList[next])) next += step;
+    const next = nextPreviewIndex(step);
     const target = previewList[next];
     if (target && Math.abs(dx)>tapTolerance && Math.abs(dx)>=Math.abs(dy)*1.35) {
       if (!swipeStart.dragPaused && !movie.paused) { swipeStart.dragPaused = true; movie.pause(); }
@@ -584,8 +591,7 @@ function setupProfiles(clips, feed) {
       cancelPreviewPress();
       const valid = type === 'pointerup' && !previewBlocked() && point.generation === previewGeneration;
       const step = dx < 0 ? 1 : -1;
-      let next = previewIndex + step;
-      while (next >= 0 && next < previewList.length && !clips.includes(previewList[next])) next += step;
+      const next = nextPreviewIndex(step);
       if (valid && previewList[next] && Math.abs(dx) >= Math.max(48,Math.min(76,viewer.clientWidth*.15)) && Math.abs(dx) >= Math.abs(dy)*1.35) {
         movePreview(step,dragFrames.fraction());
         return;
