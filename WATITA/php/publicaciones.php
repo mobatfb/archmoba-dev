@@ -158,6 +158,8 @@ function manage(string $token): never {
         markHashtagsDirty();
         if (!@unlink($path)) respond(503, ['error' => 'No se pudo eliminar el video.']);
         @unlink($metaPath);
+        $commentsPath = commentPath($clip);
+        if (!is_link($commentsPath)) @unlink($commentsPath);
         $cover = MEDIA_DIR . '/' . $m[1] . '.jpg';
         if (!is_link($cover)) @unlink($cover);
         rebuildHashtagIndex();
@@ -373,6 +375,63 @@ function publish(string $token): never {
     respond(201, ['clip' => $url, 'details' => detailsFor($url), 'canManage' => true]);
 }
 
+function commentPath(string $clip): string {
+    return MEDIA_DIR . '/.comments-' . hash('sha256', $clip) . '.json';
+}
+
+function comments(string $token, bool $write): never {
+    if ($token === '' || !hash_equals($token, $_SERVER['HTTP_X_WATITA_TOKEN'] ?? ''))
+        respond(403, ['error' => 'La sesión caducó. Actualiza la página.']);
+    $clip = $_POST['clip'] ?? '';
+    $demo = ['assets/velero.mp4', 'assets/cielo.mp4', 'assets/jaguar.mp4', 'assets/taxi.mp4'];
+    if (!is_string($clip) || (!in_array($clip, $demo, true) && !preg_match('~\Auploads/[a-f0-9]{64}\.(mp4|webm)\z~', $clip)))
+        respond(400, ['error' => 'Video inválido.']);
+    if ($write) {
+        $text = $_POST['text'] ?? '';
+        $name = $_POST['author_name'] ?? '';
+        if (!is_string($text) || strlen($text) > 800 || !preg_match('//u', $text)
+            || preg_match_all('/./us', $text) > 200 || trim($text) === ''
+            || !is_string($name) || strlen($name) > 240 || !preg_match('//u', $name) || trim($name) === '')
+            respond(400, ['error' => 'Escribe un comentario de hasta 200 caracteres.']);
+        $now = time();
+        $recent = array_values(array_filter($_SESSION['comments'] ?? [], static fn($at) => $at > $now - 60));
+        if (count($recent) >= 15) respond(429, ['error' => 'Espera un momento antes de comentar de nuevo.']);
+    }
+    if (is_link(MEDIA_DIR)) respond(503, ['error' => 'El almacenamiento no está disponible.']);
+    if (!is_dir(MEDIA_DIR) && !$write) {
+        if (!in_array($clip, $demo, true)) respond(404, ['error' => 'El video ya no existe.']);
+        respond(200, ['ok' => true, 'comments' => []]);
+    }
+    if ((!is_dir(MEDIA_DIR) && !@mkdir(MEDIA_DIR, 0755) && !is_dir(MEDIA_DIR)) || !is_writable(MEDIA_DIR))
+        respond(503, ['error' => 'No se puede acceder a los comentarios.']);
+    $index = MEDIA_DIR . '/index.html';
+    $lock = is_link($index) ? false : @fopen($index, 'c');
+    if (!$lock || !flock($lock, $write ? LOCK_EX : LOCK_SH)) respond(503, ['error' => 'El almacenamiento está ocupado.']);
+    $video = __DIR__ . '/../' . $clip;
+    if (is_link($video) || !is_file($video)) respond(404, ['error' => 'El video ya no existe.']);
+    $path = commentPath($clip);
+    if (is_link($path)) respond(503, ['error' => 'No se puede acceder a los comentarios.']);
+    $items = is_file($path) ? json_decode((string) @file_get_contents($path), true) : [];
+    if (!is_array($items)) respond(503, ['error' => 'No se pudieron leer los comentarios.']);
+    if ($write) {
+        if (count($items) >= 500) respond(507, ['error' => 'Se alcanzó el límite de comentarios de la prueba.']);
+        $items[] = ['name' => trim($name), 'text' => trim($text), 'time' => $now];
+        $part = MEDIA_DIR . '/.' . bin2hex(random_bytes(16)) . '.part';
+        $json = json_encode($items, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        if ($json === false || @file_put_contents($part, $json, LOCK_EX) === false
+            || !@chmod($part, 0644) || !@rename($part, $path)) {
+            @unlink($part);
+            respond(503, ['error' => 'No se pudo guardar el comentario.']);
+        }
+        $recent[] = $now;
+        $_SESSION['comments'] = $recent;
+    }
+    flock($lock, LOCK_UN);
+    fclose($lock);
+    session_write_close();
+    respond($write ? 201 : 200, ['ok' => true, 'comments' => $items]);
+}
+
 function prepareFeed(): array {
     header('Cache-Control: no-store');
     header('X-Content-Type-Options: nosniff');
@@ -387,6 +446,8 @@ function prepareFeed(): array {
     }
     if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
         if (!$token) respond(503, ['error' => 'No se pudo abrir la sesión de publicación en el hosting.']);
+        if (($_POST['action'] ?? '') === 'comments') comments($token, false);
+        if (($_POST['action'] ?? '') === 'comment') comments($token, true);
         if (isset($_POST['action'])) manage($token);
         publish($token);
     }

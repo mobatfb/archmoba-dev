@@ -111,15 +111,16 @@
 #clipPreview #clipActions{position:absolute;right:max(12px,env(safe-area-inset-right,0px));bottom:calc(20px + env(safe-area-inset-bottom,0px));display:flex;flex-direction:column;gap:12px}
 #clipPreview #clipActions button{width:46px;height:46px;border-radius:50%;background:#151c1cb8;border:1px solid #ffffff45;color:white;display:grid;place-items:center}
 #clipPreview #previewInfo{right:70px}
-#clipPreview #clipActionDialog{position:fixed;inset:0;margin:auto;width:min(90vw,380px);max-width:none;height:auto;max-height:80vh;padding:20px;border:1px solid #ffffff30;border-radius:20px;background:#151e20;color:white;box-shadow:0 20px 80px #000b}
+#clipActionDialog{position:fixed;inset:auto;top:50%;left:50%;margin:0;transform:translate(-50%,-50%);width:min(90vw,380px);max-width:none;height:auto;max-height:80vh;padding:20px;border:1px solid #ffffff30;border-radius:20px;background:#151e20;color:white;box-shadow:0 20px 80px #000b}
 #clipActionDialog::backdrop{background:#000a}
-#clipPreview #clipActionForm{display:grid;gap:14px}
-#clipPreview #clipActionForm strong{text-align:left;font-size:19px}
-#clipPreview #clipActionForm p{position:static;transform:none;background:none;text-align:left;padding:0;line-height:1.4}
-#clipPreview #clipActionForm textarea,#clipPreview #clipActionForm input{width:100%;box-sizing:border-box;padding:10px;border:1px solid #ffffff45;border-radius:10px;background:#101718;color:white;font:15px/1.4 system-ui}
-#clipPreview #clipActionForm div{display:flex;justify-content:flex-end;gap:8px}
-#clipPreview #clipActionForm button{width:auto;height:auto;min-height:42px;padding:9px 16px;border-radius:20px;font:700 14px system-ui}
-#clipPreview #confirmClipAction{background:#b6ff72;color:#102218;border:0}
+#clipActionForm{display:grid;gap:14px}
+#clipActionForm strong{text-align:left;font-size:19px}
+#clipActionForm p{position:static;transform:none;background:none;text-align:left;padding:0;margin:0;line-height:1.4;overflow-wrap:anywhere}
+#clipActionForm p:empty{display:none}
+#clipActionForm textarea,#clipActionForm input{width:100%;box-sizing:border-box;padding:10px;border:1px solid #ffffff45;border-radius:10px;background:#101718;color:white;font:15px/1.4 system-ui}
+#clipActionForm div{display:flex;justify-content:flex-end;gap:8px}
+#clipActionForm button{width:auto;height:auto;min-height:42px;padding:9px 16px;border-radius:20px;font:700 14px system-ui}
+#confirmClipAction{background:#b6ff72;color:#102218;border:0}
 
 #profile #photoCropDialog{position:fixed;inset:0;margin:auto;width:min(90vw,360px);max-width:none;max-height:90dvh;padding:20px;border:1px solid #ffffff30;border-radius:22px;background:#10191b;color:white;box-sizing:border-box}
 #photoCropDialog::backdrop{background:#000b}
@@ -166,21 +167,42 @@
 #clipPreview #previewInfo .publisherText{text-align:left}
 #clipPreview #previewInfo .publisherName{display:block;text-align:left;justify-self:start;place-items:unset}
 
-#clipPreview #clipActionDialog[data-mode="delete"]{
+#clipActionDialog[data-mode="delete"]{
   position:fixed;inset:auto;top:50%;left:50%;right:auto;bottom:auto;
   margin:0;transform:translate(-50%,-50%);
   width:calc(100% - 40px);max-width:280px;min-width:0;
   height:auto;height:fit-content;min-height:0;max-height:calc(100vh - 40px);
   padding:16px;box-sizing:border-box;overflow:auto
 }
-#clipPreview #clipActionDialog[data-mode="delete"] #clipActionForm{gap:16px}
-#clipPreview #clipActionDialog[data-mode="delete"] #clipActionTitle{text-align:center;font-size:17px;white-space:normal}
-#clipPreview #clipActionDialog[data-mode="delete"] #clipActionMessage{text-align:center}
-#clipPreview #clipActionDialog[data-mode="delete"] #clipActionMessage:empty{display:none}
-#clipPreview #clipActionDialog[data-mode="delete"] #clipActionForm div{justify-content:center}
+#clipActionDialog[data-mode="delete"] #clipActionForm{gap:16px}
+#clipActionDialog[data-mode="delete"] #clipActionTitle{text-align:center;font-size:17px;white-space:normal}
+#clipActionDialog[data-mode="delete"] #clipActionMessage{text-align:center}
+#clipActionDialog[data-mode="delete"] #clipActionMessage:empty{display:none}
+#clipActionDialog[data-mode="delete"] #clipActionForm div{justify-content:center}
 
-#clipPreview #profileTrimDialog{position:fixed;inset:0;margin:0;padding:0;width:100%;height:100%;height:100dvh;max-width:none;max-height:none;border:0;background:#090f12;color:white}
-#clipPreview #profileTrimDialog::backdrop{background:#000}
-#clipPreview #trimExisting{width:100%;height:44px;border:1px solid #ffffff45;border-radius:12px;background:#1d2826;color:#d9ff9c;font:700 14px system-ui}
+#profileTrimDialog{position:fixed;inset:0;margin:0;padding:0;width:100%;height:100%;height:100dvh;max-width:none;max-height:none;border:0;background:#090f12;color:white}
+#profileTrimDialog::backdrop{background:#000}
+#trimExisting{width:100%;height:44px;border:1px solid #ffffff45;border-radius:12px;background:#1d2826;color:#d9ff9c;font:700 14px system-ui}
 
-#clipPreview #trimPanel header{position:static;inset:auto;background:none;pointer-events:auto}
+#profileTrimDialog #trimPanel header{position:static;inset:auto;background:none;pointer-events:auto}
+
+#feedActions{position:absolute;z-index:4;right:max(12px,env(safe-area-inset-right,0px));bottom:calc(var(--shutter-bottom) + var(--shutter-size) + 16px);display:flex;flex-direction:column;align-items:center;gap:10px;pointer-events:auto}
+#feedActions button{display:grid;place-items:center;width:46px;height:46px;padding:0;border-radius:50%;background:#151c1cb8;border:1px solid #ffffff45;color:white;touch-action:manipulation}
+#feedActions #likeButton{height:auto;min-height:56px;width:46px;min-width:0;display:flex;flex-direction:column-reverse;gap:3px;padding:7px 0;border-radius:24px;font-size:12px;line-height:1}
+#feedInfo{right:76px}
+.camera-open #feedActions,.starting #feedActions{display:none}
+@media(max-height:520px){#feedActions{gap:5px;bottom:calc(var(--shutter-bottom) + 8px)}#feedActions button{width:37px;height:37px}#feedActions #likeButton{width:37px;min-height:44px}}
+#feedComments{position:fixed;inset:auto 0 0;margin:0 auto;width:100%;max-width:580px;max-height:78vh;max-height:78dvh;padding:16px 16px max(16px,env(safe-area-inset-bottom,0px));border:1px solid #ffffff30;border-radius:22px 22px 0 0;background:#141c20;color:#fff;box-shadow:0 -12px 60px #0008;overflow:auto}
+#feedComments::backdrop{background:#0008}
+#feedComments header{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;font-size:18px}
+#closeComments{width:38px;height:38px;font-size:25px}
+#commentList{min-height:80px;max-height:44vh;overflow:auto;overscroll-behavior:contain;display:grid;gap:14px}
+#commentList .commentRow{display:flex;align-items:flex-start;gap:10px;text-align:left}
+#commentList .commentAvatar{display:grid;place-items:center;flex:none;width:36px;height:36px;border-radius:50%;color:#152218;background:#baff70;font-weight:800}
+#commentList .commentBody{min-width:0;white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px}
+#commentList .commentBody b{display:block;color:#c0d3c5;margin-bottom:3px;font-size:13px}
+#commentList .commentEmpty,#commentStatus{color:#b9c5c5;font-size:14px;overflow-wrap:anywhere}
+#commentForm{display:flex;align-items:center;gap:8px;margin-top:14px}
+#commentText{flex:1;min-width:0;resize:none;box-sizing:border-box;padding:10px;background:#0c1418;color:#fff;border:1px solid #ffffff45;border-radius:14px;font:15px/1.35 system-ui}
+#sendComment,#commentLogin{width:auto;height:auto;min-height:42px;padding:9px 14px;border-radius:22px;border:0;background:#baff70;color:#142018;font:700 14px system-ui}
+#commentLogin{margin-top:12px}

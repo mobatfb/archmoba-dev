@@ -147,7 +147,7 @@ html,body{overscroll-behavior:none}
 #filterBadge b{font-size:20px;line-height:1}
 </style>
 <link rel="stylesheet" href="assets/camara.css?v=5">
-<link rel="stylesheet" href="assets/perfil.css?v=18">
+<link rel="stylesheet" href="assets/perfil.css?v=19">
 <link rel="stylesheet" href="assets/recorte.css?v=3">
 </head>
 <body>
@@ -161,14 +161,21 @@ html,body{overscroll-behavior:none}
 <div id="hearts" aria-hidden="true"></div>
 <button type="button" id="filterBadge" hidden><span></span><b aria-hidden="true">×</b></button>
 <div id="feedInfo" hidden><button type="button" class="publisherAvatar"></button><div class="publisherText"><button type="button" class="publisherName"></button><span></span></div></div>
+<div id="feedActions" aria-label="Acciones del video" hidden>
+    <button id="likeButton" type="button" aria-label="Dar Me gusta">
+      <span id="likeCount">0</span><span class="heart" aria-hidden="true">&#x2764;&#xFE0E;</span>
+    </button>
+  <button id="feedCommentClip" type="button" aria-label="Comentar" title="Comentar"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11.5a8 8 0 0 1-8 8H4l1.8-4.6A8 8 0 1 1 20 11.5Z"/><path d="M8 11h8M8 14h5"/></svg></button>
+    <button id="feedShareClip" type="button" aria-label="Compartir video" title="Compartir"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 10.5 6.8-4m-6.8 7 6.8 4"/></svg></button>
+    <button id="feedEditClip" hidden type="button" aria-label="Editar video" title="Editar"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4z"/></svg></button>
+    <button id="feedDeleteClip" hidden type="button" aria-label="Eliminar video" title="Eliminar"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5"/></svg></button>
+</div>
 <div id="swipeCue" aria-hidden="true" hidden></div>
 <div class="top">
   <span class="brand"><img src="assets/watita.webp" alt="WATITA" width="288" height="288" fetchpriority="high" draggable="false"></span>
   <div class="buttons">
     <button id="account" aria-label="Iniciar sesión" aria-haspopup="dialog" aria-controls="profile"><svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 6 0 0 1 16 0v2"/></svg><span hidden></span></button>
-    <button id="likeButton" type="button" aria-label="Dar Me gusta">
-      <span id="likeCount">0</span><span class="heart" aria-hidden="true">&#x2764;&#xFE0E;</span>
-    </button>
+
   </div>
 </div>
 <div id="message" class="message" hidden><span id="messageText"></span><br><button id="retry" type="button">Reproducir</button></div>
@@ -231,8 +238,12 @@ html,body{overscroll-behavior:none}
     <button id="editClip" type="button" aria-label="Editar video" title="Editar"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4z"/></svg></button>
     <button id="deleteClip" type="button" aria-label="Eliminar video" title="Eliminar"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5"/></svg></button>
   </div>
+
+  <div id="previewInfo" hidden><button type="button" class="publisherAvatar"></button><div class="publisherText"><button type="button" class="publisherName"></button><span></span></div></div>
+  <p role="status"></p>
+</dialog>
   <dialog id="profileTrimDialog" aria-label="Recortar video publicado"></dialog>
-  <dialog id="clipActionDialog">
+  <dialog id="clipActionDialog" aria-labelledby="clipActionTitle">
     <form id="clipActionForm">
       <strong id="clipActionTitle"></strong><p id="clipActionMessage"></p>
       <button type="button" id="trimExisting" hidden>Recortar video</button>
@@ -241,8 +252,15 @@ html,body{overscroll-behavior:none}
       <div><button id="cancelClipAction" type="button">Cancelar</button><button id="confirmClipAction" type="submit">Guardar</button></div>
     </form>
   </dialog>
-  <div id="previewInfo" hidden><button type="button" class="publisherAvatar"></button><div class="publisherText"><button type="button" class="publisherName"></button><span></span></div></div>
-  <p role="status"></p>
+<dialog id="feedComments" aria-labelledby="feedCommentsTitle">
+  <header><strong id="feedCommentsTitle">Comentarios</strong><button id="closeComments" type="button" aria-label="Cerrar comentarios">×</button></header>
+  <div id="commentList" aria-live="polite"></div>
+  <p id="commentStatus" role="status" hidden></p>
+  <form id="commentForm">
+    <textarea id="commentText" maxlength="200" rows="2" placeholder="Añade un comentario" aria-label="Comentario" required></textarea>
+    <button id="sendComment" type="submit">Enviar</button>
+  </form>
+  <button id="commentLogin" type="button" hidden>Inicia sesión para comentar</button>
 </dialog>
 <dialog id="profile" aria-labelledby="profileTitle">
   <header><span>WATITA <small>DEMO</small></span><button id="closeProfile" aria-label="Cerrar"><span>×</span><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m11 5-7 7 7 7M4 12h16"/></svg></button>
@@ -296,7 +314,7 @@ html,body{overscroll-behavior:none}
   </section>
   <small id="storageWarning" hidden>Sin almacenamiento disponible. Este perfil solo durará hasta que recargues.</small>
 </dialog>
-<script src="js/perfil.js?v=17"></script>
+<script src="js/perfil.js?v=18"></script>
 <script>
 (() => {
   const logo = document.querySelector('.brand img');
@@ -561,6 +579,7 @@ html,body{overscroll-behavior:none}
   }
   function showDescription(clip) {
     renderPublisher(document.getElementById('feedInfo'), displayDetails(clip), undefined, () => profiles.openAuthor(clip));
+    refreshFeedActions(clip);
   }
   const players = [...document.querySelectorAll('.feedClip')];
   let [video, standby] = players;
@@ -571,7 +590,14 @@ html,body{overscroll-behavior:none}
   let current = 0, failed = 0, cameraActive = false;
   let heldBy = null, resumeOnReturn = false;
   let profileOpen = false, resumeFeed = false;
-  const profiles = setupProfiles(clips, {
+  const profiles = setupProfiles(clips, { 
+    refreshActions: () => refreshFeedActions(clips[current]),
+    toast(text) {
+      const status = document.getElementById('publishStatus');
+      status.textContent = text;
+      status.hidden = false;
+      setTimeout(() => { if (status.textContent === text) status.hidden = true; }, 1800);
+    },
     async countLikes(ids) {
       await likesReady;
       return ids.reduce((sum, id) => sum + (likes.get(id)?.total || 0), 0);
@@ -624,9 +650,24 @@ html,body{overscroll-behavior:none}
     filterTag,
     resume() {
       profileOpen = false;
-      if (resumeFeed && (pendingClip || (!video.ended && !video.error))) play();
+      if (resumeFeed && (pendingClip || (!video.ended && !video.error))) {
+        if (document.hidden) resumeOnReturn = true;
+        else play();
+      }
     }
   });
+  const feedActions = document.getElementById('feedActions');
+  function refreshFeedActions(clip) {
+    const own = profiles.canManage(clip);
+    document.getElementById('feedEditClip').hidden = !own;
+    document.getElementById('feedDeleteClip').hidden = !own;
+  }
+  for (const [id, mode] of [['feedCommentClip','comments'],['feedShareClip','share'],['feedEditClip','edit'],['feedDeleteClip','delete']]) {
+    document.getElementById(id).onclick = () => {
+      if (pendingClip || cameraActive || profileOpen || !clips[current]) return;
+      profiles.openFeedAction(mode, clips[current]);
+    };
+  }
   function showMessage(text) { messageText.textContent = text; message.hidden = false; }
   function pauseFeed() {
     clearTimeout(warmTimer);
@@ -729,6 +770,7 @@ html,body{overscroll-behavior:none}
   }
   function renderLikes() {
     const state = likes.get(clips[current]);
+    if (!state) return;
     const n = state.total;
     // Mostrar cada incremento durante una ráfaga y luego abreviar los miles.
     likeCount.textContent = state.timer !== null ? String(n) : compactLikes(n);
@@ -1132,6 +1174,7 @@ html,body{overscroll-behavior:none}
     video.id = 'video';
     video.removeAttribute('aria-hidden');
     player.classList.remove('starting');
+    feedActions.hidden = false;
     still.hidden = true;
     current = clips.indexOf(request.clip);
     showDescription(request.clip);

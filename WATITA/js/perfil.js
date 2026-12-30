@@ -71,6 +71,7 @@ function setupProfiles(clips, feed) {
       face.replaceChildren(image);
     }
     account.setAttribute('aria-label', current ? 'Mi perfil, ' + people[current][0] : 'Iniciar sesión');
+    queueMicrotask(() => feed.refreshActions());
   }
   function page(n, heading) {
     pages.forEach((p, i) => p.hidden = i !== n);
@@ -237,8 +238,11 @@ function setupProfiles(clips, feed) {
   const actionDialog = byId('clipActionDialog'), actionForm = byId('clipActionForm');
   const actionTitle = byId('clipActionTitle'), actionMessage = byId('clipActionMessage');
   const clipDescription = byId('editClipDescription'), shareLink = byId('shareClipLink');
-  let actionMode = '', managing = false, editedVideo = null;
+  let actionMode = '', managing = false, editedVideo = null, feedActionActive = false;
+  let commentsLoginPending = false;
+  const canManage = clip => !!current && historyFor(current).videos.includes(clip) && !!historyFor(current).keys?.[clip];
   actionDialog.addEventListener('cancel', event => { if (managing) event.preventDefault(); });
+  actionDialog.addEventListener('close', () => endFeedAction());
   const audio = byId('sound').cloneNode(true);
   audio.id = 'clipSound';
   viewer.querySelector('header').append(audio);
@@ -402,9 +406,9 @@ function setupProfiles(clips, feed) {
           editButton.textContent = 'Recorte listo · Cambiar';
           actionMessage.textContent = 'El recorte se aplicará al guardar.';
         } else actionMessage.textContent = 'Hasta 100 caracteres y 5 hashtags.';
-        if (viewer.open) {
+        if (viewer.open || feedActionActive) {
           actionDialog.showModal();
-          if (resume) playClip();
+          if (viewer.open && resume) playClip();
         }
       }
       try {
@@ -427,14 +431,15 @@ function setupProfiles(clips, feed) {
   byId('editClip').onclick = () => showAction('edit');
   byId('deleteClip').onclick = () => showAction('delete');
   byId('cancelClipAction').onclick = () => actionDialog.close();
-  byId('shareClip').onclick = async () => {
+  byId('shareClip').onclick = shareAction;
+  async function shareAction() {
     const url = new URL(location.href);
     url.search = '';
     url.hash = '';
     url.searchParams.set('clip', viewedClip);
     try {
       if (navigator.share) { await navigator.share({ title: 'Video en Watita', url: url.href }); return; }
-      if (navigator.clipboard?.writeText) { await navigator.clipboard.writeText(url.href); notice.textContent = 'Enlace copiado'; return; }
+      if (navigator.clipboard?.writeText) { await navigator.clipboard.writeText(url.href); if (feedActionActive) feed.toast('Enlace copiado'); else notice.textContent = 'Enlace copiado'; return; }
     } catch (error) { if (error.name === 'AbortError') return; }
     actionMode = 'share';
     actionDialog.dataset.mode = 'share';
@@ -449,7 +454,7 @@ function setupProfiles(clips, feed) {
     actionDialog.showModal();
     shareLink.focus();
     shareLink.select();
-  };
+  }
   actionForm.onsubmit = async event => {
     event.preventDefault();
     if (actionMode !== 'edit' && actionMode !== 'delete') return;
@@ -484,15 +489,17 @@ function setupProfiles(clips, feed) {
       if (!response.ok || !result.ok) { actionMessage.textContent = result.error || 'No se pudo completar la acción.'; return; }
       if (actionMode === 'edit') {
         feed.updateClip(viewedClip, result.details);
-        feed.showPublisher(byId('previewInfo'), viewedClip, tag => { leaveClip(); close(); feed.filterTag(tag); });
+        if (!feedActionActive) feed.showPublisher(byId('previewInfo'), viewedClip, tag => { leaveClip(); close(); feed.filterTag(tag); });
         if (editedVideo) {
           const oldCover = covers.get(viewedClip);
           if (oldCover) URL.revokeObjectURL(oldCover);
           covers.delete(viewedClip);
-          movie.src = feed.mediaUrl(viewedClip);
-          playClip();
+          if (!feedActionActive) {
+            movie.src = feed.mediaUrl(viewedClip);
+            playClip();
+            render(viewedTab);
+          }
           editedVideo = null;
-          render(viewedTab);
         }
         actionDialog.close();
       } else {
@@ -505,13 +512,111 @@ function setupProfiles(clips, feed) {
         }
         save();
         actionDialog.close();
-        leaveClip();
+        if (!feedActionActive) leaveClip();
         feed.removeClip(removed);
-        render(viewedTab);
+        if (!feedActionActive) render(viewedTab);
       }
     } catch { actionMessage.textContent = 'No se pudo conectar. Inténtalo de nuevo.'; }
-    finally { managing = false; button.disabled = byId('cancelClipAction').disabled = false; }
+    finally { managing = false; button.disabled = byId('cancelClipAction').disabled = false; endFeedAction(); }
   };
+
+  const commentsDialog = byId('feedComments'), commentsList = byId('commentList');
+  const commentForm = byId('commentForm'), commentText = byId('commentText'), commentStatus = byId('commentStatus');
+  const commentLogin = byId('commentLogin'), sendComment = byId('sendComment');
+  let commentsGeneration = 0;
+  function endFeedAction() {
+    if (!feedActionActive || managing || commentsLoginPending || actionDialog.open || profileTrim.open || commentsDialog.open) return;
+    feedActionActive = false;
+    feed.refreshActions();
+    feed.resume();
+  }
+  async function commentRequest(action, clip, extra = {}) {
+    const body = new FormData();
+    for (const [key, value] of Object.entries({ action, clip, ...extra })) body.append(key, value);
+    const response = await fetch('index.php', { method:'POST', credentials:'same-origin',
+      headers:{ 'X-Watita-Token':feed.token, 'Accept':'application/json' }, body });
+    const result = await response.json();
+    if (!response.ok || !result.ok) throw Error(result.error || 'No se pudieron cargar los comentarios.');
+    return result.comments;
+  }
+  function renderComments(comments) {
+    commentsList.replaceChildren();
+    if (!comments.length) commentsList.append(node('p', 'Todavía no hay comentarios.', 'commentEmpty'));
+    for (const comment of comments) {
+      const row = node('div', '', 'commentRow'), body = node('div', '', 'commentBody');
+      const name = comment.name || 'Usuario';
+      body.append(node('b', name), node('span', comment.text));
+      row.append(node('span', name.trim().charAt(0).toUpperCase() || 'U', 'commentAvatar'), body);
+      commentsList.append(row);
+    }
+  }
+  function commentError(message) {
+    commentStatus.textContent = message;
+    commentStatus.hidden = !message;
+  }
+  async function openComments() {
+    const target = viewedClip, generation = ++commentsGeneration;
+    commentError('');
+    commentsList.replaceChildren(node('p','Cargando…','commentEmpty'));
+    commentForm.hidden = !current;
+    commentLogin.hidden = !!current;
+    commentText.value = '';
+    sendComment.disabled = true;
+    commentsDialog.showModal();
+    try {
+      const comments = await commentRequest('comments', target);
+      if (commentsDialog.open && generation === commentsGeneration) renderComments(comments);
+    } catch (error) {
+      if (commentsDialog.open && generation === commentsGeneration) {
+        commentsList.replaceChildren();
+        commentError(error.message || 'No se pudieron cargar los comentarios.');
+      }
+    } finally { if (generation === commentsGeneration) sendComment.disabled = false; }
+  }
+  byId('closeComments').onclick = () => commentsDialog.close();
+  commentsDialog.addEventListener('close', () => {
+    if (!commentsDialog.open) { ++commentsGeneration; endFeedAction(); }
+  });
+  commentLogin.onclick = () => {
+    commentsLoginPending = true;
+    commentsDialog.close();
+    preview = null;
+    resumePreview = false;
+    pending = id => {
+      commentsLoginPending = false;
+      if (id) openComments();
+      else endFeedAction();
+    };
+    enter();
+    byId('loginReason').textContent = 'Elige un perfil para comentar.';
+  };
+  commentForm.onsubmit = async event => {
+    event.preventDefault();
+    const value = commentText.value.trim();
+    if (!current || !value || sendComment.disabled) return;
+    const generation = commentsGeneration, target = viewedClip;
+    sendComment.disabled = true;
+    commentError('');
+    try {
+      const comments = await commentRequest('comment', target, { text:value, author_name:nameOf(current) });
+      if (commentsDialog.open && generation === commentsGeneration) {
+        renderComments(comments);
+        commentText.value = '';
+        commentsList.scrollTop = commentsList.scrollHeight;
+      }
+    } catch (error) {
+      if (commentsDialog.open && generation === commentsGeneration) commentError(error.message || 'No se pudo enviar el comentario.');
+    } finally { if (generation === commentsGeneration) sendComment.disabled = false; }
+  };
+  function openFeedAction(mode, clip) {
+    if (feedActionActive || !clip || (['edit','delete'].includes(mode) && !canManage(clip))) return;
+    viewedClip = clip;
+    feedActionActive = true;
+    feed.pause();
+    if (mode === 'comments') openComments();
+    else if (mode === 'share') shareAction().finally(endFeedAction);
+    else showAction(mode);
+  }
 
   function ensurePublicId(id) {
     const h = historyFor(id);
@@ -799,7 +904,7 @@ function setupProfiles(clips, feed) {
     if (current) showProfile();
     else enter();
   };
-  byId('chooseAccount').onclick = () => page(1, pending ? 'Publicar como…' : 'Elige una cuenta');
+  byId('chooseAccount').onclick = () => page(1, pending && !commentsLoginPending ? 'Publicar como…' : 'Elige una cuenta');
   byId('logout').onclick = () => { current = ''; save(); icon(); close(); };
   byId('closeProfile').onclick = () => close();
   dialog.addEventListener('cancel', e => { e.preventDefault(); close(); });
@@ -813,7 +918,9 @@ function setupProfiles(clips, feed) {
     for (const id of Object.keys(data)) if (data[id]?.profilePending) syncProfile(id);
   });
   return {
-    isOpen: () => dialog.open || authorProfile.open || viewer.open,
+    isOpen: () => dialog.open || authorProfile.open || viewer.open || feedActionActive,
+    canManage,
+    openFeedAction,
     view(clip) {
       try { localStorage.setItem('watita.views.' + clip, String(views(clip) + 1)); } catch {}
     },
