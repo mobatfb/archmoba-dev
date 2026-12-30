@@ -3,6 +3,7 @@ import { Input, ALL_FORMATS, BlobSource, Conversion, Output, BufferTarget,
   Mp4OutputFormat, WebMOutputFormat } from './mediabunny-1.27.0.js';
 
 function duration(blob, signal) {
+  signal.throwIfAborted();
   const video = document.createElement('video');
   const url = URL.createObjectURL(blob);
   video.preload = 'metadata';
@@ -27,12 +28,14 @@ function duration(blob, signal) {
 export async function recortar(file, start, length, signal, progress, requiredFormat = '') {
   const blob = await encode(file, start, length, signal, progress, 0, requiredFormat);
   const n = await duration(blob, signal);
-  if (n >= 5 && n <= 10 && Math.abs(length - n) < .12) return blob;
+  // Los contenedores expresan la duración con la precisión de sus fotogramas.
+  const withinRange = value => Number.isFinite(value) && Math.round(value * 10) / 10 >= 5 && Math.round(value * 10) / 10 <= 10;
+  if (withinRange(n) && Math.abs(length - n) < .12) return blob;
   // Algunos codificadores agregan un paquete de audio al final.
   if (n > 10 && n <= 10.15) {
     const fixed = await encode(file, start, length, signal, progress, n - 10 + .025, requiredFormat);
     const actual = await duration(fixed, signal);
-    if (actual >= 5 && actual <= 10 && Math.abs(length - actual) < .18) return fixed;
+    if (withinRange(actual) && Math.abs(length - actual) < .18) return fixed;
   }
   throw Error('duration');
 }
@@ -50,7 +53,8 @@ async function encode(file, start, length, signal, progress, margin, requiredFor
       signal.throwIfAborted();
       const target = new BufferTarget();
       const output = new Output({target, format: mp4 ? new Mp4OutputFormat() : new WebMOutputFormat()});
-      const conversion = await Conversion.init({
+      let conversion;
+      try { conversion = await Conversion.init({
         input, output, tags: {}, showWarnings: false,
         trim: {start:Math.max(0.000001, start), end: start + length - margin - (length > 5 && audio && !mp4 ? .025 : 0)},
         video: track => track !== video ? {discard:true} : {
@@ -62,7 +66,11 @@ async function encode(file, start, length, signal, progress, margin, requiredFor
           codec: mp4 ? 'aac' : 'opus', sampleRate:48000,
           numberOfChannels:Math.min(2, audio.numberOfChannels), bitrate:128000, forceTranscode:true
         }
-      });
+      }); } catch (error) {
+        signal.throwIfAborted();
+        if (requiredFormat) throw error;
+        continue;
+      }
       if (!conversion.isValid || !conversion.utilizedTracks.includes(video) ||
           (audio && !conversion.utilizedTracks.includes(audio))) continue;
       signal.throwIfAborted();
@@ -73,6 +81,10 @@ async function encode(file, start, length, signal, progress, margin, requiredFor
         await conversion.execute();
         signal.throwIfAborted();
         return new Blob([target.buffer], {type:mp4 ? 'video/mp4' : 'video/webm'});
+      } catch (error) {
+        signal.throwIfAborted();
+        if (requiredFormat) throw error;
+        await conversion.cancel().catch(() => {});
       } finally { signal.removeEventListener('abort', cancel); }
     }
     throw Error('codec');

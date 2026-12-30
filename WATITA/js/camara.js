@@ -85,6 +85,7 @@ export function setupCamera({ profiles, onOpen, onClose, token: publishToken }) 
     thumbnailAbort?.abort();
     thumbnailAbort = thumbnailTask = null;
     take = null;
+    takeKey = '';
     if (!previewURL) return;
     preview.onplaying = preview.onerror = null;
     preview.controls = false;
@@ -247,11 +248,14 @@ export function setupCamera({ profiles, onOpen, onClose, token: publishToken }) 
         headers: { 'X-Watita-Token': publishToken, 'Accept': 'application/json' }
       });
       const result = await response.json().catch(() => null);
-      if (response.ok && typeof result?.clip === 'string' &&
+      if (response.ok && result?.canManage === true && typeof result?.clip === 'string' &&
           /^uploads\/[a-f0-9]{64}\.(mp4|webm)$/.test(result.clip)) {
         published = result.clip;
         canManage = result.canManage === true;
         publishedDetails = result.details || { description: 'Mira mi nuevo video! #wtt', name: identity.name, photo: identity.photo };
+      } else if (response.status === 401) {
+        profiles.sessionExpired();
+        say('Tu sesión caducó. Pulsa Publicar para ingresar de nuevo. La toma sigue guardada aquí.');
       } else if (typeof result?.error === 'string') {
         say(result.error);
       } else {
@@ -426,7 +430,7 @@ export function setupCamera({ profiles, onOpen, onClose, token: publishToken }) 
   picker.addEventListener('change', () => { choosingFile = false; }, true);
   picker.addEventListener('cancel', () => { choosingFile = false; });
   shutter.hidden = false;
-  const editorReady = import('./recorte.js?v=2').then(({ setupTrim }) => {
+  const editorReady = import('./recorte.js?v=3').then(({ setupTrim }) => {
     editor = setupTrim({
       open() {
         if (managedEdit) return true;

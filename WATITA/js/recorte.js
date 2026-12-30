@@ -68,7 +68,7 @@ export function setupTrim({open, cancel, accept}) {
     panel.hidden = true;
     total = 0;
     file = null;
-    video.onloadedmetadata = video.onerror = video.ondurationchange = null;
+    video.onloadedmetadata = video.onloadeddata = video.onerror = video.ondurationchange = null;
     if (url) {
       video.removeAttribute('src');
       video.load();
@@ -113,14 +113,14 @@ export function setupTrim({open, cancel, accept}) {
     const bad = () => {
       clearTimeout(timeout);
       tools.hidden = true;
-      say('No se pudo leer el video. Pulsa Cambiar y prueba con otro archivo.');
+      say(options.disableChange ? 'No se pudo leer este video. Cierra el editor para volver.' : 'No se pudo leer el video. Pulsa Cambiar y prueba con otro archivo.');
     };
     function ready() {
       if (total || !Number.isFinite(video.duration) || !video.videoWidth) return;
       clearTimeout(timeout);
       total = video.duration;
       if (total < 5) {
-        say('El video debe durar al menos 5 segundos. Pulsa Cambiar para elegir otro.');
+        say(options.disableChange ? 'El video debe durar al menos 5 segundos para recortarlo.' : 'El video debe durar al menos 5 segundos. Pulsa Cambiar para elegir otro.');
         return;
       }
       length.max = String(Math.min(100, Math.floor(total * 10)));
@@ -130,7 +130,7 @@ export function setupTrim({open, cancel, accept}) {
       thumbnails();
     }
     video.onerror = bad;
-    video.ondurationchange = ready;
+    video.ondurationchange = video.onloadeddata = ready;
     video.onloadedmetadata = () => {
       if (video.duration === Infinity) video.currentTime = 1e9;
       else ready();
@@ -199,7 +199,7 @@ export function setupTrim({open, cancel, accept}) {
     enable(false);
     say('Preparando recorte…');
     try {
-      const { recortar } = await import('./convertir.js?v=2');
+      const { recortar } = await import('./convertir.js?v=3');
       if (signal.aborted) return;
       const blob = await recortar(file, a, n, signal, ratio => {
         if (!signal.aborted) say('Recortando · ' + Math.floor(ratio * 100) + ' %');

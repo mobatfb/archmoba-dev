@@ -10,7 +10,7 @@ function setupProfiles(clips, feed) {
   };
   const people = { ...legacyPeople };
   const dialog = byId('profile'), account = byId('account'), title = byId('profileTitle');
-  const pages = [byId('signIn'), byId('accounts'), byId('myProfile')];
+  const pages = [byId('signIn'), byId('myProfile')];
   const items = byId('profileItems'), tabs = [...dialog.querySelectorAll('nav button')];
   const key = 'watita.demo.profiles.v1';
   let current = '', legacyCurrent = '', data = {}, timer, pending, preview, resumePreview;
@@ -106,7 +106,7 @@ function setupProfiles(clips, feed) {
     queueMicrotask(() => feed.refreshActions());
   }
   function page(n, heading) {
-    pages.forEach((p, i) => p.hidden = i !== n);
+    pages.forEach((p, i) => p.hidden = i !== (n === 2 ? 1 : 0));
     dialog.classList.toggle('fullProfile', n === 2);
     byId('closeProfile').setAttribute('aria-label', n === 2 ? 'Volver a los videos' : 'Cerrar');
     title.textContent = heading;
@@ -347,7 +347,7 @@ function setupProfiles(clips, feed) {
     const {count,label} = feed.likeDisplay(clip);
     updatePreviewLikes(clip,count,label);
     updatePreviewComments(clip,feed.commentCount(clip));
-    const own = !!current && historyFor(current).videos.includes(clip);
+    const own = canManage(clip);
     byId('editClip').hidden = byId('deleteClip').hidden = !own;
     byId('clipTitle').textContent = previewContext === 'search' ? 'Resultados' : previewName ? 'Videos de ' + previewName : ['Videos de ', 'Favoritos de ', 'Actividad de '][viewedTab] + nameOf(current);
     notice.textContent = 'Cargando…';
@@ -409,6 +409,9 @@ function setupProfiles(clips, feed) {
   byId('backToProfile').onclick = leaveClip;
   viewer.oncancel = e => { e.preventDefault(); leaveClip(); };
 
+  clipDescription.addEventListener('input', () => {
+    byId('editClipCount').textContent = clipDescription.value.length + '/100';
+  });
   function showAction(mode) {
     actionMode = mode;
     actionDialog.dataset.mode = mode;
@@ -423,6 +426,8 @@ function setupProfiles(clips, feed) {
     byId('trimExisting').textContent = 'Recortar video';
     shareLink.hidden = true;
     clipDescription.value = feed.details(viewedClip)?.description || '';
+    byId('editClipCount').hidden = clipDescription.hidden;
+    byId('editClipCount').textContent = clipDescription.value.length + '/100';
     byId('confirmClipAction').hidden = !key;
     byId('confirmClipAction').textContent = mode === 'edit' ? 'Guardar' : 'Eliminar';
     byId('cancelClipAction').textContent = key ? 'Cancelar' : 'Cerrar';
@@ -511,6 +516,7 @@ function setupProfiles(clips, feed) {
     shareLink.hidden = false;
     shareLink.value = url.href;
     clipDescription.hidden = true;
+    byId('editClipCount').hidden = true;
     byId('trimExisting').hidden = true;
     byId('confirmClipAction').hidden = true;
     byId('cancelClipAction').textContent = 'Cerrar';
@@ -603,12 +609,24 @@ function setupProfiles(clips, feed) {
     feed.refreshActions();
     feed.resume();
   }
+  function sessionExpired() {
+    current = '';
+    save();
+    icon();
+  }
   async function commentRequest(action, clip, extra = {}) {
     const body = new FormData();
     for (const [key, value] of Object.entries({ action, clip, ...extra })) body.append(key, value);
     const response = await fetch('index.php', { method:'POST', credentials:'same-origin',
       headers:{ 'X-Watita-Token':feed.token, 'Accept':'application/json' }, body });
     const result = await response.json();
+    if (response.status === 401) {
+      sessionExpired();
+      if (commentsDialog.open) {
+        commentForm.hidden = true;
+        commentLogin.hidden = false;
+      }
+    }
     if (!response.ok || !result.ok) throw Error(result.error || 'No se pudieron cargar los comentarios.');
     const comments = Array.isArray(result.comments) ? result.comments : [];
     feed.updateCommentCount(clip, comments.length);
@@ -796,7 +814,7 @@ function setupProfiles(clips, feed) {
     const details = feed.publicDetails(clip);
     if (!details) return;
     if (viewer.open) leaveClip();
-    if (current && historyFor(current).videos.includes(clip)) {
+    if (canManage(clip)) {
       if (authorProfile.open) authorProfile.close();
       if (!dialog.open) feed.pause();
       showProfile();
@@ -1045,7 +1063,7 @@ function setupProfiles(clips, feed) {
     const list = byId('contactList'), h = historyFor(current);
     list.replaceChildren();
     for (const id of Object.keys(people)) {
-      if (id === current) continue;
+      if (id === current || (!data[id] && Object.prototype.hasOwnProperty.call(legacyPeople,id))) continue;
       const following = h.following.includes(id);
       if (mode === 'Siguiendo' && !following) continue;
       if (mode === 'Seguidores' && !data[id]?.following?.includes(current)) continue;
@@ -1063,7 +1081,7 @@ function setupProfiles(clips, feed) {
   }
   byId('following').onclick = () => contacts('Siguiendo');
   byId('followers').onclick = () => contacts('Seguidores');
-  byId('findPeople').onclick = () => contacts('Personas de prueba');
+  byId('findPeople').onclick = () => contacts('Personas conocidas');
   const otpEmailForm = byId('otpEmailForm'), otpCodeForm = byId('otpCodeForm');
   const otpEmail = byId('otpEmail'), otpCode = byId('otpCode'), otpStatus = byId('otpStatus');
   let otpAddress = '', otpExpires = 0, otpResendAt = 0, otpBusy = false, otpGeneration = 0;
@@ -1209,14 +1227,15 @@ function setupProfiles(clips, feed) {
       if (key) { (historyFor(id).keys ||= {})[clip] = key; save(); }
     },
     publicIdentity,
+    sessionExpired,
     publisherFor(clip) {
-      const owner = Object.keys(data).find(id => data[id]?.videos?.includes(clip));
+      const owner = Object.keys(data).find(id => data[id]?.videos?.includes(clip) && data[id]?.keys?.[clip]);
       if (!owner) return null;
       const h = historyFor(owner);
       return { name: nameOf(owner), photo: h.photo || '', ...(h.publicId ? { authorId: h.publicId } : {}) };
     },
     localClipsFor(clip) {
-      const owner = Object.keys(data).find(id => data[id]?.videos?.includes(clip));
+      const owner = Object.keys(data).find(id => data[id]?.videos?.includes(clip) && data[id]?.keys?.[clip]);
       return owner ? historyFor(owner).videos : [];
     },
     openAuthor,

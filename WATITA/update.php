@@ -249,10 +249,28 @@ function clientTree(string $dir,string $ref,string $prefix): array {
             if (hash('sha256',serialize($tree))===($saved['digest']??null)) return $tree;
         }
     }
-    $tree=json_decode(requestGit(API.'/git/trees/'.$ref.'?recursive=1',10000000),true);
-    check(is_array($tree) && ($tree['sha']??null)===$ref && ($tree['truncated']??true)===false &&
+    // Un SHA de commit y un SHA de árbol Git son objetos distintos.
+    // Consultar únicamente la carpeta de WATITA, no todo archmoba-dev.
+    $commit=json_decode(requestGit(API.'/git/commits/'.$ref,1048576),true);
+    $root=$commit['tree']['sha']??'';
+    check(($commit['sha']??null)===$ref && is_string($root) && preg_match('/^[a-f0-9]{40}$/D',$root),
+        'No se encontró el árbol del commit.');
+    foreach (explode('/',rtrim($prefix,'/')) as $folder) {
+        $level=json_decode(requestGit(API.'/git/trees/'.$root,2097152),true);
+        check(($level['sha']??null)===$root && ($level['truncated']??true)===false && is_array($level['tree']??null),
+            'Listado de carpetas incompleto.');
+        $next='';
+        foreach ($level['tree'] as $entry) {
+            if (($entry['path']??null)===$folder && ($entry['type']??null)==='tree') { $next=$entry['sha']??''; break; }
+        }
+        check(is_string($next) && preg_match('/^[a-f0-9]{40}$/D',$next),'No se encontró la carpeta del cliente.');
+        $root=$next;
+    }
+    $tree=json_decode(requestGit(API.'/git/trees/'.$root.'?recursive=1',10000000),true);
+    check(is_array($tree) && ($tree['sha']??null)===$root && ($tree['truncated']??true)===false &&
         is_array($tree['tree']??null),'Listado de GitHub incompleto o incorrecto.');
-    $tree['tree']=array_values(array_filter($tree['tree'],static fn($item)=>str_starts_with($item['path'],$prefix)));
+    foreach ($tree['tree'] as &$entry) $entry['path']=$prefix.$entry['path'];
+    unset($entry);
     $digest=hash('sha256',serialize($tree));
     saveFile($cache,json_encode(compact('ref','prefix','tree','digest'),JSON_THROW_ON_ERROR));
     return $tree;

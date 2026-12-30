@@ -114,7 +114,7 @@ require_once __DIR__ . '/php/publicaciones.php';
 }
 video.held ~ .top .brand.ready,
 video.held ~ .top .brand.ready::after{animation-play-state:paused}
-button{border:1px solid #ffffff50;border-radius:50%;background:#171b19a8;color:white;width:44px;height:44px;font-size:1.2rem;cursor:pointer;backdrop-filter:blur(8px)}button:focus-visible{outline:3px solid #b6ff72;outline-offset:2px}.bottom{position:absolute;bottom:0;left:0;right:0}.progress{width:100%;height:4px;background:#ffffff55;overflow:hidden}.progress span{display:block;width:0;height:100%;background:#a7f773}.nav{display:flex;align-items:center;justify-content:center;gap:18px;margin-top:16px}.nav button{width:48px;height:48px}.message{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);text-align:center;width:min(80%,320px);padding:16px;border-radius:16px;background:#111d;color:#fff}.message button{width:auto;height:auto;padding:10px 16px;border-radius:20px;font-size:1rem;margin-top:10px}[hidden]{display:none!important}
+button{border:1px solid #ffffff50;border-radius:50%;background:#171b19a8;color:white;width:44px;height:44px;font-size:1.2rem;cursor:pointer;backdrop-filter:blur(8px)}button:focus-visible{outline:3px solid #b6ff72;outline-offset:2px}.bottom{position:absolute;bottom:0;left:0;right:0}.progress{width:100%;height:4px;background:#ffffff55;overflow:hidden}.progress span{display:block;width:0;height:100%;background:#a7f773}.message{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);text-align:center;width:min(80%,320px);padding:16px;border-radius:16px;background:#111d;color:#fff}.message button{width:auto;height:auto;padding:10px 16px;border-radius:20px;font-size:1rem;margin-top:10px}[hidden]{display:none!important}
 html,body{overscroll-behavior:none}
 .player:not(.camera-open){
   touch-action:none;touch-action:pinch-zoom;
@@ -141,13 +141,11 @@ html,body{overscroll-behavior:none}
 .publisherAvatar img{width:100%;height:100%;object-fit:cover;pointer-events:none}
 .publisherText{min-width:0}.publisherText .publisherName{display:block}
 .publisherText span{display:block;white-space:pre-wrap;overflow-wrap:anywhere;max-height:10em;overflow:hidden}
-.camera-open #feedInfo,.camera-open #filterBadge{display:none}
+.camera-open #feedInfo{display:none}
 #feedInfo .hashtag,#clipPreview #previewInfo .hashtag{display:inline;padding:0;margin:0;border:0;border-radius:0;background:transparent;color:#54b7ff;font:inherit;font-weight:700;line-height:inherit;text-shadow:0 1px 4px #000;width:auto;height:auto;cursor:pointer;pointer-events:auto;backdrop-filter:none}
-#filterBadge{position:absolute;z-index:3;top:calc(76px + env(safe-area-inset-top,0px));left:50%;transform:translateX(-50%);width:auto;height:auto;display:flex;align-items:center;gap:10px;border-radius:22px;padding:8px 12px;background:#111d;color:white;font:600 14px system-ui;white-space:nowrap}
-#filterBadge b{font-size:20px;line-height:1}
 </style>
 <link rel="stylesheet" href="assets/camara.css?v=5">
-<link rel="stylesheet" href="assets/perfil.css?v=25">
+<link rel="stylesheet" href="assets/perfil.css?v=26">
 <link rel="stylesheet" href="assets/recorte.css?v=3">
 </head>
 <body>
@@ -159,7 +157,6 @@ html,body{overscroll-behavior:none}
 <canvas id="vortex" aria-hidden="true" hidden></canvas>
 <div class="shade"></div>
 <div id="hearts" aria-hidden="true"></div>
-<button type="button" id="filterBadge" hidden><span></span><b aria-hidden="true">×</b></button>
 <div id="feedInfo" hidden><button type="button" class="publisherAvatar"></button><div class="publisherText"><button type="button" class="publisherName"></button><span></span></div></div>
 <div id="feedActions" aria-label="Acciones del video" hidden>
     <button id="likeButton" type="button" aria-label="Dar Me gusta">
@@ -263,7 +260,8 @@ html,body{overscroll-behavior:none}
     <form id="clipActionForm">
       <strong id="clipActionTitle"></strong><p id="clipActionMessage"></p>
       <button type="button" id="trimExisting" hidden>Recortar video</button>
-      <textarea id="editClipDescription" maxlength="100" rows="3" aria-label="Descripción del video" hidden></textarea>
+      <textarea id="editClipDescription" maxlength="100" rows="3" aria-label="Descripción del video" aria-describedby="editClipCount" hidden></textarea>
+      <small id="editClipCount" hidden>0/100</small>
       <input id="shareClipLink" readonly aria-label="Enlace del video" hidden>
       <div><button id="cancelClipAction" type="button">Cancelar</button><button id="confirmClipAction" type="submit">Guardar</button></div>
     </form>
@@ -305,7 +303,6 @@ html,body{overscroll-behavior:none}
     <p id="otpStatus" role="status" hidden></p>
     <p class="sub">Modo demo: el código se muestra aquí, no se envía por correo.</p>
   </section>
-  <section id="accounts" hidden></section>
   <section id="myProfile" hidden>
     <div class="identity">
       <div class="details"><button id="profileName" title="Editar perfil"><span></span><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4z"/></svg></button><span id="handle"></span>
@@ -347,7 +344,7 @@ html,body{overscroll-behavior:none}
   </section>
   <small id="storageWarning" hidden>Sin almacenamiento disponible. Este perfil solo durará hasta que recargues.</small>
 </dialog>
-<script src="js/perfil.js?v=25"></script>
+<script src="js/perfil.js?v=26"></script>
 <script>
 (() => {
   const logo = document.querySelector('.brand img');
@@ -604,7 +601,7 @@ html,body{overscroll-behavior:none}
       return {clip, score};
     }).filter(item => item.score).sort((a,b) => b.score-a.score).map(item => item.clip);
   }
-  function renderPublisher(container, details, onTag = filterTag, onAuthor) {
+  function renderPublisher(container, details, onTag, onAuthor) {
     container.hidden = !details;
     if (!details) return;
     const name = details.name || 'Usuario', avatar = container.querySelector('.publisherAvatar');
@@ -711,17 +708,11 @@ html,body{overscroll-behavior:none}
         (authorId && displayDetails(item)?.authorId === authorId) || item === clip);
     },
     updateClip(clip, details) {
-      const oldTags = tagKeys(descriptions[clip]?.description || '').sort().join('|');
       const wasVersion = descriptions[clip]?.version || '';
       descriptions[clip] = details;
       reindexClip(clip, details);
       if ((details.version || '') !== wasVersion && clips[current] === clip) startAt(clip);
       if (clips[current] === clip) showDescription(clip);
-      if (activeTag && oldTags !== tagKeys(details.description || '').sort().join('|')) {
-        const matches = matchingClips();
-        if (!matches.length) clearFilter();
-        else startAt(matches.includes(clips[current]) ? clips[current] : matches[0]);
-      }
     },
     removeClip(clip) {
       const at = clips.indexOf(clip);
@@ -731,12 +722,11 @@ html,body{overscroll-behavior:none}
       delete descriptions[clip];
       delete commentCounts[clip];
       reindexClip(clip, null);
-      clearFilter(false);
+      discardLikes(clip);
       current = Math.max(0, clips.indexOf(playing));
-      startAt(clips[0]);
+      startAt(clips.includes(playing) ? playing : clips[0]);
     },
     showPublisher: (container, clip, onTag, onAuthor) => renderPublisher(container, displayDetails(clip), onTag || (tag => profiles.openSearch(tag)), onAuthor || (() => profiles.openAuthor(clip))),
-    filterTag,
     resume() {
       profileOpen = false;
       if (resumeFeed && (pendingClip || (!video.ended && !video.error))) {
@@ -881,6 +871,7 @@ html,body{overscroll-behavior:none}
   }
   function saveLikes(id) {
     const state = likes.get(id);
+    if (!state) return;
     clearTimeout(state.timer);
     state.timer = null;
     renderLikes(id);
@@ -915,6 +906,7 @@ html,body{overscroll-behavior:none}
   function initLikes(ready) {
     function restore(id, value) {
       const state = likes.get(id);
+      if (!state) return;
       state.total = validCount(value) + state.pending;
       renderLikes(id);
     }
@@ -948,6 +940,15 @@ html,body{overscroll-behavior:none}
       tx.oncomplete = () => finish(db);
       tx.onabort = fallback;
     };
+  }
+  function discardLikes(id) {
+    const state = likes.get(id);
+    if (state) clearTimeout(state.timer);
+    likes.delete(id);
+    try { localStorage.removeItem('watita.likes.' + id); } catch {}
+    try {
+      if (likesDB) likesDB.transaction('likes','readwrite').objectStore('likes').delete(id);
+    } catch {}
   }
   function flushLikes() {
     for (const [id, state] of likes) if (state.pending) saveLikes(id);
@@ -1132,7 +1133,7 @@ html,body{overscroll-behavior:none}
   });
 
   // El catálogo es estable. El historial guarda la ruta real de cada gesto.
-  let order = [], position = 0, activeTag = '', filterReturn = '', sharedLoopClip = '';
+  let order = [], position = 0, sharedLoopClip = '', unavailableShared = false;
   function exitSharedLoop() {
     if (!sharedLoopClip) return;
     sharedLoopClip = '';
@@ -1144,40 +1145,8 @@ html,body{overscroll-behavior:none}
       history.replaceState(history.state, '', url.href);
     } catch {}
   }
-  const filterBadge = document.getElementById('filterBadge');
-  function matchingClips() {
-    if (!activeTag) return clips;
-    const wanted = activeTag.toLowerCase();
-    const entries = hashtagGuide.get(wanted);
-    return entries ? clips.filter(id => entries.has(id)) : [];
-  }
-  function filterTag(tag) {
-    const wanted = tag.toLowerCase();
-    const entries = hashtagGuide.get(wanted);
-    const matches = entries ? clips.filter(id => entries.has(id)) : [];
-    if (!matches.length) return;
-    exitSharedLoop();
-    if (!activeTag) filterReturn = clips[current] || '';
-    activeTag = tag;
-    filterBadge.querySelector('span').textContent = tag;
-    filterBadge.setAttribute('aria-label', 'Salir del filtro ' + tag);
-    filterBadge.hidden = false;
-    failed = 0;
-    startAt(matches[0]);
-  }
-  function clearFilter(restart = true) {
-    if (!activeTag) return;
-    const previous = filterReturn;
-    activeTag = filterReturn = '';
-    filterBadge.hidden = true;
-    if (restart) {
-      failed = 0;
-      startAt(clips.includes(previous) ? previous : clips[current]);
-    }
-  }
-  filterBadge.addEventListener('click', () => clearFilter());
   function appendRound() {
-    const batch = matchingClips().slice();
+    const batch = clips.slice();
     for (let i = batch.length-1; i>0; --i) {
       const j = Math.floor(Math.random()*(i+1));
       [batch[i],batch[j]] = [batch[j],batch[i]];
@@ -1305,8 +1274,13 @@ html,body{overscroll-behavior:none}
     warmNext();
   }
   function load(index) {
-    if (index < 0) { if (!activeTag) refreshPage(); return; }
-    if (index + Math.min(10,matchingClips().length-1) >= order.length) appendRound();
+    if (unavailableShared) {
+      unavailableShared = false;
+      try { const url = new URL(location.href); url.searchParams.delete('clip'); history.replaceState(history.state,'',url.href); } catch {}
+      retry.textContent = 'Reproducir';
+    }
+    if (index < 0) { refreshPage(); return; }
+    if (index + Math.min(10,clips.length-1) >= order.length) appendRound();
     clearTimeout(warmTimer);
     cancelPending();
     position = index;
@@ -1361,18 +1335,29 @@ html,body{overscroll-behavior:none}
   function skipFailed() {
     if (sharedLoopClip && (pendingClip?.clip === sharedLoopClip || clips[current] === sharedLoopClip)) {
       cancelPending();
-      failed = matchingClips().length;
+      failed = clips.length;
       showMessage('No se pudo reproducir el video compartido.');
       return;
     }
-    if (++failed < matchingClips().length) load(position + 1);
+    if (++failed < clips.length) load(position + 1);
     else {
       cancelPending();
       showMessage('No se pudieron cargar los videos.');
     }
   }
   retry.addEventListener('click', () => {
-    const restart = failed >= matchingClips().length || video.error;
+    if (unavailableShared) {
+      unavailableShared = false;
+      try {
+        const url = new URL(location.href);
+        url.searchParams.delete('clip');
+        history.replaceState(history.state, '', url.href);
+      } catch {}
+      retry.textContent = 'Reproducir';
+      load(0);
+      return;
+    }
+    const restart = failed >= clips.length || video.error;
     failed = 0;
     if (restart) load(position); else play();
   });
@@ -1414,10 +1399,14 @@ html,body{overscroll-behavior:none}
   if (sharedClip && clips.includes(sharedClip)) {
     sharedLoopClip = sharedClip;
     startAt(sharedClip);
+  } else if (sharedClip) {
+    unavailableShared = true;
+    showMessage('Este video compartido ya no está disponible.');
+    retry.textContent = 'Explorar videos';
   } else load(0);
 
   // La cámara mantiene el mismo video y la posición de lectura del reproductor.
-  const cameraReady = import('./js/camara.js?v=14').then(({ setupCamera }) => {
+  const cameraReady = import('./js/camara.js?v=15').then(({ setupCamera }) => {
     const status = document.getElementById('publishStatus');
     let wasPlaying = false, toastTimer;
     return setupCamera({
@@ -1435,7 +1424,6 @@ html,body{overscroll-behavior:none}
       onClose(publishedClip, details) {
         cameraActive = false;
         if (publishedClip) {
-          clearFilter(false);
           descriptions[publishedClip] = details;
           reindexClip(publishedClip, details);
           const previous = clips.indexOf(publishedClip);

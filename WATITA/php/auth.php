@@ -12,6 +12,7 @@ function demoAccount(): ?array {
 function otpDirectory(): string {
     $root = dirname(__DIR__);
     $doc = realpath($_SERVER['DOCUMENT_ROOT'] ?? '') ?: '';
+    if ($doc === '') respond(503, ['error' => 'No se encontró el directorio público.']);
     $home = strstr($root . '/', '/public_html/', true);
     $home = realpath($home !== false ? $home : dirname($doc)) ?: '';
     if (strlen($doc) < 2 || strlen($home) < 2 || str_starts_with($home . '/', $doc . '/'))
@@ -37,7 +38,7 @@ function otpRequest(string $token, string $action): never {
         respond(403, ['error' => 'La sesión caducó. Actualiza la página.']);
     if ($action === 'otp_logout') {
         unset($_SESSION['watita_demo_account'], $_SESSION['otp_email']);
-        session_regenerate_id(true);
+        if (!session_regenerate_id(true)) respond(503, ['error' => 'No se pudo renovar la sesión.']);
         session_write_close();
         respond(200, ['ok' => true]);
     }

@@ -93,7 +93,7 @@ self.onmessage = event => {
 // Entregar los bloques ya leídos y pedir solo los huecos al comenzar la reproducción.
 function respond(request, item, start, end, partial) {
   const size = item.size, stop = new AbortController();
-  let pos = start, reader;
+  let pos = start, reader, readerEnd = -1;
   const body = new ReadableStream({
     async pull(controller) {
       if (pos > end) { controller.close(); return; }
@@ -109,10 +109,17 @@ function respond(request, item, start, end, partial) {
         const r = await fetch(item.url, {headers:{Range:'bytes='+pos+'-'+last},signal:stop.signal});
         if (r.status !== 206 || r.headers.get('Content-Range') !== 'bytes '+pos+'-'+last+'/'+size)
           throw Error('Rango no disponible');
+        if (!r.body) throw Error('No se recibió el video');
+        readerEnd = last;
         reader = r.body.getReader();
       }
       const {done,value} = await reader.read();
-      if (done) { reader=null; return this.pull(controller); }
+      if (done) {
+        reader = null;
+        if (pos !== readerEnd + 1) throw Error('Rango truncado');
+        return this.pull(controller);
+      }
+      if (!value?.length || pos + value.length > readerEnd + 1) throw Error('Rango no válido');
       pos += value.length;
       controller.enqueue(value);
     },

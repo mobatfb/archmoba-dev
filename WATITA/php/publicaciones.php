@@ -10,12 +10,29 @@ const MEDIA_DIR = __DIR__ . '/../uploads';
 const CLIP_LIMIT = 16 * 1024 * 1024;
 const STORAGE_LIMIT = 512 * 1024 * 1024;
 const DEFAULT_DESCRIPTION = 'Mira mi nuevo video! #wtt';
+const DEMO_CLIPS = ['assets/velero.mp4', 'assets/cielo.mp4', 'assets/jaguar.mp4', 'assets/taxi.mp4'];
 
 function respond(int $status, array $data): never {
     http_response_code($status);
     header('Content-Type: application/json; charset=utf-8');
     echo json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     exit;
+}
+
+// Mantener los videos y miniaturas accesibles, pero no sus metadatos internos.
+// No sustituye reglas de hosting que ya existan.
+function protectMediaMetadata(): bool {
+    if (!is_dir(MEDIA_DIR) || is_link(MEDIA_DIR)) return false;
+    $rules = MEDIA_DIR . '/.htaccess';
+    if (is_link($rules)) return false;
+    if (is_file($rules)) return true;
+    $data = "<FilesMatch \"^\\.\">\n    Require all denied\n</FilesMatch>\n";
+    $part = MEDIA_DIR . '/.' . bin2hex(random_bytes(16)) . '.part';
+    if (@file_put_contents($part, $data) !== strlen($data) || !@chmod($part, 0644) || !@rename($part, $rules)) {
+        @unlink($part);
+        return false;
+    }
+    return true;
 }
 
 function listing(): array {
@@ -139,6 +156,7 @@ function videoFormat(string $file): string {
 
 function manage(string $token): never {
     if ($token === '' || !hash_equals($token, $_SERVER['HTTP_X_WATITA_TOKEN'] ?? '')) respond(403, ['error' => 'La sesión caducó.']);
+    if (is_link(MEDIA_DIR) || !is_dir(MEDIA_DIR)) respond(404, ['error' => 'El video ya no existe.']);
     $clip = $_POST['clip'] ?? '';
     $key = $_POST['owner_key'] ?? '';
     $action = $_POST['action'] ?? '';
@@ -327,23 +345,29 @@ function publish(string $token): never {
     $index = MEDIA_DIR . '/index.html';
     $lock = is_link($index) ? false : @fopen($index, 'c');
     if (!$lock || !flock($lock, LOCK_EX)) respond(503, ['error' => 'El almacenamiento está ocupado. Reintenta.']);
-    // Repetir una petición tras perder la conexión no duplica el clip.
+    if (!protectMediaMetadata()) respond(503, ['error' => 'No se pudo proteger el almacenamiento de publicaciones.']);
+    // Reintentar una misma toma y clave conserva la URL; otro dueño recibe un ID separado.
+    $contentDigest = $digest;
+    $ownerHash = hash('sha256', $ownerKey);
+    $existingOwner = static function (string $id) use ($ownerHash): bool {
+        $file = MEDIA_DIR . '/.' . $id . '.json';
+        $meta = !is_link($file) && is_file($file) ? json_decode((string) @file_get_contents($file), true) : null;
+        return is_array($meta) && is_string($meta['owner_hash'] ?? null)
+            && hash_equals($meta['owner_hash'], $ownerHash);
+    };
     if (is_link($dest)) respond(409, ['error' => 'No se pudo guardar la toma.']);
-    if (is_file($dest) && hash_file('sha256', $dest) !== $digest) {
-        do {
-            $digest = bin2hex(random_bytes(32));
-            $name = $digest . '.' . $ext;
-            $dest = MEDIA_DIR . '/' . $name;
-            $url = 'uploads/' . $name;
-        } while (file_exists($dest) || is_link($dest));
+    if (is_file($dest) && (!$existingOwner($digest) || hash_file('sha256', $dest) !== $contentDigest)) {
+        $digest = hash('sha256', 'watita-clip:' . $contentDigest . ':' . $ownerHash);
+        $name = $digest . '.' . $ext;
+        $dest = MEDIA_DIR . '/' . $name;
+        $url = 'uploads/' . $name;
     }
+    if (is_link($dest)) respond(409, ['error' => 'No se pudo guardar la toma.']);
     if (is_file($dest)) {
-        $existing = MEDIA_DIR . '/.' . $digest . '.json';
-        $metadata = !is_link($existing) && is_file($existing) ? json_decode((string) @file_get_contents($existing), true) : null;
-        $owned = is_array($metadata) && is_string($metadata['owner_hash'] ?? null)
-            && hash_equals($metadata['owner_hash'], hash('sha256', $ownerKey));
-        if ($owned) storeThumbnail($digest, $thumbnail);
-        respond(200, ['clip' => $url, 'details' => detailsFor($url), 'canManage' => $owned]);
+        if (!$existingOwner($digest) || hash_file('sha256', $dest) !== $contentDigest)
+            respond(409, ['error' => 'La toma ya existe con otra versión. Vuelve a grabarla o seleccionarla.']);
+        storeThumbnail($digest, $thumbnail);
+        respond(200, ['clip' => $url, 'details' => detailsFor($url), 'canManage' => true]);
     }
     $used = 0;
     $files = listing();
@@ -385,7 +409,7 @@ function comments(string $token, bool $write): never {
     if ($token === '' || !hash_equals($token, $_SERVER['HTTP_X_WATITA_TOKEN'] ?? ''))
         respond(403, ['error' => 'La sesión caducó. Actualiza la página.']);
     $clip = $_POST['clip'] ?? '';
-    $demo = ['assets/velero.mp4', 'assets/cielo.mp4', 'assets/jaguar.mp4', 'assets/taxi.mp4'];
+    $demo = DEMO_CLIPS;
     if (!is_string($clip) || (!in_array($clip, $demo, true) && !preg_match('~\Auploads/[a-f0-9]{64}\.(mp4|webm)\z~', $clip)))
         respond(400, ['error' => 'Video inválido.']);
     if ($write) {
@@ -419,6 +443,7 @@ function comments(string $token, bool $write): never {
     $index = MEDIA_DIR . '/index.html';
     $lock = is_link($index) ? false : @fopen($index, 'c');
     if (!$lock || !flock($lock, $write ? LOCK_EX : LOCK_SH)) respond(503, ['error' => 'El almacenamiento está ocupado.']);
+    if ($write && !protectMediaMetadata()) respond(503, ['error' => 'No se pudo proteger el almacenamiento de comentarios.']);
     $video = __DIR__ . '/../' . $clip;
     if (is_link($video) || !is_file($video)) respond(404, ['error' => 'El video ya no existe.']);
     $path = commentPath($clip);
@@ -473,13 +498,14 @@ function prepareFeed(): array {
     $lockPath = MEDIA_DIR . '/index.html';
     $lock = is_dir(MEDIA_DIR) && !is_link(MEDIA_DIR) && !is_link($lockPath) ? @fopen($lockPath, 'c') : false;
     $locked = $lock && @flock($lock, LOCK_EX);
+    if ($locked) protectMediaMetadata();
     $clips = listing();
     $descriptions = [];
     foreach ($clips as $clip) $descriptions[$clip] = detailsFor($clip);
     $hashtags = $locked ? readHashtagIndex($clips) : buildHashtagIndex($clips);
     $commentCounts = [];
     if (!is_link(MEDIA_DIR) && is_dir(MEDIA_DIR)) {
-        foreach (array_merge($clips, ['assets/velero.mp4', 'assets/cielo.mp4', 'assets/jaguar.mp4', 'assets/taxi.mp4']) as $clip) {
+        foreach (array_merge($clips, DEMO_CLIPS) as $clip) {
             $path = commentPath($clip);
             if (is_link($path) || !is_file($path)) continue;
             $items = json_decode((string) @file_get_contents($path), true);

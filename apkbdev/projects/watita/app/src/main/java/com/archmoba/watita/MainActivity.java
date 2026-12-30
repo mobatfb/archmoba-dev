@@ -92,6 +92,7 @@ public final class MainActivity extends Activity {
         // El selector del sistema concede acceso únicamente a los archivos elegidos.
         settings.setAllowContentAccess(true);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        settings.setSafeBrowsingEnabled(true);
         web.setOverScrollMode(View.OVER_SCROLL_NEVER);
         web.addJavascriptInterface(new ShareBridge(), "WatitaAndroid");
         web.setWebViewClient(new WebViewClient() {
@@ -162,7 +163,12 @@ public final class MainActivity extends Activity {
         if (requestCode != PICK_MEDIA || picker == null) return;
         ValueCallback<Uri[]> callback = picker;
         picker = null;
-        Uri[] selected = WebChromeClient.FileChooserParams.parseResult(resultCode, data);
+        Uri[] selected;
+        try {
+            selected = WebChromeClient.FileChooserParams.parseResult(resultCode, data);
+        } catch (RuntimeException e) {
+            selected = null;
+        }
         if (selected != null) {
             selected = Arrays.stream(selected)
                     .filter(uri -> uri != null && "content".equals(uri.getScheme()))
@@ -210,7 +216,7 @@ public final class MainActivity extends Activity {
         backPending = true;
         web.evaluateJavascript("(function(){return typeof window.watitaBack==='function' && window.watitaBack();})()", result -> {
             backPending = false;
-            if (isFinishing() || isDestroyed() || "true".equals(result)) return;
+            if (isFinishing() || isDestroyed() || web == null || "true".equals(result)) return;
             if (web.canGoBack()) web.goBack();
             else super.onBackPressed();
         });
@@ -231,8 +237,9 @@ public final class MainActivity extends Activity {
         if (pending != null) pending.deny();
         pending = null;
         web.removeJavascriptInterface("WatitaAndroid");
-        ((ViewGroup) web.getParent()).removeView(web);
+        if (web.getParent() instanceof ViewGroup) ((ViewGroup) web.getParent()).removeView(web);
         web.destroy();
+        web = null;
         super.onDestroy();
     }
 }

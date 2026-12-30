@@ -9,7 +9,7 @@
   box-shadow:0 24px 90px #0009;margin:auto;font:500 15px/1.45 system-ui;text-align:left
 }
 #profile::backdrop{background:#040911ba;backdrop-filter:blur(10px)}
-#profile header,#profile .identity,#accounts button,#profile .timeline button,#profile nav{display:flex;align-items:center;gap:12px}
+#profile header,#profile .identity,#profile .timeline button,#profile nav{display:flex;align-items:center;gap:12px}
 #profile header{justify-content:space-between;color:#baff70;font-weight:900;letter-spacing:.1em}
 #profile header small{display:inline-block;font-size:10px;vertical-align:2px;color:#cbffaa;background:#bdff701a;border:1px solid #bdff7038;padding:2px 7px;border-radius:10px}
 #profile h1{font-size:clamp(23px,6vw,28px);letter-spacing:-.04em;margin:12px 0 18px;outline:none}
@@ -20,17 +20,16 @@
 #profile:has(#signIn:not([hidden])) h1,#signIn{text-align:center}
 #signIn>img{display:block;margin:auto;filter:drop-shadow(0 0 20px #b8ff6033)}
 #signIn p{color:#cedbd6;max-width:30ch;margin:15px auto 22px}
-#profile #chooseAccount{background:white;color:#151922;width:100%;display:flex;align-items:center;justify-content:center;gap:10px;padding:14px 6px;border-radius:26px}
 #profile small,#signIn .sub{display:block;color:#a5b6bb;font-weight:450;margin-top:3px;font-size:12px;overflow-wrap:anywhere}
 #profile #storageWarning{color:#ffcf76}
 #signIn .sub{max-width:none;margin:14px auto 4px}
 #profile .avatar{flex:none;display:grid;place-items:center;width:44px;height:44px;border-radius:50%}
-#accounts button,#profile .timeline button{width:100%;text-align:left;padding:12px;margin:8px 0}
-#accounts button span:last-child,#profile .timeline button span:last-child{margin-left:auto;color:#c1d2ce;font-size:22px}
+#profile .timeline button{width:100%;text-align:left;padding:12px;margin:8px 0}
+#profile .timeline button span:last-child{margin-left:auto;color:#c1d2ce;font-size:22px}
 #profile .timeline b{display:grid;place-items:center;border-radius:50%;width:36px;height:36px;background:#ffffff0d}
 #profile .liked{color:#ff587e}
 #profile .posted{color:#baff70}
-@media(max-width:365px){#profile{padding:14px}#accounts button{padding:9px;gap:8px}}
+@media(max-width:365px){#profile{padding:14px}}
 
 #profile:not(.fullProfile) :is(#profileHeading,#logout,#closeProfile svg),
 #profile.fullProfile header>span,#profile.fullProfile #closeProfile span{display:none}
@@ -242,3 +241,6 @@
 #clipPreview #clipActions #previewLike,#clipPreview #clipActions #previewComment{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;height:auto;min-height:56px;padding:7px 0;border-radius:24px;font:700 12px/1 system-ui;font-variant-numeric:tabular-nums}
 #clipPreview #clipActions #previewLike .heart{font-size:24px}
 @media(max-height:520px){#clipPreview #clipActions{gap:5px;bottom:calc(12px + env(safe-area-inset-bottom,0px))}#clipPreview #clipActions button{width:37px;height:37px}#clipPreview #clipActions #previewLike,#clipPreview #clipActions #previewComment{min-height:44px;padding:4px 0}}
+
+#editClipCount{text-align:right;color:#b6c4c1;font-size:12px;margin-top:-8px}
+#clipActionDialog[data-mode="delete"] #confirmClipAction{background:#db3352;color:white}

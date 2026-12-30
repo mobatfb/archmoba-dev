@@ -9,9 +9,8 @@ android {
         applicationId 'com.archmoba.watita'
         minSdk 26
         targetSdk 33
-        versionCode 5
-        versionName '0.2.3'
-        resValue 'string', 'app_version', "Versión ${versionName}"
+        versionCode 6
+        versionName '0.2.4'
     }
 
     compileOptions {
