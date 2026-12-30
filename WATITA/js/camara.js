@@ -124,10 +124,6 @@ export function setupCamera({ profiles, onOpen, onClose, token: publishToken }) 
     if (phase !== 'feed' || document.hidden) return;
     handsFree = true;
     openCamera();
-    if (!panel.hidden && panel.animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      panel.animate([{transform:'translateY(100%)'},{transform:'translateY(0)'}],
-        {duration:180,easing:'cubic-bezier(.2,.75,.3,1)'});
-    }
   }
   async function openCamera() {
     if (phase === 'feed') onOpen();
@@ -162,7 +158,7 @@ export function setupCamera({ profiles, onOpen, onClose, token: publishToken }) 
         fail('Este navegador no permite grabar video. Prueba con otro navegador.');
         return;
       }
-      setPhase('ready', 'Mantén pulsado para grabar · Máx. 10 s');
+      setPhase('ready', handsFree ? '' : 'Mantén pulsado para grabar · Máx. 10 s');
       if (handsFree || (pointer !== null && pressReady)) start();
     } catch (e) {
       if (token !== session) return;
@@ -347,6 +343,10 @@ export function setupCamera({ profiles, onOpen, onClose, token: publishToken }) 
       started = performance.now();
       limitTimer = setTimeout(finish, LIMIT);
       setPhase('recording', handsFree ? 'Toca el botón rojo para detener' : '');
+      if (handsFree && panel.animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        panel.animate([{transform:'translateY(100%)'},{transform:'translateY(0)'}],
+          {duration:180,easing:'cubic-bezier(.2,.75,.3,1)'});
+      }
       tick();
     } catch {
       fail('No se pudo iniciar la grabación en este dispositivo.');

@@ -659,7 +659,7 @@
   const player = video.parentElement;
   const cue = document.getElementById('swipeCue');
   const holdDelay = 250, tapTolerance = 14;
-  const swipeLabels = { left: '← Siguiente', right: 'Anterior →', up: '↑ Grabar', down: '↓ Actualizar' };
+  const dragFrames = watitaDragPreview(player, document.getElementById('clipStill'), true);
   let press = null, refreshing = false;
   function cancelPress() {
     if (press) clearTimeout(press.timer);
@@ -700,7 +700,7 @@
     const reload = () => window.location.reload();
     Promise.all([effect, Promise.race([saved, new Promise(resolve => setTimeout(resolve, 700))]).catch(() => {})]).then(reload, reload);
   }
-  function runSwipe(dir, index) {
+  function runSwipe(dir, index, fraction = 0) {
     if (dir === 'down') {
       refreshPage();
     } else if (dir === 'up') {
@@ -714,7 +714,7 @@
       if (target === position && !video.error) return;
       failed = 0;
       clearWave();
-      load(target, dir);
+      load(target, dir, fraction);
     }
   }
   player.addEventListener('pointerdown', event => {
@@ -747,16 +747,31 @@
   player.addEventListener('pointermove', event => {
     if (!press || press.pointerId !== event.pointerId) return;
     const swipe = readSwipe(press, event);
-    cue.hidden = !swipe;
-    if (!swipe) return;
-    let label = swipeLabels[swipe.dir];
-    if (swipe.ready && swipe.dir === 'up') label = '↑ Suelta para grabar';
-    if (swipe.ready && swipe.dir === 'down') label = '↓ Suelta para actualizar';
-    if (cue.textContent !== label) cue.textContent = label;
-    cue.dataset.state = swipe.ready ? (swipe.dir === 'up' ? 'record' : 'ready') : 'drag';
+    cue.hidden = swipe?.dir !== 'down';
+    if (swipe?.dir === 'down') {
+      cue.textContent = swipe.ready ? '↓ Suelta para actualizar' : '↓ Actualizar';
+      cue.dataset.state = swipe.ready ? 'ready' : 'drag';
+    }
+    if (swipe && ['left','right'].includes(swipe.dir) && !pendingClip && press.index === position) {
+      const target = order[press.index + (swipe.dir === 'left' ? 1 : -1)];
+      if (target) {
+        if (!press.dragPaused && !video.paused) { press.dragPaused = true; video.pause(); }
+        clearTimeout(warmTimer);
+        feedSlide.cancel();
+        dragFrames.show(video, mediaUrl(target), event.clientX - press.clientX);
+        return;
+      }
+    }
+    dragFrames.reset();
   });
   function releaseHold() {
+    const paused = press?.dragPaused;
+    dragFrames.reset();
     cancelPress();
+    if (paused) {
+      if (document.hidden) resumeOnReturn = true;
+      else play();
+    }
     if (heldBy === null) return;
     heldBy = null;
     video.classList.remove('held');
@@ -770,12 +785,22 @@
       if (event.pointerId === heldBy) { releaseHold(); return; }
       if (!press || event.pointerId !== press.pointerId) return;
       const point = press;
+      const swipe = name === 'pointerup' ? readSwipe(point, event) : null;
+      const valid = swipe?.ready && !cameraActive && !document.hidden;
+      const lateral = valid && ['left','right'].includes(swipe.dir) && point.index + (swipe.dir === 'left' ? 1 : -1) >= 0;
+      const fraction = lateral ? dragFrames.fraction() : 0;
       cancelPress();
-      if (name !== 'pointerup' || cameraActive || document.hidden) return;
-      const swipe = readSwipe(point, event);
-      if (swipe?.ready) runSwipe(swipe.dir, point.index);
-      else if (point.canReact && !point.dragged && event.timeStamp - point.start < holdDelay) {
-        addLike(point.clip, point.clientX, point.clientY);
+      if (!lateral || !fraction) dragFrames.reset();
+      if (valid) {
+        if (point.dragPaused && !lateral && swipe.dir === 'up') play();
+        runSwipe(swipe.dir, point.index, fraction);
+      } else {
+        if (point.dragPaused) {
+          if (document.hidden) resumeOnReturn = true;
+          else play();
+        }
+        if (name === 'pointerup' && point.canReact && !point.dragged && event.timeStamp - point.start < holdDelay)
+          addLike(point.clip, point.clientX, point.clientY);
       }
     });
   }
@@ -922,7 +947,8 @@
     video.removeAttribute('aria-hidden');
     player.classList.remove('starting');
     feedActions.hidden = false;
-    feedSlide.start(video, still, request.direction, true);
+    dragFrames.reset();
+    feedSlide.start(video, still, request.direction, true, request.fraction);
     current = clips.indexOf(request.clip);
     showDescription(request.clip);
     failed = 0;
@@ -937,9 +963,11 @@
     views.bind(document.getElementById('feedViews'), request.clip);
     views.record(request.clip);
     preload();
+    for (const neighbor of [order[position+1],order[position-1]]) if(neighbor) watitaFirstFrames.get(mediaUrl(neighbor));
     warmNext();
   }
-  function load(index, direction = '') {
+  function load(index, direction = '', fraction = 0) {
+    if (!fraction) dragFrames.reset();
     if (unavailableShared) {
       unavailableShared = false;
       try { const url = new URL(location.href); url.searchParams.delete('clip'); history.replaceState(history.state,'',url.href); } catch {}
@@ -959,7 +987,7 @@
     message.hidden = true;
     prepare(standby, clip, 'auto');
     standby.loop = false; // Cada vuelta se reinicia explícitamente para contarla.
-    pendingClip = { media: standby, clip, direction };
+    pendingClip = { media: standby, clip, direction, fraction };
     if (document.hidden) resumeOnReturn = true;
     play();
   }
@@ -1003,6 +1031,7 @@
     });
   }
   function skipFailed() {
+    dragFrames.reset();
     if (sharedLoopClip && (pendingClip?.clip === sharedLoopClip || clips[current] === sharedLoopClip)) {
       cancelPending();
       failed = clips.length;
@@ -1076,7 +1105,7 @@
   } else load(0);
 
   // La cámara mantiene el mismo video y la posición de lectura del reproductor.
-  const cameraReady = import('./camara.js?v=16').then(({ setupCamera }) => {
+  const cameraReady = import('./camara.js?v=17').then(({ setupCamera }) => {
     const status = document.getElementById('publishStatus');
     let wasPlaying = false, toastTimer;
     return setupCamera({

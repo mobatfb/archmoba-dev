@@ -275,6 +275,8 @@ function setupProfiles(clips, feed) {
   let viewedClip = '', viewedTab = 0, previewList = [], previewIndex = 0, previewName = '', previewContext = '', previewGeneration = 0;
   const previewStill = byId('previewStill');
   const previewSlide = watitaSlide();
+  const dragFrames = watitaDragPreview(viewer, previewStill);
+  let previewDragFraction = 0;
   let previewSlideDirection = '';
   let previewViewPending = false;
   const previewHearts = byId('previewHearts'), previewWaves = byId('previewWaves');
@@ -313,6 +315,7 @@ function setupProfiles(clips, feed) {
     previewList = sequence.slice();
     previewIndex = index;
     previewSlide.cancel();
+    dragFrames.reset();
     previewStill.hidden = true;
     soundOff(feed.isMuted());
     if (!viewer.open) viewer.showModal();
@@ -372,8 +375,10 @@ function setupProfiles(clips, feed) {
     enter();
     byId('loginReason').textContent = 'Inicia sesión para dar Me gusta.';
   }
-  function displayClip(clip, direction = '') {
+  function displayClip(clip, direction = '', fraction = 0) {
     previewSlideDirection = direction;
+    previewDragFraction = fraction;
+    if (!fraction) dragFrames.reset();
     cancelPreviewPress();
     heldPointer = null;
     previewReturn = false;
@@ -394,16 +399,17 @@ function setupProfiles(clips, feed) {
     notice.textContent = 'Cargando…';
     feed.showPublisher(byId('previewInfo'), clip, tag => openSearch(tag), () => openAuthor(clip));
     movie.src = feed.mediaUrl(clip);
+    for (const neighbor of [previewList[previewIndex+1],previewList[previewIndex-1]]) if(neighbor) watitaFirstFrames.get(feed.mediaUrl(neighbor));
     playClip();
   }
-  function movePreview(step) {
+  function movePreview(step, fraction = 0) {
     let next = previewIndex + step;
     while (next >= 0 && next < previewList.length && !clips.includes(previewList[next])) next += step;
     if (next < 0 || next >= previewList.length) return;
     previewSlide.cancel();
     holdPreviewFrame();
     previewIndex = next;
-    displayClip(previewList[next], step > 0 ? 'left' : 'right');
+    displayClip(previewList[next], step > 0 ? 'left' : 'right', fraction);
   }
   movie.onplaying = () => {
     notice.textContent = '';
@@ -416,7 +422,8 @@ function setupProfiles(clips, feed) {
           if (previewSlideDirection) {
             const direction = previewSlideDirection;
             previewSlideDirection = '';
-            previewSlide.start(movie, previewStill, direction);
+            dragFrames.reset();
+            previewSlide.start(movie, previewStill, direction, false, previewDragFraction);
           } else if (!previewSlide.active()) previewStill.hidden = true;
         }
         if (previewViewPending) { previewViewPending = false; feed.recordView(viewedClip); }
@@ -432,7 +439,7 @@ function setupProfiles(clips, feed) {
     movie.currentTime = 0;
     if (!previewBlocked()) playClip();
   };
-  movie.onerror = () => { if (viewer.open) notice.textContent = 'No se pudo reproducir este video.'; };
+  movie.onerror = () => { dragFrames.reset(); if (viewer.open) notice.textContent = 'No se pudo reproducir este video.'; };
   function cancelPreviewPress() {
     if (swipeStart) clearTimeout(swipeStart.timer);
     swipeStart = null;
@@ -451,7 +458,10 @@ function setupProfiles(clips, feed) {
     previewWaves.append(ring);
   }
   function releasePreviewHold() {
+    const paused = swipeStart?.dragPaused;
+    dragFrames.reset();
     cancelPreviewPress();
+    if (paused) { if (document.hidden) previewReturn = true; else if (!previewBlocked()) playClip(); }
     if (heldPointer === null) return;
     heldPointer = null;
     if (document.hidden) previewReturn = true;
@@ -482,7 +492,17 @@ function setupProfiles(clips, feed) {
     return {dx,dy};
   }
   movie.addEventListener('pointermove', event => {
-    if (swipeStart?.id === event.pointerId) trackPreviewDrag(swipeStart,event);
+    if (swipeStart?.id !== event.pointerId) return;
+    const {dx,dy} = trackPreviewDrag(swipeStart,event);
+    const step = dx < 0 ? 1 : -1;
+    let next = previewIndex + step;
+    while (next >= 0 && next < previewList.length && !clips.includes(previewList[next])) next += step;
+    const target = previewList[next];
+    if (target && Math.abs(dx)>tapTolerance && Math.abs(dx)>=Math.abs(dy)*1.35) {
+      if (!swipeStart.dragPaused && !movie.paused) { swipeStart.dragPaused = true; movie.pause(); }
+      previewSlide.cancel();
+      dragFrames.show(movie,feed.mediaUrl(target),dx);
+    } else dragFrames.reset();
   });
   for (const type of ['pointerup','pointercancel','lostpointercapture']) {
     movie.addEventListener(type, event => {
@@ -490,10 +510,18 @@ function setupProfiles(clips, feed) {
       if (swipeStart?.id !== event.pointerId) return;
       const point = swipeStart, {dx,dy} = trackPreviewDrag(point,event);
       cancelPreviewPress();
-      if (type !== 'pointerup' || previewBlocked() || point.generation !== previewGeneration) return;
-      if (Math.abs(dx) >= Math.max(48,Math.min(76,viewer.clientWidth*.15)) && Math.abs(dx) >= Math.abs(dy)*1.35) {
-        movePreview(dx < 0 ? 1 : -1);
-      } else if (!point.dragged && event.timeStamp - point.start < holdDelay) {
+      const valid = type === 'pointerup' && !previewBlocked() && point.generation === previewGeneration;
+      const step = dx < 0 ? 1 : -1;
+      let next = previewIndex + step;
+      while (next >= 0 && next < previewList.length && !clips.includes(previewList[next])) next += step;
+      if (valid && previewList[next] && Math.abs(dx) >= Math.max(48,Math.min(76,viewer.clientWidth*.15)) && Math.abs(dx) >= Math.abs(dy)*1.35) {
+        movePreview(step,dragFrames.fraction());
+        return;
+      }
+      dragFrames.reset();
+      if (point.dragPaused) { if(document.hidden) previewReturn=true; else if(!previewBlocked()) playClip(); }
+      if (!valid) return;
+      if (!point.dragged && event.timeStamp - point.start < holdDelay) {
         if (movie.paused || movie.readyState < 2) { if (!movie.error) playClip(); }
         else if (!movie.ended && !movie.error) reactToPreview(point.x,point.y);
       }
@@ -512,6 +540,7 @@ function setupProfiles(clips, feed) {
     }
   });
   function leaveClip() {
+    dragFrames.reset();
     previewSlide.cancel();
     previewSlideDirection = '';
     ++previewGeneration;
