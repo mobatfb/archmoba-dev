@@ -199,7 +199,7 @@ export function setupTrim({open, cancel, accept}) {
     enable(false);
     say('Preparando recorte…');
     try {
-      const { recortar } = await import('./convertir.js?v=3');
+      const { recortar } = await import('./convertir.js?v=4');
       if (signal.aborted) return;
       const blob = await recortar(file, a, n, signal, ratio => {
         if (!signal.aborted) say('Recortando · ' + Math.floor(ratio * 100) + ' %');

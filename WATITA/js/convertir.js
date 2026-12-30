@@ -58,13 +58,13 @@ async function encode(file, start, length, signal, progress, margin, requiredFor
         input, output, tags: {}, showWarnings: false,
         trim: {start:Math.max(0.000001, start), end: start + length - margin - (length > 5 && audio && !mp4 ? .025 : 0)},
         video: track => track !== video ? {discard:true} : {
-          codec: mp4 ? 'avc' : 'vp8', bitrate: 2400000, frameRate: 30,
+          codec: mp4 ? 'avc' : 'vp8', bitrate: 1600000, frameRate: 30,
           width: even(video.displayWidth), height: even(video.displayHeight),
           fit:'contain', allowRotationMetadata:false, forceTranscode:true
         },
         audio: track => track !== audio ? {discard:true} : {
           codec: mp4 ? 'aac' : 'opus', sampleRate:48000,
-          numberOfChannels:Math.min(2, audio.numberOfChannels), bitrate:128000, forceTranscode:true
+          numberOfChannels:Math.min(2, audio.numberOfChannels), bitrate:96000, forceTranscode:true
         }
       }); } catch (error) {
         signal.throwIfAborted();

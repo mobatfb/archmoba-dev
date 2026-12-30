@@ -1,10 +1,13 @@
 # WATITA
 
-Red social experimental de vídeos breves. La web es la fuente de la interfaz; la APK Android abre el cliente publicado mediante WebView.
+Red social experimental de videos breves. La APK Android abre el cliente web publicado mediante WebView.
 
-- Grabación y recorte de galería: de 5 a 10 segundos. Los vídeos de demostración se conservan.
-- Publicaciones: descripción de hasta 100 caracteres y cinco hashtags, miniatura y metadatos. El archivo y los comentarios se conservan en el hosting.
-- Navegación: inicio, perfil, favoritos, búsqueda y enlaces compartidos.
-- Autenticación: OTP **de demostración**. No verifica realmente la propiedad del correo. Los favoritos y la actividad local dependen del navegador/dispositivo; la edición y eliminación verifican la clave de propiedad de la publicación. No utilizar esta demo como autenticación de producción.
-- El actualizador protegido `update.php` consume el manifiesto `version.json` de GitHub o consulta la API. No incluye `respaldo/`, ni datos de usuarios, ni archivos de almacenamiento.
-- La APK se construye en el proyecto `apkbdev/projects/watita/`. Una actualización instalada debe tener la misma firma Android.
+- Cámara: 3–10 segundos, objetivo de 1,25 Mbps. Galería: 5–10 segundos, recorte y compresión WebCodecs de 1280 px, 1,6 Mbps de video y 96 kbps de audio.
+- Publicaciones: descripción de hasta 100 caracteres y cinco hashtags, miniatura, metadatos y comentarios en hosting.
+- Descubrimiento: inicio único automático que pondera hashtags de los likes y conserva aleatoriedad; búsqueda de videos, usuarios y hashtags populares; recuperación del último video.
+- Interacciones: seguidores, respuestas a comentarios, favoritos, notificaciones dentro de la aplicación, likes acumulativos guardados en el servidor. Los contadores locales históricos no se importan.
+- Bloqueos: filtran perfiles y publicaciones dentro de WATITA; un bloqueo no revoca enlaces directos de archivos públicos.
+- Moderación: denuncias y cuarentena reversible de publicaciones mediante admin.php, separado del acceso demo. Configurar WATITA_ADMIN_PASSWORD_HASH en el entorno privado de PHP con un hash de password_hash de una contraseña administrativa robusta. Sin ese valor, el panel está deshabilitado. No guardar credenciales en GitHub.
+- Autenticación OTP de demostración: no verifica la propiedad del correo. No usar esta demo en producción. Las claves de gestión de publicaciones antiguas se conservan en el navegador; al sincronizar el perfil se vincula el identificador público con la cuenta.
+- Los datos sociales se guardan en un JSON privado protegido por bloqueo y escritura atómica. Es una solución para etapa de pruebas; para crecimiento conviene una base de datos indexada y notificaciones push.
+- El actualizador protegido update.php consume version.json. No incluye respaldo ni datos de usuarios. La actualización web no requiere recompilar la APK.

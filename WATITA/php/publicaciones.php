@@ -369,6 +369,7 @@ function publish(string $token): never {
         $url = 'uploads/' . $name;
     }
     if (is_link($dest)) respond(409, ['error' => 'No se pudo guardar la toma.']);
+    if (socialStore(static fn(&$s)=>isset($s['hidden'][$url]))) respond(403,['error'=>'El video fue retirado por moderación.']);
     if (is_file($dest)) {
         if (!$existingOwner($digest) || hash_file('sha256', $dest) !== $contentDigest)
             respond(409, ['error' => 'La toma ya existe con otra versión. Vuelve a grabarla o seleccionarla.']);

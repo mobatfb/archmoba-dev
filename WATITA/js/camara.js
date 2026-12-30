@@ -138,8 +138,8 @@ export function setupCamera({ profiles, onOpen, onClose, token: publishToken }) 
     }
     try {
       const source = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 },
-          height: { ideal: 720 }, frameRate: { ideal: 30, max: 30 } },
+        video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280, max: 1280 },
+          height: { ideal: 720, max: 1280 }, frameRate: { ideal: 30, max: 30 } },
         audio: false
       });
       if (token !== session || document.hidden) {
@@ -459,7 +459,7 @@ export function setupCamera({ profiles, onOpen, onClose, token: publishToken }) 
   picker.addEventListener('change', () => { choosingFile = false; }, true);
   picker.addEventListener('cancel', () => { choosingFile = false; });
   shutter.hidden = false;
-  const editorReady = import('./recorte.js?v=3').then(({ setupTrim }) => {
+  const editorReady = import('./recorte.js?v=4').then(({ setupTrim }) => {
     editor = setupTrim({
       open() {
         if (managedEdit) return true;

@@ -20,6 +20,7 @@ function registerView(string $token): never {
     $clip = $_POST['clip'] ?? '';
     if (!is_string($clip) || (!in_array($clip, DEMO_CLIPS, true) && !preg_match('~\Auploads/[a-f0-9]{64}\.(mp4|webm)\z~', $clip)))
         respond(400, ['error' => 'Video inválido.']);
+    if (!socialStore(static fn(&$s)=>socialPermits($s,$clip,demoAccount()['id']??''))) respond(404,['error'=>'Video no disponible.']);
     if (is_link(MEDIA_DIR) || (!is_dir(MEDIA_DIR) && !@mkdir(MEDIA_DIR, 0755) && !is_dir(MEDIA_DIR)))
         respond(503, ['error' => 'Almacenamiento no disponible.']);
     $lockPath = MEDIA_DIR . '/index.html';

@@ -364,8 +364,8 @@
     authorClips(clip) {
       const details = displayDetails(clip), local = profiles.localClipsFor(clip);
       const authorId = details?.authorId;
-      return clips.filter(item => local.includes(item) ||
-        (authorId && displayDetails(item)?.authorId === authorId) || item === clip);
+      return clips.filter(item => !social.state.hidden?.includes(item) && (local.includes(item) ||
+        (authorId && displayDetails(item)?.authorId === authorId) || item === clip));
     },
     updateClip(clip, details) {
       const wasVersion = descriptions[clip]?.version || '';
@@ -1043,7 +1043,7 @@
   else load(0);
 
   // La cámara mantiene el mismo video y la posición de lectura del reproductor.
-  const cameraReady = import('./camara.js?v=18').then(({ setupCamera }) => {
+  const cameraReady = import('./camara.js?v=19').then(({ setupCamera }) => {
     const status = document.getElementById('publishStatus');
     let wasPlaying = false, toastTimer;
     return setupCamera({
