@@ -188,6 +188,7 @@ function setupProfiles(clips, feed) {
     items.className = tab === 2 ? 'timeline' : 'tiles';
     if (tab === 2) items.append(node('h2','Actividad reciente'));
     const list = lists[tab];
+    const sequence = list.map(item => tab === 2 ? item.clip : item);
     if (!list.length) {
       items.append(node('p', ['Tus videos publicados aparecerán aquí.', 'Los videos que te gusten aparecerán aquí.',
         'Aquí verás tus publicaciones y los Me gusta que des.'][tab], 'empty'));
@@ -201,8 +202,9 @@ function setupProfiles(clips, feed) {
       const end = Math.min(offset + 9, list.length);
       for (; offset < end; offset++) {
         const entry = list[offset], clip = tab === 2 ? entry.clip : entry;
+        const index = offset;
         const button = node('button');
-        button.onclick = () => showClip(clip, tab);
+        button.onclick = () => showClip(clip, tab, '', sequence, index);
         if (tab === 2) {
           const post = entry.kind === 'post';
           const action = entry.kind === 'received' && valid(entry.actor)
@@ -228,7 +230,9 @@ function setupProfiles(clips, feed) {
   const nameOf = id => data[id]?.name || people[id][0];
   const viewer = byId('clipPreview'), movie = viewer.querySelector('video');
   const notice = viewer.querySelector(':scope > p');
-  let viewedClip = '', viewedTab = 0;
+  let viewedClip = '', viewedTab = 0, previewList = [], previewIndex = 0, previewName = '', previewGeneration = 0;
+  const previewStill = byId('previewStill');
+  let swipeStart = null, ignoreMovieClick = false;
   const actionDialog = byId('clipActionDialog'), actionForm = byId('clipActionForm');
   const actionTitle = byId('clipActionTitle'), actionMessage = byId('clipActionMessage');
   const clipDescription = byId('editClipDescription'), shareLink = byId('shareClipLink');
@@ -252,12 +256,32 @@ function setupProfiles(clips, feed) {
         ? 'Toca para reproducir' : 'No se pudo reproducir este video.';
     }
   }
-  function showClip(clip, tab, publicName = '') {
-    viewedClip = clip;
+  function showClip(clip, tab, publicName = '', sequence = [clip], index = 0) {
     viewedTab = tab;
+    previewName = publicName;
+    previewList = sequence.slice();
+    previewIndex = index;
+    previewStill.hidden = true;
+    soundOff(feed.isMuted());
+    if (!viewer.open) viewer.showModal();
+    displayClip(clip);
+  }
+  function holdPreviewFrame() {
+    if (!previewStill.hidden || movie.readyState < 2 || !movie.videoWidth) return;
+    try {
+      const scale = Math.min(1, 1280 / Math.max(movie.videoWidth, movie.videoHeight));
+      previewStill.width = Math.max(1, Math.round(movie.videoWidth * scale));
+      previewStill.height = Math.max(1, Math.round(movie.videoHeight * scale));
+      previewStill.getContext('2d').drawImage(movie, 0, 0, previewStill.width, previewStill.height);
+      previewStill.hidden = false;
+    } catch { /* El visor continúa si el navegador no permite capturar el fotograma. */ }
+  }
+  function displayClip(clip) {
+    ++previewGeneration;
+    viewedClip = clip;
     const own = !!current && historyFor(current).videos.includes(clip);
     byId('editClip').hidden = byId('deleteClip').hidden = !own;
-    byId('clipTitle').textContent = publicName ? 'Videos de ' + publicName : ['Videos de ', 'Favoritos de ', 'Actividad de '][tab] + nameOf(current);
+    byId('clipTitle').textContent = previewName ? 'Videos de ' + previewName : ['Videos de ', 'Favoritos de ', 'Actividad de '][viewedTab] + nameOf(current);
     notice.textContent = 'Cargando…';
     feed.showPublisher(byId('previewInfo'), clip, tag => {
       leaveClip();
@@ -265,18 +289,53 @@ function setupProfiles(clips, feed) {
       close();
       feed.filterTag(tag);
     }, () => openAuthor(clip));
-    soundOff(feed.isMuted());
     movie.src = clip;
-    viewer.showModal();
     playClip();
   }
-  movie.onplaying = () => { notice.textContent = ''; };
+  function movePreview(step) {
+    const next = previewIndex + step;
+    if (next < 0 || next >= previewList.length) return;
+    holdPreviewFrame();
+    previewIndex = next;
+    displayClip(previewList[next]);
+  }
+  movie.onplaying = () => {
+    notice.textContent = '';
+    const generation = previewGeneration;
+    const reveal = () => {
+      if (generation === previewGeneration && viewer.open && !movie.paused && movie.readyState >= 2) previewStill.hidden = true;
+    };
+    if (movie.requestVideoFrameCallback) movie.requestVideoFrameCallback(reveal);
+    else requestAnimationFrame(() => requestAnimationFrame(reveal));
+    setTimeout(reveal, 500);
+  };
   movie.onerror = () => { if (viewer.open) notice.textContent = 'No se pudo reproducir este video.'; };
   movie.onclick = () => {
+    if (ignoreMovieClick) { ignoreMovieClick = false; return; }
     if (movie.paused) playClip();
     else { movie.pause(); notice.textContent = 'Toca para continuar'; }
   };
+  movie.addEventListener('pointerdown', event => {
+    if (!event.isPrimary || event.button !== 0 || actionDialog.open) return;
+    swipeStart = { id:event.pointerId, x:event.clientX, y:event.clientY };
+    movie.setPointerCapture(event.pointerId);
+  });
+  movie.addEventListener('pointerup', event => {
+    if (!swipeStart || swipeStart.id !== event.pointerId) return;
+    const dx = event.clientX - swipeStart.x, dy = event.clientY - swipeStart.y;
+    swipeStart = null;
+    if (Math.abs(dx) < 50 || Math.abs(dx) <= Math.abs(dy) * 1.25) return;
+    ignoreMovieClick = true;
+    setTimeout(() => { ignoreMovieClick = false; }, 500);
+    movePreview(dx < 0 ? 1 : -1);
+  });
+  for (const eventName of ['pointercancel', 'lostpointercapture']) {
+    movie.addEventListener(eventName, event => { if (swipeStart?.id === event.pointerId) swipeStart = null; });
+  }
   function leaveClip() {
+    ++previewGeneration;
+    previewStill.hidden = true;
+    swipeStart = null;
     if (actionDialog.open) actionDialog.close();
     movie.pause();
     movie.removeAttribute('src');
@@ -468,12 +527,12 @@ function setupProfiles(clips, feed) {
     const list = feed.authorClips(clip), grid = byId('authorVideos');
     byId('authorCount').textContent = list.length + (list.length === 1 ? ' video' : ' videos');
     grid.replaceChildren();
-    for (const item of list) {
+    for (const [index, item] of list.entries()) {
       const button = node('button');
       button.type = 'button';
       button.setAttribute('aria-label', 'Ver video de ' + name);
       button.append(thumbnail(item));
-      button.onclick = () => showClip(item, 0, name);
+      button.onclick = () => showClip(item, 0, name, list, index);
       grid.append(button);
     }
     if (!authorProfile.open) authorProfile.showModal();

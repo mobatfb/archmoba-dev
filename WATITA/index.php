@@ -147,7 +147,7 @@ html,body{overscroll-behavior:none}
 #filterBadge b{font-size:20px;line-height:1}
 </style>
 <link rel="stylesheet" href="assets/camara.css?v=5">
-<link rel="stylesheet" href="assets/perfil.css?v=15">
+<link rel="stylesheet" href="assets/perfil.css?v=16">
 <link rel="stylesheet" href="assets/recorte.css?v=2">
 </head>
 <body>
@@ -221,6 +221,7 @@ html,body{overscroll-behavior:none}
 </dialog>
 <dialog id="clipPreview" aria-labelledby="clipTitle">
   <video playsinline loop muted disablepictureinpicture poster="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"></video>
+  <canvas id="previewStill" hidden aria-hidden="true"></canvas>
   <header>
     <button id="backToProfile" aria-label="Volver al perfil" autofocus><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m11 5-7 7 7 7M4 12h16"/></svg></button>
     <strong id="clipTitle"></strong>
@@ -293,7 +294,7 @@ html,body{overscroll-behavior:none}
   </section>
   <small id="storageWarning" hidden>Sin almacenamiento disponible. Este perfil solo durará hasta que recargues.</small>
 </dialog>
-<script src="js/perfil.js?v=15"></script>
+<script src="js/perfil.js?v=16"></script>
 <script>
 (() => {
   const logo = document.querySelector('.brand img');

@@ -160,3 +160,8 @@
 
 #feedInfo .publisherAvatar,#clipPreview #previewInfo .publisherAvatar{width:40px;height:40px;padding:0;border:0;border-radius:50%;background:#a7ed85;color:#102218;font:800 14px/1 system-ui;backdrop-filter:none}
 #feedInfo .publisherName,#clipPreview #previewInfo .publisherName{width:auto;height:auto;max-width:100%;padding:0;border:0;border-radius:0;background:transparent;color:white;font:700 14px/1.35 system-ui;text-align:left;text-shadow:0 1px 4px #000;overflow-wrap:anywhere;backdrop-filter:none}
+
+#clipPreview video{touch-action:pan-y}
+#clipPreview #previewStill{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none}
+#clipPreview #previewInfo .publisherText{text-align:left}
+#clipPreview #previewInfo .publisherName{display:block;text-align:left;justify-self:start;place-items:unset}
