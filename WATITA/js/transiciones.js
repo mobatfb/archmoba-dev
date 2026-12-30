@@ -96,7 +96,7 @@ const watitaFirstFrames = (() => {
     }
     for (const job of [...jobs.values()]) job.cancel?.();
   }
-  return {get,snapshot,cancelPending};
+  return {get,snapshot,cancelPending,clear() { cancelPending(); cache.clear(); }};
 })();
 function watitaDragPreview(host, anchor, centered=false) {
   let layer, oldPanel, newPanel, oldCanvas, newCanvas, target = '', frame = null, distance = 0, generation = 0, painted = null;

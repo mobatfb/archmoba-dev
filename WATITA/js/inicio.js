@@ -182,7 +182,7 @@
     refresh();
   }
 
-  const social=setupWatitaSocial(initial.social,initial.token,initial.account);
+  const social=setupWatitaSocial(initial.social,initial.token,initial.account,initial.published);
   const clips = [
     ...initial.published,
     'assets/velero.mp4', 'assets/cielo.mp4', 'assets/jaguar.mp4', 'assets/taxi.mp4'
@@ -217,6 +217,13 @@
     }
   }
   reindexClip('assets/velero.mp4', descriptions['assets/velero.mp4']);
+  let indexedHidden = new Set(social.state.hidden || []);
+  social.onChange(state => {
+    const hidden = new Set(state.hidden || []);
+    for (const id of hidden) if (!indexedHidden.has(id)) reindexClip(id, null);
+    for (const id of indexedHidden) if (!hidden.has(id) && descriptions[id]) reindexClip(id, descriptions[id]);
+    indexedHidden = hidden;
+  });
   function normalizeSearch(value) {
     return String(value || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim();
   }
@@ -408,7 +415,7 @@
   function refreshFeedActions(clip) {
     renderCommentCount(clip);
     const own = profiles.canManage(clip);
-    document.getElementById('feedReportClip').hidden=own||!clip?.startsWith('uploads/');
+    document.getElementById('feedReportClip').hidden = own || (social.account && descriptions[clip]?.authorId === social.account) || !clip?.startsWith('uploads/');
     document.getElementById('feedEditClip').hidden = !own;
     document.getElementById('feedDeleteClip').hidden = !own;
   }
@@ -533,30 +540,80 @@
   function validCount(value) {
     return Number.isSafeInteger(value) && value >= 0 ? value : 0;
   }
-  async function saveLikes(id){
-    const state=likes.get(id);if(!state)return;clearTimeout(state.timer);state.timer=null;if(state.busy)return;
-    if(state.pending&&state.actor)while(state.pending>0){const amount=Math.min(100,state.pending);state.pending-=amount;state.queue.push({amount,actor:state.actor,batch:social.randomBatch()});}
-    const entry=state.queue[0];if(!entry||entry.actor!==social.account){renderLikes(id);return;}
-    state.busy=true;
-    try{const result=await social.request('social_like',{clip:id,amount:entry.amount,batch:entry.batch},entry.actor,true);
-      if(state.queue[0]===entry&&social.account===entry.actor){state.queue.shift();state.total=Number(result.total)+state.pending+state.queue.reduce((n,e)=>n+e.amount,0);}
-    }catch{if(state.queue[0]===entry)state.timer=setTimeout(()=>saveLikes(id),5000);}
-    finally{state.busy=false;renderLikes(id);}
-    if(state.queue.length&&state.timer===null)saveLikes(id);
+  function clearLikes(state) {
+    clearTimeout(state.timer);
+    state.timer = null;
+    state.pending = 0;
+    state.queue = [];
+    state.actor = '';
   }
-  function discardLikes(id){const state=likes.get(id);if(state)clearTimeout(state.timer);likes.delete(id);}
-  function flushLikes(){for(const [id,state] of likes)if(state.pending||state.queue.length)saveLikes(id);}
+  async function saveLikes(id) {
+    const state = likes.get(id);
+    if (!state) return;
+    clearTimeout(state.timer);
+    state.timer = null;
+    if (state.busy) return state.busy;
+    while (state.pending && state.actor) {
+      const amount = Math.min(100, state.pending);
+      state.pending -= amount;
+      state.queue.push({amount, actor:state.actor, batch:social.randomBatch(), retries:0});
+    }
+    const entry = state.queue[0];
+    if (!entry || entry.actor !== social.account) return;
+    state.busy = social.request('social_like', {clip:id, amount:entry.amount, batch:entry.batch}, entry.actor, true)
+      .then(result => {
+        if (state.queue[0] !== entry || entry.actor !== social.account) return;
+        state.queue.shift();
+        state.total = validCount(result.total) + state.pending + state.queue.reduce((sum, e) => sum + e.amount, 0);
+      }).catch(error => {
+        if (state.queue[0] !== entry) return;
+        const temporary = !error.status || error.status >= 500 || error.status === 429;
+        if (temporary && entry.retries < 4) {
+          clearTimeout(state.timer);
+          state.timer = setTimeout(() => saveLikes(id), 2000 * 2 ** entry.retries++);
+          return;
+        }
+        clearLikes(state);
+        state.total = validCount(social.state.likes?.[id]);
+        if (error.status === 401) profiles.sessionExpired();
+        social.refresh().catch(() => {});
+      }).finally(() => {
+        state.busy = null;
+        if (likes.get(id) !== state) return;
+        renderLikes(id);
+        // Los toques durante la petición anterior conservan su propio plazo.
+        if ((state.pending || state.queue.length) && state.timer === null) return saveLikes(id);
+      });
+    return state.busy;
+  }
+  function discardLikes(id) {
+    const state = likes.get(id);
+    if (state) clearLikes(state);
+    likes.delete(id);
+  }
+  function flushLikes() {
+    const saves = [];
+    for (const [id, state] of likes) if (state.pending || state.queue.length) saves.push(saveLikes(id));
+    return Promise.all(saves);
+  }
   window.addEventListener('pagehide',flushLikes);
   document.addEventListener('visibilitychange',()=>{if(document.hidden)flushLikes();});
   window.addEventListener('online',flushLikes);
   const likesReady=Promise.resolve();
-  social.onChange(data=>{for(const [id,item] of likes){
-    if(item.actor&&item.actor!==social.account){clearTimeout(item.timer);item.timer=null;item.pending=0;item.queue=[];item.actor='';}
-    if(!item.busy&&!item.pending&&!item.queue.length){item.total=Number(data.likes?.[id])||0;renderLikes(id);}
-  }});
+  social.onChange(data => {
+    const hidden = new Set(data.hidden);
+    for (const [id, item] of likes) {
+      if (hidden.has(id) || (item.actor && item.actor !== social.account)) clearLikes(item);
+      const total = validCount(data.likes?.[id]);
+      if (!item.pending && !item.queue.length && item.total !== total) {
+        item.total = total;
+        renderLikes(id);
+      }
+    }
+  });
   function addLike(id, clientX, clientY, animateFeed = true) {
     const state = likes.get(id);
-    if (!state || social.state.hidden?.includes(id) || !profiles.like(id)) return false;
+    if (!state || social.state.privateClips?.[id] || social.state.hidden?.includes(id) || !profiles.like(id)) return false;
     state.actor=social.account;
     state.total++;
     state.pending++;
@@ -628,7 +685,7 @@
     cue.textContent = '↓ Actualizando…';
     cue.dataset.state = 'ready';
     cue.hidden = false;
-    const saved=Promise.all([...likes.keys()].map(id=>saveLikes(id)));
+    const saved = flushLikes();
     const reload = () => window.location.reload();
     Promise.all([effect, Promise.race([saved, new Promise(resolve => setTimeout(resolve, 700))]).catch(() => {})]).then(reload, reload);
   }
@@ -910,6 +967,12 @@
       retry.textContent = 'Reproducir';
     }
     if (index < 0) { refreshPage(); return; }
+    // Conservar un historial acotado incluso en sesiones largas de reproducción automática.
+    if (index > Math.max(160, clips.length * 2)) {
+      const drop = index - Math.max(80, clips.length);
+      order.splice(0, drop);
+      index -= drop;
+    }
     if (index + Math.min(10,clips.length-1) >= order.length) appendRound();
     clearTimeout(warmTimer);
     cancelPending();
@@ -1032,16 +1095,46 @@
     if (cameraActive) { document.getElementById('exitCamera').click(); return true; }
     return false;
   };
-  let lastHidden=new Set(social.state.hidden||[]);
-  social.onChange(state=>{
-    const hidden=new Set(state.hidden||[]), newly=[...hidden].filter(id=>!lastHidden.has(id));
-    lastHidden=hidden;
-    if(newly.length)navigator.serviceWorker?.controller?.postMessage({type:'watita-hide',clips:newly});
-    const clip=pendingClip?.clip||clips[current];
-    if(hidden.has(clip)&&!cameraActive&&!profileOpen){
-      exitSharedLoop();const available=clips.find(id=>!hidden.has(id));
-      if(available)startAt(available);else{cancelPending();pauseFeed();showMessage('No hay videos disponibles.');}
+  let lastHidden = new Set(social.state.hidden || []);
+  social.onChange(state => {
+    const hidden = new Set(state.hidden || []), newly = [...hidden].filter(id => !lastHidden.has(id));
+    lastHidden = hidden;
+    if (!newly.length) return;
+    navigator.serviceWorker?.controller?.postMessage({type:'watita-hide', clips:newly});
+    watitaFirstFrames.clear();
+    clearTimeout(warmTimer);
+    dragFrames.reset();
+    const dragged = press?.dragPaused;
+    cancelPress();
+    if (hidden.has(clips[current]) || hidden.has(pendingClip?.clip)) {
+      const next = [pendingClip?.clip, ...order.slice(position + 1), ...clips].find(id => id && !hidden.has(id));
+      exitSharedLoop();
+      cancelPending();
+      pauseFeed();
+      releaseHold();
+      feedSlide.cancel();
+      player.dispatchEvent(new Event('beforeclip'));
+      player.classList.add('starting');
+      still.hidden = feedActions.hidden = true;
+      document.getElementById('feedInfo').hidden = true;
+      for (const media of players) {
+        media.removeAttribute('src');
+        media.load();
+      }
+      if (next) startAt(next);
+      else showMessage('No hay videos disponibles.');
+      return;
     }
+    position = order.slice(0, position).filter(id => !hidden.has(id)).length;
+    order = order.filter(id => !hidden.has(id));
+    if (order.length <= position + 10) appendRound();
+    if (hidden.has(standby.getAttribute('src')?.split('?')[0])) {
+      standby.removeAttribute('src');
+      standby.load();
+    }
+    if (dragged) play();
+    preload();
+    warmNext();
   });
   const sharedClip = new URLSearchParams(location.search).get('clip');
   if (sharedClip && clips.includes(sharedClip)) {
@@ -1056,7 +1149,7 @@
   else load(0);
 
   // La cámara mantiene el mismo video y la posición de lectura del reproductor.
-  const cameraReady = import('./camara.js?v=19').then(({ setupCamera }) => {
+  const cameraReady = import('./camara.js?v=20').then(({ setupCamera }) => {
     const status = document.getElementById('publishStatus');
     let wasPlaying = false, toastTimer;
     return setupCamera({
@@ -1074,6 +1167,7 @@
       onClose(publishedClip, details) {
         cameraActive = false;
         if (publishedClip) {
+          social.published(publishedClip);
           descriptions[publishedClip] = details;
           reindexClip(publishedClip, details);
           const previous = clips.indexOf(publishedClip);

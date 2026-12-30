@@ -10,7 +10,10 @@ function socialStore(callable $fn,bool $write=false): mixed {
         $s=is_file($path)?json_decode((string)file_get_contents($path),true):[];
         if(!is_array($s))respond(503,['error'=>'Datos sociales no disponibles.']);
         $s+=['profiles'=>[],'follow'=>[],'likes'=>[],'notices'=>[],'reports'=>[],'hidden'=>[],'private'=>[],'batches'=>[],'interests'=>[],'last'=>[]];
-        $result=$fn($s);if($write)writeOtpState($path,$s);return $result;
+        if ($write) $s['revision'] = ($s['revision'] ?? 0) + 1;
+        $result = $fn($s);
+        if ($write) writeOtpState($path, $s);
+        return $result;
     }finally{flock($lock,LOCK_UN);fclose($lock);}
 }
 function socialId($id):bool{return is_string($id)&&preg_match('/\A[a-f0-9]{32}\z/',$id)===1;}
@@ -55,26 +58,95 @@ function socialNotify(array &$s,string $target,string $actor,string $kind,string
 function socialCommentNotice(string $clip,string $actor,string $replyOwner):void{
     socialStore(static function(&$s)use($clip,$actor,$replyOwner){$owner=detailsFor($clip)['authorId']??'';socialNotify($s,$owner,$actor,'comment',$clip);if($replyOwner!==$owner)socialNotify($s,$replyOwner,$actor,'reply',$clip);},true);
 }
-function socialSnapshot(array $s,string $actor):array{
-    $profiles=$s['profiles'];$hidden=array_keys($s['hidden']);
-    if($actor!=='')foreach($s['reports'] as $report)if($report['by']===$actor)$hidden[]=$report['clip'];
-    foreach(listing() as $clip){$d=detailsFor($clip);$id=$d['authorId'];
-        if(!socialPermits($s,$clip,$actor)){$hidden[]=$clip;continue;}
-        if(socialId($id)&&!isset($profiles[$id]))$profiles[$id]=['name'=>$d['name'],'username'=>'','photo'=>$d['photo']];
-    }
-    $followers=[];foreach($s['follow'] as $id=>$list)if(isset($list[$actor]))$followers[]=(string)$id;
-    $counts=[];foreach($profiles as $id=>$profile){
-        $n=0;foreach($s['follow'] as $list)if(isset($list[$id]))++$n;$counts[$id]=['following'=>count($s['follow'][$id]??[]),'followers'=>$n];}
-    $likes=[];$favorites=[];foreach($s['likes'] as $clip=>$list){$likes[$clip]=array_sum($list);if(($list[$actor]??0)>0&&!in_array($clip,$hidden,true))$favorites[]=$clip;}
-    $notices=array_values(array_filter($s['notices'][$actor]??[],static fn($n)=>!in_array($n['clip'],$hidden,true)));
-    return ['profiles'=>(object)$profiles,'counts'=>(object)$counts,'following'=>array_keys($s['follow'][$actor]??[]),'followers'=>$followers,'hidden'=>array_values(array_unique($hidden)),'privateClips'=>(object)socialPrivateDetails($s,$actor),'likes'=>(object)$likes,'favorites'=>$favorites,'notifications'=>$notices,'interests'=>(object)($s['interests'][$actor]??[]),'last'=>$s['last'][$actor]??''];
+// El progreso de reproducción es personal. No reescribe ni invalida toda la red.
+function socialLast(string $actor, string $legacy = ''): string {
+    if (!socialId($actor)) return '';
+    $file = otpDirectory() . '/last-' . $actor . '.json';
+    if (is_link($file) || !is_file($file)) return $legacy;
+    $last = json_decode((string) @file_get_contents($file), true);
+    return is_string($last['clip'] ?? null) ? $last['clip'] : '';
 }
+
+function socialForgetClip(string $clip): void {
+    socialStore(static function (&$s) use ($clip) {
+        unset($s['likes'][$clip], $s['hidden'][$clip], $s['private'][$clip]);
+        foreach ($s['reports'] as $key => $report)
+            if ($report['clip'] === $clip) unset($s['reports'][$key]);
+        foreach ($s['notices'] as $id => $items)
+            $s['notices'][$id] = array_values(array_filter($items, static fn($n) => $n['clip'] !== $clip));
+        foreach ($s['last'] as $id => $last)
+            if ($last === $clip) unset($s['last'][$id]);
+    }, true);
+}
+
+function socialRevision(array $s, string $actor): string {
+    return hash('sha256', $actor . '|' . ($s['revision'] ?? 0));
+}
+
+// Un único catálogo visible alimenta inicio, hashtags, favoritos y notificaciones.
+// No se envían rutas de la cuarentena a quienes no pueden acceder a ellas.
+function socialSnapshot(array $s, string $actor, array &$details = []): array {
+    $profiles = $s['profiles'];
+    $visible = array_fill_keys(DEMO_CLIPS, true);
+    $hidden = [];
+    foreach (listing() as $clip) {
+        if (!socialPermits($s, $clip, $actor)) {
+            if (!isset($s['hidden'][$clip])) $hidden[] = $clip;
+            continue;
+        }
+        $visible[$clip] = true;
+        $d = $details[$clip] = detailsFor($clip);
+        $id = $d['authorId'];
+        if (socialId($id)) $profiles[$id] ??= ['name'=>$d['name'], 'username'=>'', 'photo'=>$d['photo']];
+    }
+    $followers = $totals = $counts = [];
+    foreach ($s['follow'] as $id => $list) {
+        if (isset($list[$actor])) $followers[] = (string) $id;
+        foreach ($list as $target => $_) $totals[$target] = ($totals[$target] ?? 0) + 1;
+    }
+    foreach ($profiles as $id => $_) {
+        $counts[$id] = ['following'=>count($s['follow'][$id] ?? []), 'followers'=>$totals[$id] ?? 0];
+    }
+    $likes = $favorites = [];
+    foreach ($s['likes'] as $clip => $list) {
+        if (!isset($visible[$clip])) continue;
+        $likes[$clip] = array_sum($list);
+        if (($list[$actor] ?? 0) > 0) $favorites[] = $clip;
+    }
+    $notices = array_filter($s['notices'][$actor] ?? [], static fn($n) => $n['clip'] === '' || isset($visible[$n['clip']]));
+    $last = socialLast($actor, $s['last'][$actor] ?? '');
+    return [
+        'revision'=>socialRevision($s, $actor), 'publicClips'=>array_keys($details),
+        'profiles'=>(object) $profiles, 'counts'=>(object) $counts,
+        'following'=>array_keys($s['follow'][$actor] ?? []), 'followers'=>$followers,
+        'hidden'=>$hidden, 'privateClips'=>(object) socialPrivateDetails($s, $actor),
+        'likes'=>(object) $likes, 'favorites'=>$favorites, 'notifications'=>array_values($notices),
+        'interests'=>(object) ($s['interests'][$actor] ?? []), 'last'=>isset($visible[$last]) ? $last : ''
+    ];
+}
+
 function socialRequest(string $token,string $action):never{
     if(!$token||!hash_equals($token,$_SERVER['HTTP_X_WATITA_TOKEN']??''))respond(403,['error'=>'Actualiza la página.']);
     $account=demoAccount();$actor=$account['id']??'';
-    if($action==='social_snapshot')respond(200,['ok'=>true,'state'=>socialStore(static fn(&$s)=>socialSnapshot($s,$actor))]);
+    if ($action === 'social_snapshot') {
+        if (isset($_POST['actor']) && $_POST['actor'] !== $actor) respond(409, ['error'=>'La cuenta cambió.']);
+        session_write_close();
+        $result = socialStore(static function (&$s) use ($actor) {
+            if (($_POST['revision'] ?? '') === socialRevision($s, $actor)) return ['unchanged'=>true];
+            return ['state'=>socialSnapshot($s, $actor)];
+        });
+        respond(200, ['ok'=>true] + $result);
+    }
     if(!$account)respond(401,['error'=>'Inicia sesión para continuar.']);
     if(($_POST['actor']??'')!==$actor)respond(409,['error'=>'La cuenta cambió.']);
+    if ($action === 'social_seen') {
+        $clip = $_POST['clip'] ?? '';
+        if (!socialClip($clip) || !socialStore(static fn(&$s) => socialPermits($s, $clip, $actor)))
+            respond(404, ['error'=>'Video no disponible.']);
+        if (socialLast($actor) !== $clip)
+            writeOtpState(otpDirectory() . '/last-' . $actor . '.json', ['clip'=>$clip]);
+        respond(200, ['ok'=>true]);
+    }
     // El mismo orden de bloqueos que publicación y moderación evita carreras.
     $mediaLock=null;
     if($action==='social_report'){
@@ -86,8 +158,7 @@ function socialRequest(string $token,string $action):never{
         $clip=$_POST['clip']??'';$target=$_POST['target']??'';
         if($action==='social_follow'){
             if(!socialId($target)||$target===$actor)respond(400,['error'=>'Usuario inválido.']);
-            $available=socialSnapshot($s,$actor)['profiles'];
-            if(!isset($available->{$target}))respond(404,['error'=>'Usuario no disponible.']);
+            if (!isset($s['profiles'][$target]) && !isset(socialSnapshot($s,$actor)['profiles']->{$target}))respond(404,['error'=>'Usuario no disponible.']);
             if(isset($s['follow'][$actor][$target]))unset($s['follow'][$actor][$target]);else{$s['follow'][$actor][$target]=true;socialNotify($s,$target,$actor,'follow');}
         }elseif($action==='social_profile'){
             $name=$_POST['name']??'';$username=$_POST['username']??'';$photo=$_POST['photo']??'';
@@ -95,7 +166,7 @@ function socialRequest(string $token,string $action):never{
             if($photo!==''){$prefix='data:image/jpeg;base64,';$bytes=str_starts_with($photo,$prefix)?base64_decode(substr($photo,strlen($prefix)),true):false;$image=$bytes!==false?@getimagesizefromstring($bytes):false;if(!$image||$image[2]!==IMAGETYPE_JPEG||$image[0]>128||$image[1]>128)respond(400,['error'=>'Foto inválida.']);}
             $s['profiles'][$actor]=['name'=>trim($name),'username'=>$username,'photo'=>$photo];
         }elseif($action==='social_read'){foreach($s['notices'][$actor]??[] as $i=>$n)$s['notices'][$actor][$i]['read']=true;}
-        elseif(in_array($action,['social_like','social_report','social_seen'],true)){
+        elseif(in_array($action,['social_like','social_report'],true)){
             if(!socialClip($clip)||!socialPermits($s,$clip,$actor))respond(404,['error'=>'Video no disponible.']);$d=detailsFor($clip);
             if($action==='social_like'){
                 $amount=filter_var($_POST['amount']??'',FILTER_VALIDATE_INT,['options'=>['min_range'=>1,'max_range'=>100]]);$batch=$_POST['batch']??'';
@@ -107,8 +178,7 @@ function socialRequest(string $token,string $action):never{
                     foreach(array_unique($tags[0]) as $tag)$s['interests'][$actor][$tag]=min(1000,($s['interests'][$actor][$tag]??0)+$amount);
                     if(count($s['interests'][$actor]??[])>100){arsort($s['interests'][$actor]);$s['interests'][$actor]=array_slice($s['interests'][$actor],0,100,true);}
                 }return ['total'=>array_sum($s['likes'][$clip]??[])];
-            }elseif($action==='social_seen'){$s['last'][$actor]=$clip;return [];}
-            else{
+            } else {
                 if(!str_starts_with($clip,'uploads/')||$d['authorId']===$actor)respond(400,['error'=>'Solo puedes denunciar publicaciones de otras cuentas.']);
                 $reason=$_POST['reason']??'';if(!in_array($reason,['violencia','acoso','sexual','spam','otro'],true))respond(400,['error'=>'Selecciona un motivo.']);
                 $id=hash('sha256',$actor.'|'.$clip);$s['reports'][$id]??=['clip'=>$clip,'reason'=>$reason,'by'=>$actor,'time'=>time(),'status'=>'pending'];

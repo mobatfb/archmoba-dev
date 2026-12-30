@@ -30,9 +30,9 @@ require __DIR__ . '/paneles/social.php';
 require __DIR__ . '/paneles/datos.php';
 ?>
 <script src="js/visualizaciones.js?v=1"></script>
-<script src="js/transiciones.js?v=3"></script>
-<script src="js/social.js?v=3"></script>
-<script src="js/perfil.js?v=36"></script>
-<script src="js/inicio.js?v=9"></script>
+<script src="js/transiciones.js?v=4"></script>
+<script src="js/social.js?v=4"></script>
+<script src="js/perfil.js?v=37"></script>
+<script src="js/inicio.js?v=10"></script>
 </body>
 </html>

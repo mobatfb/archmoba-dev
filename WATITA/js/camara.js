@@ -8,6 +8,7 @@ export function setupCamera({ profiles, onOpen, onClose, token: publishToken }) 
   const actions = get('takeActions'), save = get('saveTake'), retake = get('newTake');
   const publish = get('publishTake'), countdown = get('lastSeconds'), description = get('takeDescription'), descriptionCount = get('descriptionCount');
   const MINIMUM = 3000, LAP = 5000, LIMIT = LAP * 2;
+  let minimumStop = MINIMUM;
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   let take = null, takeKey = '', thumbnailTask = null, thumbnailAbort = null, sending = false, numberPulse = null;
   let phase = 'feed', session = 0, stream = null, recorder = null;
@@ -319,7 +320,8 @@ export function setupCamera({ profiles, onOpen, onClose, token: publishToken }) 
   }
   function requestStop() {
     if (phase !== 'recording') return;
-    const remaining = MINIMUM - (performance.now() - started);
+    // Dar tiempo a que el codificador incluya el último fotograma completo.
+    const remaining = minimumStop - (performance.now() - started);
     if (remaining <= 0) { finish(); return; }
     if (stopTimer !== null) return;
     say('Terminando a los 3 s…');
@@ -364,8 +366,18 @@ export function setupCamera({ profiles, onOpen, onClose, token: publishToken }) 
         }
         showTake(parts, rec.mimeType);
       };
+      const fps = stream.getVideoTracks()[0]?.getSettings?.().frameRate || 30;
+      const interval = Math.min(100, Math.ceil(1000 / fps));
+      minimumStop = MINIMUM + interval;
       rec.start();
       started = performance.now();
+      // Ajustar solo el mínimo al primer fotograma. El evento start del codificador
+      // puede llegar cuando ya hay un bloque completo de video grabado.
+      live.requestVideoFrameCallback?.((now, frame) => {
+        if (rec !== recorder || phase !== 'recording') return;
+        const first = frame.captureTime ?? frame.presentationTime ?? now;
+        minimumStop = MINIMUM + Math.max(interval, Math.min(500, first - started));
+      });
       limitTimer = setTimeout(finish, LIMIT);
       setPhase('recording', handsFree ? 'Toca el botón rojo para detener' : '');
       if (handsFree && panel.animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
@@ -459,7 +471,7 @@ export function setupCamera({ profiles, onOpen, onClose, token: publishToken }) 
   picker.addEventListener('change', () => { choosingFile = false; }, true);
   picker.addEventListener('cancel', () => { choosingFile = false; });
   shutter.hidden = false;
-  const editorReady = import('./recorte.js?v=4').then(({ setupTrim }) => {
+  const editorReady = import('./recorte.js?v=5').then(({ setupTrim }) => {
     editor = setupTrim({
       open() {
         if (managedEdit) return true;

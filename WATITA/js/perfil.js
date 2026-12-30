@@ -142,6 +142,7 @@ function setupProfiles(clips, feed) {
     return el;
   }
   function viewBadge(clip) {
+    if (social.state.privateClips?.[clip]) return document.createDocumentFragment();
     const badge = node('span', '', 'tileViews'), label = node('span');
     const like = node('span', '', 'tileStat'), heart = node('span','♥','tileHeart'), value = node('span');
     const {count, label:likeLabel} = feed.likeDisplay(clip);
@@ -169,8 +170,8 @@ function setupProfiles(clips, feed) {
     items.replaceChildren();
   }
   async function saveLegacyThumbnail(clip, blob) {
-    const owner = Object.values(data).find(profile => profile.videos?.includes(clip) && profile.keys?.[clip]);
-    if (!owner || !feed.token) return;
+    if (!canManage(clip) || !feed.token) return;
+    const owner = historyFor(current);
     const body = new FormData();
     body.append('action', 'thumbnail');
     body.append('clip', clip);
@@ -363,6 +364,7 @@ function setupProfiles(clips, feed) {
     viewedTab = tab;
     previewName = publicName;
     previewContext = context;
+    if (!canPreview(clip)) return;
     previewList = sequence.slice();
     previewIndex = index;
     previewSlide.cancel();
@@ -402,7 +404,8 @@ function setupProfiles(clips, feed) {
     byId('previewComment').setAttribute('aria-label','Comentar. Total: ' + count);
   }
   function reactToPreview(x, y) {
-    if (!viewer.open || !viewedClip || social.state.hidden?.includes(viewedClip) || !feed.likeClip(viewedClip)) return;
+    if (!viewer.open || !viewedClip || social.state.privateClips?.[viewedClip] ||
+        social.state.hidden?.includes(viewedClip) || !feed.likeClip(viewedClip)) return;
     const heart = byId('previewLike').querySelector('.heart');
     feed.floatHeart(previewHearts, heart, x, y);
     if (heart.animate && !matchMedia('(prefers-reduced-motion: reduce)').matches)
@@ -448,7 +451,8 @@ function setupProfiles(clips, feed) {
     ++previewGeneration;
     viewedClip = clip;
     const privateClip=!!social.state.privateClips?.[clip];
-    previewViewPending = !privateClip;
+    previewViewPending = true;
+    byId('previewViews').parentElement.hidden = privateClip;
     feed.bindViews(byId('previewViews'), clip);
     viewer.dataset.context = previewContext;
     byId('previewLike').hidden = byId('previewComment').hidden = privateClip;
@@ -457,7 +461,7 @@ function setupProfiles(clips, feed) {
     updatePreviewLikes(clip,count,label);
     updatePreviewComments(clip,feed.commentCount(clip));
     const own = canManage(clip);
-    byId('previewReport').hidden=privateClip||own||!clip.startsWith('uploads/');
+    byId('previewReport').hidden = privateClip || own || (current && feed.details(clip)?.authorId === current) || !clip.startsWith('uploads/');
     byId('editClip').hidden = byId('deleteClip').hidden = !own;
     byId('clipTitle').textContent = privateClip?'Video privado · En revisión':previewContext === 'search' ? 'Resultados' : previewContext==='notification'?'Notificación':previewName ? 'Videos de ' + previewName : ['Videos de ', 'Favoritos de ', 'Actividad de '][viewedTab] + nameOf(current);
     notice.textContent = 'Cargando…';
@@ -469,12 +473,16 @@ function setupProfiles(clips, feed) {
     playClip();
     retryPreviewStart(previewGeneration);
   }
+  function canPreview(clip) {
+    if (social.state.privateClips?.[clip]) return !!current && !previewContext && !previewName && viewedTab === 0;
+    return clips.includes(clip) && !social.state.hidden?.includes(clip);
+  }
   function nextPreviewIndex(step) {
     const length = previewList.length;
     // La lista del visor es circular; ignorar elementos eliminados.
     for (let offset = 1; offset < length; offset++) {
       const index = (previewIndex + step * offset + length) % length;
-      if (social.state.privateClips?.[previewList[index]] || (clips.includes(previewList[index])&&!social.state.hidden?.includes(previewList[index]))) return index;
+      if (canPreview(previewList[index])) return index;
     }
     return -1;
   }
@@ -534,7 +542,7 @@ function setupProfiles(clips, feed) {
     swipeStart = null;
   }
   function previewBlocked() {
-    return !viewer.open || actionDialog.open || commentsDialog.open || profileTrim.open || likeLoginPending || document.hidden;
+    return !viewer.open || actionDialog.open || commentsDialog.open || reportDialog.open || profileTrim.open || likeLoginPending || document.hidden;
   }
   function waveAt(x, y) {
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
@@ -646,6 +654,7 @@ function setupProfiles(clips, feed) {
     movie.removeAttribute('src');
     movie.load();
     viewer.close();
+    if (!dialog.open && !searchView.open && !authorProfile.open && !notificationDialog.open && !reportDialog.open) feed.resume();
     pump();
   }
   byId('backToProfile').onclick = leaveClip;
@@ -960,8 +969,7 @@ function setupProfiles(clips, feed) {
     sendComment.disabled = true;
     commentError('');
     try {
-      const identity = await publicIdentity(current);
-      const comments = await commentRequest('comment', target, {text:value,author_name:identity.name,author_photo:identity.photo,reply:replyTo});
+      const comments = await commentRequest('comment', target, {text:value,author_id:current,reply:replyTo});
       if (commentsDialog.open && generation === commentsGeneration) {
         renderComments(comments);
         commentText.value='';clearReply();
@@ -1016,12 +1024,13 @@ function setupProfiles(clips, feed) {
     if (syncing.has(id) || !valid(id) || id!==current) return;
     syncing.add(id);
     try {
-      while (historyFor(id).profilePending) {
+      while (current === id && historyFor(id).profilePending) {
         const h = historyFor(id), revision = h.profileRevision;
-        const keys = Object.entries(h.keys || {}).filter(([clip]) => h.videos.includes(clip));
+        const keys = Object.entries(h.keys || {}).filter(([clip]) => h.videos.includes(clip) && clips.includes(clip) && !social.state.hidden?.includes(clip));
         const identity = await publicIdentity(id);
         let failed = false;
         for (const [clip, key] of keys) {
+          if (id !== current) return;
           const body = new FormData();
           body.append('action', 'profile');
           body.append('clip', clip);
@@ -1089,6 +1098,7 @@ function setupProfiles(clips, feed) {
     for (const [index, item] of list.entries()) {
       const button = node('button');
       button.type = 'button';
+      button.dataset.authorClip = item;
       button.setAttribute('aria-label', 'Ver video de ' + name);
       button.append(thumbnail(item), viewBadge(item));
       button.onclick = () => showClip(item, 0, name, list, index);
@@ -1349,10 +1359,24 @@ function setupProfiles(clips, feed) {
   social.onChange(()=>{notificationBadge();if(dialog.open&&current&&!pages[1].hidden)identity();if(notificationDialog.open)renderNotifications();
     const next=JSON.stringify([social.state.hidden||[],Object.keys(social.state.privateClips||{})]);
     if(next!==visibilitySignature){visibilitySignature=next;
-      if(viewer.open&&social.state.hidden?.includes(viewedClip)){if(social.state.privateClips?.[viewedClip])displayClip(viewedClip);else leaveClip();}
+      if (viewer.open) {
+        dragFrames.reset();
+        previewSlide.cancel();
+        previewStill.hidden = true;
+        if (!canPreview(viewedClip)) leaveClip();
+        else if (social.state.privateClips?.[viewedClip] && !movie.getAttribute('src')?.startsWith('private.php')) displayClip(viewedClip);
+      }
+      if (commentsDialog.open && social.state.hidden?.includes(viewedClip)) commentsDialog.close();
+      if (actionDialog.open && social.state.hidden?.includes(viewedClip)) actionDialog.close();
       if(dialog.open&&current&&!pages[1].hidden){const tab=tabs.findIndex(btn=>btn.getAttribute('aria-pressed')==='true');render(Math.max(0,tab));}
       if(searchView.open)renderSearch();
-      if(authorProfile.open)authorProfile.close();
+      if (authorProfile.open) {
+        const grid = byId('authorVideos');
+        for (const button of grid.querySelectorAll('[data-author-clip]'))
+          if (social.state.hidden?.includes(button.dataset.authorClip)) button.remove();
+        const count = grid.childElementCount;
+        byId('authorCount').textContent = count + (count === 1 ? ' video' : ' videos');
+      }
     }
   });notificationBadge();
   const reportDialog=byId('reportDialog');let reportTarget='',resumeReport=false;
@@ -1511,14 +1535,12 @@ function setupProfiles(clips, feed) {
     publicIdentity,
     sessionExpired,
     publisherFor(clip) {
-      const owner = Object.keys(data).find(id => data[id]?.videos?.includes(clip) && data[id]?.keys?.[clip]);
-      if (!owner) return null;
-      const h = historyFor(owner);
-      return { name: nameOf(owner), photo: h.photo || '', ...(h.publicId ? { authorId: h.publicId } : {}) };
+      if (!canManage(clip)) return null;
+      const h = historyFor(current);
+      return { name: nameOf(current), photo: h.photo || '', ...(h.publicId ? { authorId: h.publicId } : {}) };
     },
     localClipsFor(clip) {
-      const owner = Object.keys(data).find(id => data[id]?.videos?.includes(clip) && data[id]?.keys?.[clip]);
-      return owner ? historyFor(owner).videos : [];
+      return canManage(clip) ? historyFor(current).videos : [];
     },
     openAuthor,
     author(take) {

@@ -17,7 +17,7 @@ export function setupTrim({open, cancel, accept}) {
     for (const control of controls) control.disabled = !enabled;
     if (enabled) {
       start.disabled = Number(start.max) === 0;
-      length.disabled = Number(length.max) === 50;
+      length.disabled = Number(length.max) === Number(length.min);
     }
     change.disabled = !!job;
   }
@@ -118,13 +118,19 @@ export function setupTrim({open, cancel, accept}) {
     function ready() {
       if (total || !Number.isFinite(video.duration) || !video.videoWidth) return;
       clearTimeout(timeout);
-      total = video.duration;
-      if (total < 5) {
-        say(options.disableChange ? 'El video debe durar al menos 5 segundos para recortarlo.' : 'El video debe durar al menos 5 segundos. Pulsa Cambiar para elegir otro.');
+      const minimum = requiredFormat ? 3 : 5;
+      // Una toma de 3 s puede cerrar a 2,998 s por la duración del último fotograma.
+      total = requiredFormat && Math.round(video.duration * 10) === minimum * 10
+        ? Math.max(minimum, video.duration) : video.duration;
+      if (total < minimum) {
+        say(options.disableChange ? 'El video debe durar al menos 3 segundos para recortarlo.' : 'El video debe durar al menos 5 segundos. Pulsa Cambiar para elegir otro.');
         return;
       }
       length.max = String(Math.min(100, Math.floor(total * 10)));
-      length.value = '50';
+      length.min = String(minimum * 10);
+      length.previousElementSibling.textContent = minimum + ' s';
+      length.nextElementSibling.textContent = String(Number(length.max) / 10).replace('.', ',') + ' s';
+      length.value = String(Math.min(50, Number(length.max)));
       start.value = '0';
       edit();
       thumbnails();
@@ -199,7 +205,13 @@ export function setupTrim({open, cancel, accept}) {
     enable(false);
     say('Preparando recorte…');
     try {
-      const { recortar } = await import('./convertir.js?v=4');
+      if (requiredFormat && a === 0 && video.duration <= 10 && Math.abs(n - video.duration) < .1) {
+        // Conservar los bytes originales cuando no se ha movido ningún extremo.
+        panel.hidden = true;
+        accept(null);
+        return;
+      }
+      const { recortar } = await import('./convertir.js?v=5');
       if (signal.aborted) return;
       const blob = await recortar(file, a, n, signal, ratio => {
         if (!signal.aborted) say('Recortando · ' + Math.floor(ratio * 100) + ' %');

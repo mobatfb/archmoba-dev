@@ -32,18 +32,28 @@ if(($_SERVER['REQUEST_METHOD']??'')==='POST'){
         if(!$lock||!flock($lock,LOCK_EX)){http_response_code(503);exit('Almacenamiento ocupado.');}
         try{
             socialStore(static function(&$s)use($clip,$action){
-                $directory=otpDirectory().'/quarantine';if(is_link($directory)||(!is_dir($directory)&&!@mkdir($directory,0700)&&!is_dir($directory)))respond(503,['error'=>'Cuarentena no disponible.']);
+                $directory = socialQuarantineDirectory();
                 $media=MEDIA_DIR.'/'.basename($clip);$private=$directory.'/'.basename($clip);
                 if(is_link($media)||is_link($private))respond(403,['error'=>'Ruta no válida.']);
                 if($action==='hide'){
-                    if(is_file($media)&&!is_file($private)){if(!@rename($media,$private))respond(503,['error'=>'No se pudo retirar el video.']);}
+                    if (is_file($media) && !is_file($private)) socialQuarantine($clip);
                     elseif(!is_file($private)||is_file($media))respond(409,['error'=>'El video no se puede retirar.']);
-                    $s['hidden'][$clip]=time();
+                    $s['hidden'][$clip] = time();
+                    $owner = detailsFor($clip)['authorId'];
+                    if (socialId($owner)) $s['private'][$clip] = $owner;
                 }elseif($action==='restore'){
-                    if(is_file($private)&&!is_file($media)){if(!@rename($private,$media))respond(503,['error'=>'No se pudo restaurar el video.']);}
-                    elseif(!is_file($media)||is_file($private))respond(409,['error'=>'El video no se puede restaurar.']);
-                    $cover=substr(basename($clip),0,64).'.jpg';$privateCover=$directory.'/'.$cover;$publicCover=MEDIA_DIR.'/'.$cover;
-                    if(is_file($privateCover)&&!is_link($privateCover)&&!is_link($publicCover)&&!is_file($publicCover))@rename($privateCover,$publicCover);
+                    if (!is_file($private) || is_file($media)) respond(409, ['error'=>'El video no se puede restaurar.']);
+                    $cover = substr(basename($clip), 0, 64) . '.jpg';
+                    $privateCover = $directory . '/' . $cover;
+                    $publicCover = MEDIA_DIR . '/' . $cover;
+                    $hasCover = is_file($privateCover);
+                    if (is_link($privateCover) || is_link($publicCover) ||
+                        ($hasCover && (is_file($publicCover) || !@rename($privateCover, $publicCover))))
+                        respond(503, ['error'=>'No se pudo restaurar la miniatura.']);
+                    if (!@rename($private, $media)) {
+                        if ($hasCover) @rename($publicCover, $privateCover);
+                        respond(503, ['error'=>'No se pudo restaurar el video.']);
+                    }
                     unset($s['hidden'][$clip],$s['private'][$clip]);
                 }
                 foreach($s['reports'] as $id=>$report)if($report['clip']===$clip)$s['reports'][$id]['status']=$action==='hide'?'hidden':($action==='restore'?'restored':'dismissed');

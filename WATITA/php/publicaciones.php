@@ -95,10 +95,10 @@ function storeThumbnail(string $digest, ?string $tmp): bool {
 }
 
 // La guía conserva los hashtags tal como se escribieron; la búsqueda ignora mayúsculas.
-function buildHashtagIndex(array $clips): array {
+function buildHashtagIndex(array $clips, array $details = []): array {
     $index = [];
     foreach ($clips as $clip) {
-        $description = detailsFor($clip)['description'];
+        $description = $details[$clip]['description'] ?? detailsFor($clip)['description'];
         preg_match_all('/#[\\p{L}\\p{N}_]+/u', $description, $matches);
         foreach (array_unique($matches[0] ?? []) as $tag) $index[$tag][] = $clip;
     }
@@ -126,17 +126,6 @@ function rebuildHashtagIndex(): array {
     return $index;
 }
 
-function readHashtagIndex(array $clips): array {
-    $path = MEDIA_DIR . '/.hashtags.json';
-    if (!is_link($path) && is_file($path)) {
-        $index = json_decode((string) @file_get_contents($path), true);
-        if (is_array($index)) return $index;
-    }
-    $index = buildHashtagIndex($clips);
-    if (is_dir(MEDIA_DIR) && !is_link(MEDIA_DIR)) saveHashtagIndex($index);
-    return $index;
-}
-
 function videoFormat(string $file): string {
     // No confiar en el nombre, la extensión ni el MIME enviado por el cliente.
     $head = @file_get_contents($file, false, null, 0, 65536);
@@ -157,6 +146,8 @@ function videoFormat(string $file): string {
 }
 
 function manage(string $token): never {
+    $account = demoAccount();
+    if (!$account) respond(401, ['error' => 'Ingresa con tu correo y código.']);
     if ($token === '' || !hash_equals($token, $_SERVER['HTTP_X_WATITA_TOKEN'] ?? '')) respond(403, ['error' => 'La sesión caducó.']);
     if (is_link(MEDIA_DIR) || !is_dir(MEDIA_DIR)) respond(404, ['error' => 'El video ya no existe.']);
     $clip = $_POST['clip'] ?? '';
@@ -176,9 +167,17 @@ function manage(string $token): never {
         || !hash_equals($meta['owner_hash'], hash('sha256', $key))) {
         respond(403, ['error' => 'No tienes la clave para gestionar este video.']);
     }
+    $owner = $meta['accountId'] ?? $meta['authorId'] ?? '';
+    // Perfiles anteriores al OTP usaban un identificador local y una clave por video.
+    $legacy = $action === 'profile' && !isset($meta['accountId']) && $owner !== $account['id']
+        && !socialStore(static fn(&$s) => isset($s['profiles'][$owner]));
+    if ($owner !== $account['id'] && !$legacy)
+        respond(403, ['error' => 'Esta publicación pertenece a otra cuenta.']);
+    $meta['accountId'] = $account['id'];
     if ($action === 'delete') {
         markHashtagsDirty();
         if (!@unlink($path)) respond(503, ['error' => 'No se pudo eliminar el video.']);
+        socialForgetClip($clip);
         @unlink($metaPath);
         $commentsPath = commentPath($clip);
         if (!is_link($commentsPath)) @unlink($commentsPath);
@@ -210,8 +209,7 @@ function manage(string $token): never {
         $authorId = $_POST['author_id'] ?? '';
         if (!is_string($authorId) || ($authorId !== '' && !preg_match('/\\A[a-f0-9]{32}\\z/', $authorId)))
             respond(400, ['error' => 'No se pudo guardar el perfil.']);
-        if ($account = demoAccount()) $meta['authorId'] = $account['id'];
-        elseif ($authorId !== '') $meta['authorId'] = $authorId;
+        $meta['authorId'] = $account['id'];
         $meta['name'] = trim($name) ?: 'Usuario';
         $meta['photo'] = $photo;
     } else {
@@ -314,6 +312,8 @@ function publish(string $token): never {
     $authorId = $_POST['author_id'] ?? '';
     if (!is_string($authorId) || ($authorId !== '' && !preg_match('/\\A[a-f0-9]{32}\\z/', $authorId)))
         respond(400, ['error' => 'No se pudo guardar el perfil.']);
+    if ($authorId !== '' && $authorId !== demoAccount()['id'])
+        respond(409, ['error'=>'La cuenta cambió. Actualiza la página.']);
     $authorId = demoAccount()['id'];
     $ownerKey = $_POST['owner_key'] ?? '';
     if (!is_string($ownerKey) || !preg_match('/\\A[a-f0-9]{64}\\z/', $ownerKey))
@@ -355,10 +355,11 @@ function publish(string $token): never {
     // Reintentar una misma toma y clave conserva la URL; otro dueño recibe un ID separado.
     $contentDigest = $digest;
     $ownerHash = hash('sha256', $ownerKey);
-    $existingOwner = static function (string $id) use ($ownerHash): bool {
+    $existingOwner = static function (string $id) use ($ownerHash, $authorId): bool {
         $file = MEDIA_DIR . '/.' . $id . '.json';
         $meta = !is_link($file) && is_file($file) ? json_decode((string) @file_get_contents($file), true) : null;
         return is_array($meta) && is_string($meta['owner_hash'] ?? null)
+            && ($meta['accountId'] ?? $meta['authorId'] ?? '') === $authorId
             && hash_equals($meta['owner_hash'], $ownerHash);
     };
     if (is_link($dest)) respond(409, ['error' => 'No se pudo guardar la toma.']);
@@ -369,7 +370,12 @@ function publish(string $token): never {
         $url = 'uploads/' . $name;
     }
     if (is_link($dest)) respond(409, ['error' => 'No se pudo guardar la toma.']);
-    if (socialStore(static fn(&$s)=>isset($s['hidden'][$url]))) respond(403,['error'=>'El video fue retirado por moderación.']);
+    $profile = socialStore(static function (&$s) use ($url, $authorId) {
+        if (isset($s['hidden'][$url])) respond(403, ['error'=>'El video fue retirado por moderación.']);
+        return $s['profiles'][$authorId] ?? null;
+    });
+    $author = $profile['name'] ?? $author;
+    $photo = $profile['photo'] ?? $photo;
     if (is_file($dest)) {
         if (!$existingOwner($digest) || hash_file('sha256', $dest) !== $contentDigest)
             respond(409, ['error' => 'La toma ya existe con otra versión. Vuelve a grabarla o seleccionarla.']);
@@ -384,7 +390,7 @@ function publish(string $token): never {
     }
     $meta = MEDIA_DIR . '/.' . $digest . '.json';
     $metaPart = MEDIA_DIR . '/.' . bin2hex(random_bytes(16)) . '.part';
-    $json = json_encode(['description' => $description, 'name' => $author, 'photo' => $photo, 'authorId' => $authorId, 'owner_hash' => hash('sha256', $ownerKey)], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    $json = json_encode(['description' => $description, 'name' => $author, 'photo' => $photo, 'authorId' => $authorId, 'accountId' => $authorId, 'owner_hash' => hash('sha256', $ownerKey)], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     if (is_link($meta) || $json === false || @file_put_contents($metaPart, $json, LOCK_EX) === false
         || !@chmod($metaPart, 0644) || !@rename($metaPart, $meta)) {
         @unlink($metaPart);
@@ -400,6 +406,9 @@ function publish(string $token): never {
     }
     storeThumbnail($digest, $thumbnail);
     rebuildHashtagIndex();
+    socialStore(static function (&$s) use ($authorId, $author, $photo) {
+        $s['profiles'][$authorId] ??= ['name'=>$author, 'username'=>demoAccount()['username'], 'photo'=>$photo];
+    }, true);
     flock($lock, LOCK_UN);
     fclose($lock);
     $recent[] = $now;
@@ -420,26 +429,18 @@ function comments(string $token, bool $write): never {
     if (!is_string($clip) || (!in_array($clip, $demo, true) && !preg_match('~\Auploads/[a-f0-9]{64}\.(mp4|webm)\z~', $clip)))
         respond(400, ['error' => 'Video inválido.']);
     $actor = demoAccount()['id'] ?? '';
-    $social = socialStore(static fn(&$s)=>$s);
-    if (!socialPermits($social,$clip,$actor)) respond(404,['error'=>'Video no disponible.']);
+    $profile = socialStore(static function (&$s) use ($clip, $actor) {
+        if (!socialPermits($s, $clip, $actor)) respond(404, ['error'=>'Video no disponible.']);
+        return $s['profiles'][$actor] ?? null;
+    });
     $reply = $_POST['reply'] ?? ''; $replyOwner='';
     if ($write) {
         $text = $_POST['text'] ?? '';
-        $name = $_POST['author_name'] ?? '';
+        if (isset($_POST['author_id']) && $_POST['author_id'] !== $actor)
+            respond(409, ['error'=>'La cuenta cambió. Actualiza la página.']);
         if (!is_string($text) || strlen($text) > 800 || !preg_match('//u', $text)
-            || preg_match_all('/./us', $text) > 200 || trim($text) === ''
-            || !is_string($name) || strlen($name) > 240 || !preg_match('//u', $name) || trim($name) === '')
+            || preg_match_all('/./us', $text) > 200 || trim($text) === '')
             respond(400, ['error' => 'Escribe un comentario de hasta 200 caracteres.']);
-        $photo = $_POST['author_photo'] ?? '';
-        if (!is_string($photo) || strlen($photo) > 12000)
-            respond(400, ['error' => 'La foto del comentario no es válida.']);
-        if ($photo !== '') {
-            $prefix = 'data:image/jpeg;base64,';
-            $bytes = str_starts_with($photo, $prefix) ? base64_decode(substr($photo, strlen($prefix)), true) : false;
-            $image = $bytes !== false ? @getimagesizefromstring($bytes) : false;
-            if (!$image || $image[2] !== IMAGETYPE_JPEG || $image[0] > 64 || $image[1] > 64)
-                respond(400, ['error' => 'La foto del comentario no es válida.']);
-        }
         $now = time();
         $recent = array_values(array_filter($_SESSION['comments'] ?? [], static fn($at) => $at > $now - 60));
         if (count($recent) >= 15) respond(429, ['error' => 'Espera un momento antes de comentar de nuevo.']);
@@ -471,6 +472,8 @@ function comments(string $token, bool $write): never {
             }
             if(!$found)respond(404,['error'=>'Comentario no disponible.']);
         }
+        $name = $profile['name'] ?? demoAccount()['name'];
+        $photo = $profile['photo'] ?? '';
         $items[] = ['id'=>bin2hex(random_bytes(12)),'reply'=>$reply,'authorId'=>$actor,'name'=>trim($name),'photo'=>$photo,'text'=>trim($text),'time'=>$now];
         $part = MEDIA_DIR . '/.' . bin2hex(random_bytes(16)) . '.part';
         $json = json_encode($items, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
@@ -520,13 +523,16 @@ function prepareFeed(): array {
     if ($token) session_write_close();
     $lockPath = MEDIA_DIR . '/index.html';
     $lock = is_dir(MEDIA_DIR) && !is_link(MEDIA_DIR) && !is_link($lockPath) ? @fopen($lockPath, 'c') : false;
-    $locked = $lock && @flock($lock, LOCK_EX);
-    if ($locked) protectMediaMetadata();
-    $social = socialStore(static fn(&$s)=>socialSnapshot($s,$account['id']??''));
-    $clips = array_values(array_diff(listing(),$social['hidden']));
+    $locked = $lock && @flock($lock, LOCK_SH);
+    if ($lock && !$locked) respond(503, ['error'=>'Almacenamiento ocupado.']);
+    if ($locked && !protectMediaMetadata()) respond(503, ['error'=>'No se pudo proteger el almacenamiento.']);
     $descriptions = [];
-    foreach ($clips as $clip) $descriptions[$clip] = detailsFor($clip);
-    $hashtags = $locked ? readHashtagIndex($clips) : buildHashtagIndex($clips);
+    $social = socialStore(static function (&$s) use ($account, &$descriptions) {
+        return socialSnapshot($s, $account['id'] ?? '', $descriptions);
+    });
+    $clips = $social['publicClips'];
+    unset($social['publicClips']); // Ya se entrega en published.
+    $hashtags = buildHashtagIndex($clips, $descriptions);
     $viewCounts = [];
     foreach (array_merge($clips, DEMO_CLIPS) as $clip) $viewCounts[$clip] = readViewCount($clip);
     $commentCounts = [];

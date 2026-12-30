@@ -29,7 +29,7 @@ export async function recortar(file, start, length, signal, progress, requiredFo
   const blob = await encode(file, start, length, signal, progress, 0, requiredFormat);
   const n = await duration(blob, signal);
   // Los contenedores expresan la duración con la precisión de sus fotogramas.
-  const withinRange = value => Number.isFinite(value) && Math.round(value * 10) / 10 >= 5 && Math.round(value * 10) / 10 <= 10;
+  const withinRange = value => Number.isFinite(value) && Math.round(value * 10) / 10 >= (requiredFormat ? 3 : 5) && Math.round(value * 10) / 10 <= 10;
   if (withinRange(n) && Math.abs(length - n) < .12) return blob;
   // Algunos codificadores agregan un paquete de audio al final.
   if (n > 10 && n <= 10.15) {
@@ -41,15 +41,27 @@ export async function recortar(file, start, length, signal, progress, requiredFo
 }
 
 async function encode(file, start, length, signal, progress, margin, requiredFormat) {
-  if (length < 5 || length > 10 || start < 0) throw Error('intervalo');
+  if (length < (requiredFormat ? 3 : 5) || length > 10 || start < 0) throw Error('intervalo');
   const input = new Input({formats: ALL_FORMATS, source: new BlobSource(file)});
   try {
     const video = await input.getPrimaryVideoTrack();
     const audio = await input.getPrimaryAudioTrack();
     if (!video) throw Error('video');
+    // En algunas grabaciones MP4 de MediaRecorder, VP9 llega sin nivel (00).
+    // WebCodecs puede rechazar ese descriptor aunque el mismo video se reproduzca.
+    const config = await video.getDecoderConfig();
+    if (config?.codec.startsWith('vp09.00.00.08') && config.codedWidth * config.codedHeight <= 1280 * 720 &&
+        typeof VideoDecoder !== 'undefined' && !await video.canDecode()) {
+      const codec = config.codec.replace('vp09.00.00.', 'vp09.00.31.');
+      const support = await VideoDecoder.isConfigSupported({...config, codec});
+      if (support.supported) config.codec = codec;
+    }
     const scale = Math.min(1, 1280 / Math.max(video.displayWidth, video.displayHeight));
     const even = x => Math.max(2, 2 * Math.round(x * scale / 2));
-    for (const mp4 of requiredFormat === 'mp4' ? [true] : requiredFormat === 'webm' ? [false] : [true, false]) {
+    // Algunas cámaras de Chromium generan MP4 con VP9 y no disponen de codificador AVC.
+    const codecs = requiredFormat === 'mp4' ? ['avc', 'vp9'] : requiredFormat === 'webm' ? ['vp8'] : ['avc', 'vp8'];
+    for (const codec of codecs) {
+      const mp4 = codec !== 'vp8';
       signal.throwIfAborted();
       const target = new BufferTarget();
       const output = new Output({target, format: mp4 ? new Mp4OutputFormat() : new WebMOutputFormat()});
@@ -58,7 +70,7 @@ async function encode(file, start, length, signal, progress, margin, requiredFor
         input, output, tags: {}, showWarnings: false,
         trim: {start:Math.max(0.000001, start), end: start + length - margin - (length > 5 && audio && !mp4 ? .025 : 0)},
         video: track => track !== video ? {discard:true} : {
-          codec: mp4 ? 'avc' : 'vp8', bitrate: 1600000, frameRate: 30,
+          codec, bitrate: 1600000, frameRate: 30,
           width: even(video.displayWidth), height: even(video.displayHeight),
           fit:'contain', allowRotationMetadata:false, forceTranscode:true
         },
@@ -68,7 +80,7 @@ async function encode(file, start, length, signal, progress, margin, requiredFor
         }
       }); } catch (error) {
         signal.throwIfAborted();
-        if (requiredFormat) throw error;
+        if (codec === codecs[codecs.length - 1]) throw error;
         continue;
       }
       if (!conversion.isValid || !conversion.utilizedTracks.includes(video) ||
@@ -83,7 +95,7 @@ async function encode(file, start, length, signal, progress, margin, requiredFor
         return new Blob([target.buffer], {type:mp4 ? 'video/mp4' : 'video/webm'});
       } catch (error) {
         signal.throwIfAborted();
-        if (requiredFormat) throw error;
+        if (codec === codecs[codecs.length - 1]) throw error;
         await conversion.cancel().catch(() => {});
       } finally { signal.removeEventListener('abort', cancel); }
     }
