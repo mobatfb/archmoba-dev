@@ -971,7 +971,7 @@
     if (sharedLoopClip && (pendingClip?.clip === sharedLoopClip || clips[current] === sharedLoopClip)) {
       cancelPending();
       failed = clips.length;
-      showMessage('No se pudo reproducir el video compartido.');
+      showMessage('No se pudo reproducir el video.');
       return;
     }
     if (++failed < clips.length) load(position + 1);
@@ -1071,6 +1071,8 @@
           }
           failed = 0;
           resumeOnReturn = document.hidden;
+          exitSharedLoop();
+          sharedLoopClip = publishedClip;
           startAt(publishedClip);
           status.textContent = 'Video publicado';
           status.hidden = false;
