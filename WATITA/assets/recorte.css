@@ -3,7 +3,7 @@
  bottom:calc(var(--shutter-bottom) + (var(--shutter-size) - 44px)/2);
  display:grid;place-items:center;padding:0;background:#111714ab;border-color:#ffffff42;touch-action:manipulation
 }
-.camera-open #pickVideo{display:none}
+
 #trimPanel{
  position:absolute;inset:0;z-index:5;background:#090f12;color:white;
  display:flex;flex-direction:column;overflow:auto;overscroll-behavior:contain;

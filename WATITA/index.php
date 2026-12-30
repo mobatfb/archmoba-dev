@@ -137,7 +137,7 @@ html,body{overscroll-behavior:none}
 </style>
 <link rel="stylesheet" href="assets/camara.css?v=3">
 <link rel="stylesheet" href="assets/perfil.css?v=7">
-<link rel="stylesheet" href="assets/recorte.css">
+<link rel="stylesheet" href="assets/recorte.css?v=2">
 </head>
 <body>
 <main class="player starting" aria-label="Videos de WATITA">
@@ -161,11 +161,6 @@ html,body{overscroll-behavior:none}
 <div id="message" class="message" hidden><span id="messageText"></span><br><button id="retry" type="button">Reproducir</button></div>
 <div class="bottom"><div class="progress" aria-hidden="true"><span id="progress"></span></div></div>
 <button id="sound" type="button" aria-label="Activar sonido" title="Activar sonido" aria-pressed="false"><svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3z"/><path class="silent" d="m16 10 5 5m0-5-5 5"/><path class="audible" d="M16 9q3 3 0 6m3-9q6 6 0 12"/></svg></button>
-<button type="button" id="pickVideo" title="Subir video" aria-label="Subir video del dispositivo" hidden>
-  <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-    <rect x="3" y="3" width="18" height="18" rx="4"/><path d="m3 16 5-5 4 4 3-3 6 6"/><circle cx="15.5" cy="8" r="1.5"/>
-  </svg>
-</button>
 <input type="file" accept="video/*" id="localVideo" hidden>
 <section id="trimPanel" aria-label="Editor de video" hidden>
   <header><button id="trimClose" aria-label="Cerrar editor">×</button><strong>Recortar video</strong><button id="trimChange">Cambiar</button></header>
@@ -183,6 +178,11 @@ html,body{overscroll-behavior:none}
   </div>
 </section>
 <section id="cameraPanel" aria-label="Cámara de WATITA" hidden>
+  <button type="button" id="pickVideo" title="Subir video" aria-label="Subir video del dispositivo" hidden>
+  <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <rect x="3" y="3" width="18" height="18" rx="4"/><path d="m3 16 5-5 4 4 3-3 6 6"/><circle cx="15.5" cy="8" r="1.5"/>
+  </svg>
+</button>
   <video id="viewfinder" poster="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" muted playsinline autoplay aria-label="Visor de cámara"></video>
   <video id="takePreview" poster="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" muted playsinline loop aria-label="Vista previa de la toma" hidden></video>
   <button id="exitCamera" type="button" aria-label="Cerrar cámara" title="Cerrar cámara">×</button>
@@ -1020,7 +1020,7 @@ html,body{overscroll-behavior:none}
   load(0);
 
   // La cámara mantiene el mismo video y la posición de lectura del reproductor.
-  const cameraReady = import('./js/camara.js?v=6').then(({ setupCamera }) => {
+  const cameraReady = import('./js/camara.js?v=7').then(({ setupCamera }) => {
     const status = document.getElementById('publishStatus');
     let wasPlaying = false, toastTimer;
     return setupCamera({
