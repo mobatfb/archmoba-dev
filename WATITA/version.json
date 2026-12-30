@@ -3,9 +3,9 @@
   "repository": "mobatfb/archmoba-dev",
   "branch": "main",
   "prefix": "WATITA/",
-  "sha": "bb48346cd68cc4fe0400f94a6009a3035e7b4175",
-  "message": "WATITA: mostrar una espiral de carga y abrir las portadas con efecto de portal\n\nCompartir la transición en perfiles, favoritos y búsqueda. Esperar la decodificación de la portada, respetar la reducción de movimiento y mostrar el logo si la imagen no está disponible.",
-  "timestamp": "2026-12-30T14:43:45Z",
+  "sha": "810ee06280298810c80f50325526e1a2043abf0f",
+  "message": "WATITA: guardar y mostrar las fotos de perfil a 128 × 128 px\n\nConservar la precisión del recorte al editar y dar espacio a los contadores en móviles estrechos.",
+  "timestamp": "2026-12-30T17:00:18Z",
   "count": 39,
   "tree": [
     {
@@ -47,8 +47,8 @@
       "path": "WATITA/assets/perfil.css",
       "mode": "100644",
       "type": "blob",
-      "sha": "45e63507d66d57a463b398d5b815e2e2f5ced5ac",
-      "sha256": "a0e4d4a5a23ef7b18a3331d598a971544931afc4140053e80ea09144269540b3"
+      "sha": "f12eb3d567e504dc929be30d2fa736fddd65abc1",
+      "sha256": "b6aea8e82f2ebbeef02ddb46146aaa2d77ffdd730fcc102a1048fdfd0aafa97d"
     },
     {
       "path": "WATITA/assets/recorte.css",
@@ -89,8 +89,8 @@
       "path": "WATITA/index.php",
       "mode": "100644",
       "type": "blob",
-      "sha": "5fe27a4caebe5bcba060b1e2955ebb07c139c387",
-      "sha256": "c72d5b5f5721e7f065e63dbc1f53241b4c594e32aa9dbdf322c7f399a8e3617c"
+      "sha": "59ed45a32399769a3714efa39224baefccff5e5a",
+      "sha256": "bd301fe3f90f00d5b7b7488dea897e3ed2d641902fdefdf9233c10a1973272f7"
     },
     {
       "path": "WATITA/js/camara.js",
@@ -131,8 +131,8 @@
       "path": "WATITA/js/perfil.js",
       "mode": "100644",
       "type": "blob",
-      "sha": "293903211b0021c14e748df0867abe132a334235",
-      "sha256": "4f4569edca09c85f9198a4271d7641ae8bc6d5522dc9bdcda1b3fd8226dbf895"
+      "sha": "237605f76c07393b36ef7ee5b42aff8c5efbea66",
+      "sha256": "2818f3034cbf154d6179eb59ac01e476bd7bdc2d6d186957d1751c0cf433b5d3"
     },
     {
       "path": "WATITA/js/recorte.js",
@@ -250,8 +250,8 @@
       "path": "WATITA/php/social.php",
       "mode": "100644",
       "type": "blob",
-      "sha": "a4d27b60c82121065f07a9978db1b28b0aa23624",
-      "sha256": "66488d261f7fa68ab449085f8829aa9ab95e138803644d3a94118853e2e25174"
+      "sha": "0eb9a3779a12bc9e00af557e01f16d42dc878682",
+      "sha256": "dbcfec559417e5d9357c2e0eeff31b02afb69668edac00886e77c24803acd419"
     },
     {
       "path": "WATITA/php/visualizaciones.php",
