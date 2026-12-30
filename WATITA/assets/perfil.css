@@ -186,12 +186,12 @@
 
 #profileTrimDialog #trimPanel header{position:static;inset:auto;background:none;pointer-events:auto}
 
-#feedActions{position:absolute;z-index:4;right:max(12px,env(safe-area-inset-right,0px));bottom:calc(var(--shutter-bottom) + var(--shutter-size) + 16px);display:flex;flex-direction:column;align-items:center;gap:10px;pointer-events:auto}
+#feedActions{position:absolute;z-index:4;right:max(12px,env(safe-area-inset-right,0px));bottom:calc(20px + env(safe-area-inset-bottom,0px));display:flex;flex-direction:column;align-items:center;gap:10px;pointer-events:auto}
 #feedActions button{display:grid;place-items:center;width:46px;height:46px;padding:0;border-radius:50%;background:#151c1cb8;border:1px solid #ffffff45;color:white;touch-action:manipulation}
 #feedActions #likeButton{height:auto;min-height:56px;width:46px;min-width:0;display:flex;flex-direction:column-reverse;gap:3px;padding:7px 0;border-radius:24px;font-size:12px;line-height:1}
 #feedInfo{right:76px}
 .camera-open #feedActions,.starting #feedActions{display:none}
-@media(max-height:520px){#feedActions{gap:5px;bottom:calc(var(--shutter-bottom) + 8px)}#feedActions button{width:37px;height:37px}#feedActions #likeButton{width:37px;min-height:44px}}
+@media(max-height:520px){#feedActions{gap:5px;bottom:calc(12px + env(safe-area-inset-bottom,0px))}#feedActions button{width:37px;height:37px}#feedActions #likeButton{width:37px;min-height:44px}}
 #feedComments{position:fixed;inset:auto 0 0;margin:0 auto;width:100%;max-width:580px;max-height:78vh;max-height:78dvh;padding:16px 16px max(16px,env(safe-area-inset-bottom,0px));border:1px solid #ffffff30;border-radius:22px 22px 0 0;background:#141c20;color:#fff;box-shadow:0 -12px 60px #0008;overflow:auto}
 #feedComments::backdrop{background:#0008}
 #feedComments header{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;font-size:18px}
