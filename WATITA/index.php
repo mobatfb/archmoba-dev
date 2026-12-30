@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__ . '/php/publicaciones.php';
-[$publishToken, $published, $descriptions] = Watita\prepareFeed();
+[$publishToken, $published, $descriptions, $hashtags] = Watita\prepareFeed();
 ?>
 <!doctype html>
 <html lang="es">
@@ -483,6 +483,29 @@ html,body{overscroll-behavior:none}
     photo: '',
     description: "Viaje al horizonte, guardando cada instante ¿A dónde irías? #WATITA #Viajes #Mar #Momentos #Aventura"
   };
+  const rawHashtags = <?= json_encode((object) $hashtags, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+  const hashtagGuide = new Map();
+  function tagKeys(text) {
+    return [...new Set((text.match(/#[\p{L}\p{N}_]+/gu) || []).map(tag => tag.toLowerCase()))];
+  }
+  for (const [tag, entries] of Object.entries(rawHashtags)) {
+    if (!Array.isArray(entries)) continue;
+    const key = tag.toLowerCase();
+    if (!hashtagGuide.has(key)) hashtagGuide.set(key, new Set());
+    for (const clip of entries) if (typeof clip === 'string') hashtagGuide.get(key).add(clip);
+  }
+  function reindexClip(clip, details) {
+    for (const [key, entries] of hashtagGuide) {
+      entries.delete(clip);
+      if (!entries.size) hashtagGuide.delete(key);
+    }
+    if (!details) return;
+    for (const key of tagKeys(details.description || '')) {
+      if (!hashtagGuide.has(key)) hashtagGuide.set(key, new Set());
+      hashtagGuide.get(key).add(clip);
+    }
+  }
+  reindexClip('assets/velero.mp4', descriptions['assets/velero.mp4']);
   function renderPublisher(container, details, onTag = filterTag) {
     container.hidden = !details;
     if (!details) return;
@@ -548,8 +571,15 @@ html,body{overscroll-behavior:none}
     refreshPublisher: () => showDescription(clips[current]),
     details: clip => descriptions[clip],
     updateClip(clip, details) {
+      const oldTags = tagKeys(descriptions[clip]?.description || '').sort().join('|');
       descriptions[clip] = details;
+      reindexClip(clip, details);
       if (clips[current] === clip) showDescription(clip);
+      if (activeTag && oldTags !== tagKeys(details.description || '').sort().join('|')) {
+        const matches = matchingClips();
+        if (!matches.length) clearFilter();
+        else startAt(matches.includes(clips[current]) ? clips[current] : matches[0]);
+      }
     },
     removeClip(clip) {
       const at = clips.indexOf(clip);
@@ -557,6 +587,7 @@ html,body{overscroll-behavior:none}
       const playing = clips[current];
       clips.splice(at, 1);
       delete descriptions[clip];
+      reindexClip(clip, null);
       clearFilter(false);
       current = Math.max(0, clips.indexOf(playing));
       startAt(clips[0]);
@@ -935,14 +966,14 @@ html,body{overscroll-behavior:none}
   const filterBadge = document.getElementById('filterBadge');
   function matchingClips() {
     if (!activeTag) return clips;
-    const wanted = activeTag.toLocaleLowerCase();
-    return clips.filter(id => (descriptions[id]?.description || '')
-      .match(/#[\p{L}\p{N}_]+/gu)?.some(tag => tag.toLocaleLowerCase() === wanted));
+    const wanted = activeTag.toLowerCase();
+    const entries = hashtagGuide.get(wanted);
+    return entries ? clips.filter(id => entries.has(id)) : [];
   }
   function filterTag(tag) {
-    const wanted = tag.toLocaleLowerCase();
-    const matches = clips.filter(id => (descriptions[id]?.description || '')
-      .match(/#[\p{L}\p{N}_]+/gu)?.some(item => item.toLocaleLowerCase() === wanted));
+    const wanted = tag.toLowerCase();
+    const entries = hashtagGuide.get(wanted);
+    const matches = entries ? clips.filter(id => entries.has(id)) : [];
     if (!matches.length) return;
     if (!activeTag) filterReturn = clips[current] || '';
     activeTag = tag;
@@ -1181,6 +1212,7 @@ html,body{overscroll-behavior:none}
         if (publishedClip) {
           clearFilter(false);
           descriptions[publishedClip] = details;
+          reindexClip(publishedClip, details);
           const previous = clips.indexOf(publishedClip);
           if (previous !== -1) clips.splice(previous, 1);
           clips.unshift(publishedClip);

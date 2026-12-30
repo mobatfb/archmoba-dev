@@ -42,6 +42,49 @@ function detailsFor(string $clip): array {
     return $fallback;
 }
 
+// La guía conserva los hashtags tal como se escribieron; la búsqueda ignora mayúsculas.
+function buildHashtagIndex(array $clips): array {
+    $index = [];
+    foreach ($clips as $clip) {
+        $description = detailsFor($clip)['description'];
+        preg_match_all('/#[\\p{L}\\p{N}_]+/u', $description, $matches);
+        foreach (array_unique($matches[0] ?? []) as $tag) $index[$tag][] = $clip;
+    }
+    return $index;
+}
+
+// El llamador mantiene bloqueado uploads/index.html durante cada cambio.
+function markHashtagsDirty(): void {
+    $path = MEDIA_DIR . '/.hashtags.json';
+    if (is_file($path) || is_link($path)) @unlink($path);
+}
+
+function saveHashtagIndex(array $index): void {
+    $path = MEDIA_DIR . '/.hashtags.json';
+    if (is_link($path)) return;
+    $part = MEDIA_DIR . '/.' . bin2hex(random_bytes(16)) . '.part';
+    $json = json_encode((object) $index, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    if ($json === false || @file_put_contents($part, $json, LOCK_EX) === false
+        || !@chmod($part, 0644) || !@rename($part, $path)) @unlink($part);
+}
+
+function rebuildHashtagIndex(): array {
+    $index = buildHashtagIndex(listing());
+    saveHashtagIndex($index);
+    return $index;
+}
+
+function readHashtagIndex(array $clips): array {
+    $path = MEDIA_DIR . '/.hashtags.json';
+    if (!is_link($path) && is_file($path)) {
+        $index = json_decode((string) @file_get_contents($path), true);
+        if (is_array($index)) return $index;
+    }
+    $index = buildHashtagIndex($clips);
+    if (is_dir(MEDIA_DIR) && !is_link(MEDIA_DIR)) saveHashtagIndex($index);
+    return $index;
+}
+
 function videoFormat(string $file): string {
     // No confiar en el nombre, la extensión ni el MIME enviado por el cliente.
     $head = @file_get_contents($file, false, null, 0, 65536);
@@ -81,8 +124,10 @@ function manage(string $token): never {
         respond(403, ['error' => 'No tienes la clave para gestionar este video.']);
     }
     if ($action === 'delete') {
+        markHashtagsDirty();
         if (!@unlink($path)) respond(503, ['error' => 'No se pudo eliminar el video.']);
         @unlink($metaPath);
+        rebuildHashtagIndex();
         respond(200, ['ok' => true]);
     }
     if ($action === 'profile') {
@@ -107,12 +152,14 @@ function manage(string $token): never {
             respond(400, ['error' => 'Usa hasta 100 caracteres y 5 hashtags.']);
         $meta['description'] = trim($description) ?: DEFAULT_DESCRIPTION;
     }
+    if ($action === 'edit') markHashtagsDirty();
     $part = MEDIA_DIR . '/.' . bin2hex(random_bytes(16)) . '.part';
     $json = json_encode($meta, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     if ($json === false || @file_put_contents($part, $json, LOCK_EX) === false || !@chmod($part, 0644) || !@rename($part, $metaPath)) {
         @unlink($part);
         respond(503, ['error' => 'No se pudo guardar la descripción.']);
     }
+    if ($action === 'edit') rebuildHashtagIndex();
     respond(200, ['ok' => true, 'details' => detailsFor($clip)]);
 }
 
@@ -206,12 +253,14 @@ function publish(string $token): never {
         respond(503, ['error' => 'No se pudo guardar la descripción. Vuelve a intentarlo.']);
     }
     // El reproductor solo ve archivos terminados y con nombres generados aquí.
+    markHashtagsDirty();
     $part = MEDIA_DIR . '/.' . bin2hex(random_bytes(16)) . '.part';
     if (!@move_uploaded_file($tmp, $part) || !@chmod($part, 0644) || !@rename($part, $dest)) {
         @unlink($part);
         @unlink($meta);
         respond(503, ['error' => 'No se pudo guardar la toma en el hosting. Revisa el espacio y los permisos.']);
     }
+    rebuildHashtagIndex();
     flock($lock, LOCK_UN);
     fclose($lock);
     $recent[] = $now;
@@ -238,8 +287,14 @@ function prepareFeed(): array {
         publish($token);
     }
     if ($token) session_write_close();
+    $lockPath = MEDIA_DIR . '/index.html';
+    $lock = is_dir(MEDIA_DIR) && !is_link(MEDIA_DIR) && !is_link($lockPath) ? @fopen($lockPath, 'c') : false;
+    $locked = $lock && @flock($lock, LOCK_EX);
     $clips = listing();
     $descriptions = [];
     foreach ($clips as $clip) $descriptions[$clip] = detailsFor($clip);
-    return [$token, $clips, $descriptions];
+    $hashtags = $locked ? readHashtagIndex($clips) : buildHashtagIndex($clips);
+    if ($locked) flock($lock, LOCK_UN);
+    if ($lock) fclose($lock);
+    return [$token, $clips, $descriptions, $hashtags];
 }
