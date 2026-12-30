@@ -5,6 +5,7 @@ namespace Watita;
 
 require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/visualizaciones.php';
+require_once __DIR__ . '/social.php';
 
 // Esta carpeta de datos queda fuera del código administrado por update.php.
 const MEDIA_DIR = __DIR__ . '/../uploads';
@@ -209,7 +210,8 @@ function manage(string $token): never {
         $authorId = $_POST['author_id'] ?? '';
         if (!is_string($authorId) || ($authorId !== '' && !preg_match('/\\A[a-f0-9]{32}\\z/', $authorId)))
             respond(400, ['error' => 'No se pudo guardar el perfil.']);
-        if ($authorId !== '') $meta['authorId'] = $authorId;
+        if ($account = demoAccount()) $meta['authorId'] = $account['id'];
+        elseif ($authorId !== '') $meta['authorId'] = $authorId;
         $meta['name'] = trim($name) ?: 'Usuario';
         $meta['photo'] = $photo;
     } else {
@@ -312,6 +314,7 @@ function publish(string $token): never {
     $authorId = $_POST['author_id'] ?? '';
     if (!is_string($authorId) || ($authorId !== '' && !preg_match('/\\A[a-f0-9]{32}\\z/', $authorId)))
         respond(400, ['error' => 'No se pudo guardar el perfil.']);
+    $authorId = demoAccount()['id'];
     $ownerKey = $_POST['owner_key'] ?? '';
     if (!is_string($ownerKey) || !preg_match('/\\A[a-f0-9]{64}\\z/', $ownerKey))
         respond(400, ['error' => 'No se pudo guardar la clave del video.']);
@@ -415,6 +418,10 @@ function comments(string $token, bool $write): never {
     $demo = DEMO_CLIPS;
     if (!is_string($clip) || (!in_array($clip, $demo, true) && !preg_match('~\Auploads/[a-f0-9]{64}\.(mp4|webm)\z~', $clip)))
         respond(400, ['error' => 'Video inválido.']);
+    $actor = demoAccount()['id'] ?? '';
+    $social = socialStore(static fn(&$s)=>$s);
+    if (!socialPermits($social,$clip,$actor)) respond(404,['error'=>'Video no disponible.']);
+    $reply = $_POST['reply'] ?? ''; $replyOwner='';
     if ($write) {
         $text = $_POST['text'] ?? '';
         $name = $_POST['author_name'] ?? '';
@@ -455,7 +462,16 @@ function comments(string $token, bool $write): never {
     if (!is_array($items)) respond(503, ['error' => 'No se pudieron leer los comentarios.']);
     if ($write) {
         if (count($items) >= 500) respond(507, ['error' => 'Se alcanzó el límite de comentarios de la prueba.']);
-        $items[] = ['name' => trim($name), 'photo' => $photo, 'text' => trim($text), 'time' => $now];
+        if (!is_string($reply)) respond(400,['error'=>'Respuesta inválida.']);
+        if ($reply !== '') {
+            $found=false;
+            foreach ($items as $i=>$parent) if (($parent['id']??'legacy-'.$i)===$reply) {
+                if(socialBlocked($social,$actor,$parent['authorId']??''))respond(403,['error'=>'Comentario no disponible.']);
+                $found=true;$replyOwner=$parent['authorId']??'';break;
+            }
+            if(!$found)respond(404,['error'=>'Comentario no disponible.']);
+        }
+        $items[] = ['id'=>bin2hex(random_bytes(12)),'reply'=>$reply,'authorId'=>$actor,'name'=>trim($name),'photo'=>$photo,'text'=>trim($text),'time'=>$now];
         $part = MEDIA_DIR . '/.' . bin2hex(random_bytes(16)) . '.part';
         $json = json_encode($items, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         if ($json === false || @file_put_contents($part, $json, LOCK_EX) === false
@@ -469,7 +485,9 @@ function comments(string $token, bool $write): never {
     flock($lock, LOCK_UN);
     fclose($lock);
     session_write_close();
-    respond($write ? 201 : 200, ['ok' => true, 'comments' => $items]);
+    if($write)socialCommentNotice($clip,$actor,$replyOwner);
+    $visible=[];foreach($items as $i=>$item){if(socialBlocked($social,$actor,$item['authorId']??''))continue;$item['id']??='legacy-'.$i;$visible[]=$item;}
+    respond($write ? 201 : 200, ['ok' => true, 'comments' => $visible]);
 }
 
 function prepareFeed(): array {
@@ -487,6 +505,7 @@ function prepareFeed(): array {
     if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
         if (!$token) respond(503, ['error' => 'No se pudo abrir la sesión de publicación en el hosting.']);
         if (in_array($_POST['action'] ?? '', ['otp_send','otp_verify','otp_logout'], true)) otpRequest($token, $_POST['action']);
+        if (is_string($_POST['action']??null)&&str_starts_with($_POST['action'],'social_')) socialRequest($token,$_POST['action']);
         if (($_POST['action'] ?? '') === 'view') registerView($token);
         if (($_POST['action'] ?? '') === 'comments') comments($token, false);
         if (($_POST['action'] ?? '') === 'comment') {
@@ -503,7 +522,8 @@ function prepareFeed(): array {
     $lock = is_dir(MEDIA_DIR) && !is_link(MEDIA_DIR) && !is_link($lockPath) ? @fopen($lockPath, 'c') : false;
     $locked = $lock && @flock($lock, LOCK_EX);
     if ($locked) protectMediaMetadata();
-    $clips = listing();
+    $social = socialStore(static fn(&$s)=>socialSnapshot($s,$account['id']??''));
+    $clips = array_values(array_diff(listing(),$social['hidden']));
     $descriptions = [];
     foreach ($clips as $clip) $descriptions[$clip] = detailsFor($clip);
     $hashtags = $locked ? readHashtagIndex($clips) : buildHashtagIndex($clips);
@@ -520,5 +540,5 @@ function prepareFeed(): array {
     }
     if ($locked) flock($lock, LOCK_UN);
     if ($lock) fclose($lock);
-    return [$token, $clips, $descriptions, $hashtags, $commentCounts, $account, $viewCounts];
+    return [$token, $clips, $descriptions, $hashtags, $commentCounts, $account, $viewCounts, $social];
 }

@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__ . '/php/publicaciones.php';
-[$publishToken, $published, $descriptions, $hashtags, $commentCounts, $demoAccount, $viewCounts] = Watita\prepareFeed();
+[$publishToken, $published, $descriptions, $hashtags, $commentCounts, $demoAccount, $viewCounts, $social] = Watita\prepareFeed();
 define('WATITA_VIEW', true);
 ?>
 <!doctype html>
