@@ -6,7 +6,7 @@ export function setupCamera({ profiles, onOpen, onClose, token: publishToken }) 
   const exit = get('exitCamera'), retry = get('cameraRetry');
   const notice = get('cameraNotice'), clock = get('recordTime');
   const actions = get('takeActions'), save = get('saveTake'), retake = get('newTake');
-  const publish = get('publishTake'), countdown = get('lastSeconds'), description = get('takeDescription');
+  const publish = get('publishTake'), countdown = get('lastSeconds'), description = get('takeDescription'), descriptionCount = get('descriptionCount');
   const LAP = 5000, LIMIT = LAP * 2;
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   let take = null, sending = false, numberPulse = null;
@@ -27,6 +27,7 @@ export function setupCamera({ profiles, onOpen, onClose, token: publishToken }) 
       description.value = value;
       say('Puedes añadir hasta 5 hashtags.');
     }
+    descriptionCount.textContent = description.value.length + '/100';
   });
 
   function say(text) {
@@ -52,7 +53,7 @@ export function setupCamera({ profiles, onOpen, onClose, token: publishToken }) 
       if (numberPulse) numberPulse.cancel();
     }
     live.hidden = feed || review || error;
-    actions.hidden = preview.hidden = description.hidden = !review;
+    actions.hidden = preview.hidden = description.hidden = descriptionCount.hidden = !review;
     retry.hidden = !error;
     clock.hidden = !recording && !finishing;
     shutter.hidden = editing || review || error;
@@ -103,6 +104,7 @@ export function setupCamera({ profiles, onOpen, onClose, token: publishToken }) 
     stopStream();
     clearPreview();
     description.value = '';
+    descriptionCount.textContent = '0/100';
   }
   function closeCamera(publishedClip = null, publishedDetails = null) {
     if (phase === 'feed' || sending) return;

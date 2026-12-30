@@ -143,7 +143,7 @@ html,body{overscroll-behavior:none}
 .publisherText span{display:block;white-space:pre-wrap;overflow-wrap:anywhere;max-height:10em;overflow:hidden}
 .camera-open #feedInfo{display:none}
 </style>
-<link rel="stylesheet" href="assets/camara.css?v=4">
+<link rel="stylesheet" href="assets/camara.css?v=5">
 <link rel="stylesheet" href="assets/perfil.css?v=9">
 <link rel="stylesheet" href="assets/recorte.css?v=2">
 </head>
@@ -199,7 +199,8 @@ html,body{overscroll-behavior:none}
   <span id="lastSeconds" aria-hidden="true" hidden></span>
   <div id="cameraNotice" role="status" hidden></div>
   <button id="cameraRetry" type="button" hidden>Reintentar</button>
-  <textarea id="takeDescription" maxlength="100" rows="2" aria-label="Descripción opcional" placeholder="Añade una descripción (máx. 100 caracteres)"></textarea>
+  <textarea id="takeDescription" maxlength="100" rows="2" aria-label="Descripción opcional" aria-describedby="descriptionCount" placeholder="Añade una descripción (máx. 100 caracteres)"></textarea>
+  <span id="descriptionCount" aria-label="Caracteres usados" hidden>0/100</span>
   <div id="takeActions" hidden>
     <button id="newTake" type="button">Repetir</button>
     <a id="saveTake" download>Guardar</a>
@@ -1056,7 +1057,7 @@ html,body{overscroll-behavior:none}
   load(0);
 
   // La cámara mantiene el mismo video y la posición de lectura del reproductor.
-  const cameraReady = import('./js/camara.js?v=9').then(({ setupCamera }) => {
+  const cameraReady = import('./js/camara.js?v=10').then(({ setupCamera }) => {
     const status = document.getElementById('publishStatus');
     let wasPlaying = false, toastTimer;
     return setupCamera({

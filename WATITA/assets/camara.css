@@ -221,5 +221,7 @@
 #cameraPanel.opening { background: #05060669; }
 #cameraPanel.opening #viewfinder, #takePreview.preparing { opacity: 0; pointer-events: none; }
 
-#takeDescription{position:absolute;left:12px;right:12px;bottom:calc(var(--shutter-bottom) + 56px);width:calc(100% - 24px);max-height:6em;resize:none;padding:10px 14px;border:1px solid #ffffff55;border-radius:14px;background:#111b;color:white;font:15px/1.35 system-ui}
+#takeDescription{position:absolute;left:12px;right:12px;bottom:calc(var(--shutter-bottom) + 56px);width:calc(100% - 24px);max-height:6em;resize:none;padding:10px 68px 10px 14px;border:1px solid #ffffff55;border-radius:14px;background:#111b;color:white;font:15px/1.35 system-ui}
 #takeDescription::placeholder{color:#ddd}
+
+#descriptionCount{position:absolute;right:24px;bottom:calc(var(--shutter-bottom) + 64px);font:600 12px/1 system-ui;color:#d4ded6;pointer-events:none}
