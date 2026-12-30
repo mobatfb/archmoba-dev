@@ -166,7 +166,13 @@
 #clipPreview #previewInfo .publisherText{text-align:left}
 #clipPreview #previewInfo .publisherName{display:block;text-align:left;justify-self:start;place-items:unset}
 
-#clipPreview #clipActionDialog[data-mode="delete"]{width:min(84vw,300px);padding:18px}
+#clipPreview #clipActionDialog[data-mode="delete"]{
+  position:fixed;inset:auto;top:50%;left:50%;right:auto;bottom:auto;
+  margin:0;transform:translate(-50%,-50%);
+  width:calc(100% - 40px);max-width:280px;min-width:0;
+  height:auto;height:fit-content;min-height:0;max-height:calc(100vh - 40px);
+  padding:16px;box-sizing:border-box;overflow:auto
+}
 #clipPreview #clipActionDialog[data-mode="delete"] #clipActionForm{gap:16px}
 #clipPreview #clipActionDialog[data-mode="delete"] #clipActionTitle{text-align:center;font-size:17px;white-space:normal}
 #clipPreview #clipActionDialog[data-mode="delete"] #clipActionMessage{text-align:center}

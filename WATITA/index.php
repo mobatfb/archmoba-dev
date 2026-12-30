@@ -147,7 +147,7 @@ html,body{overscroll-behavior:none}
 #filterBadge b{font-size:20px;line-height:1}
 </style>
 <link rel="stylesheet" href="assets/camara.css?v=5">
-<link rel="stylesheet" href="assets/perfil.css?v=17">
+<link rel="stylesheet" href="assets/perfil.css?v=18">
 <link rel="stylesheet" href="assets/recorte.css?v=3">
 </head>
 <body>
