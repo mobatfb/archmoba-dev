@@ -1047,7 +1047,18 @@ html,body{overscroll-behavior:none}
   });
 
   // El catálogo es estable. El historial guarda la ruta real de cada gesto.
-  let order = [], position = 0, activeTag = '', filterReturn = '';
+  let order = [], position = 0, activeTag = '', filterReturn = '', sharedLoopClip = '';
+  function exitSharedLoop() {
+    if (!sharedLoopClip) return;
+    sharedLoopClip = '';
+    for (const media of players) media.loop = false;
+    // Al navegar al feed normal, el enlace deja de fijar el video compartido.
+    try {
+      const url = new URL(location.href);
+      url.searchParams.delete('clip');
+      history.replaceState(history.state, '', url.href);
+    } catch {}
+  }
   const filterBadge = document.getElementById('filterBadge');
   function matchingClips() {
     if (!activeTag) return clips;
@@ -1060,6 +1071,7 @@ html,body{overscroll-behavior:none}
     const entries = hashtagGuide.get(wanted);
     const matches = entries ? clips.filter(id => entries.has(id)) : [];
     if (!matches.length) return;
+    exitSharedLoop();
     if (!activeTag) filterReturn = clips[current] || '';
     activeTag = tag;
     filterBadge.querySelector('span').textContent = tag;
@@ -1185,6 +1197,7 @@ html,body{overscroll-behavior:none}
     video.setAttribute('aria-hidden', 'true');
     video.muted = true;
     standby = video;
+    standby.loop = false;
     video = media;
     video.id = 'video';
     video.removeAttribute('aria-hidden');
@@ -1213,10 +1226,12 @@ html,body{overscroll-behavior:none}
     cancelPending();
     position = index;
     const clip = order[index];
+    if (sharedLoopClip && clip !== sharedLoopClip) exitSharedLoop();
     keepPicture();
     video.pause();
     message.hidden = true;
     prepare(standby, clip, 'auto');
+    standby.loop = !!sharedLoopClip && clip === sharedLoopClip;
     pendingClip = { media: standby, clip };
     if (document.hidden) resumeOnReturn = true;
     play();
@@ -1241,7 +1256,12 @@ html,body{overscroll-behavior:none}
     });
     media.addEventListener('ended', () => {
       if (!media.ended) return;
-      if (media === video && !pendingClip) load(position + 1);
+      if (media === video && !pendingClip) {
+        if (sharedLoopClip && clips[current] === sharedLoopClip) {
+          media.currentTime = 0;
+          play();
+        } else load(position + 1);
+      }
       else if (pendingClip?.media === media) skipFailed();
     });
     media.addEventListener('timeupdate', () => {
@@ -1254,6 +1274,12 @@ html,body{overscroll-behavior:none}
     });
   }
   function skipFailed() {
+    if (sharedLoopClip && (pendingClip?.clip === sharedLoopClip || clips[current] === sharedLoopClip)) {
+      cancelPending();
+      failed = matchingClips().length;
+      showMessage('No se pudo reproducir el video compartido.');
+      return;
+    }
     if (++failed < matchingClips().length) load(position + 1);
     else {
       cancelPending();
@@ -1275,8 +1301,10 @@ html,body{overscroll-behavior:none}
   }
   sound.addEventListener('click', () => setMuted(!muted));
   const sharedClip = new URLSearchParams(location.search).get('clip');
-  if (sharedClip && clips.includes(sharedClip)) startAt(sharedClip);
-  else load(0);
+  if (sharedClip && clips.includes(sharedClip)) {
+    sharedLoopClip = sharedClip;
+    startAt(sharedClip);
+  } else load(0);
 
   // La cámara mantiene el mismo video y la posición de lectura del reproductor.
   const cameraReady = import('./js/camara.js?v=14').then(({ setupCamera }) => {
