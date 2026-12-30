@@ -255,3 +255,7 @@
 #clipPreview #clipActions{align-items:center}
 #authorVideos button{position:relative}
 .tileViews{position:absolute;z-index:1;top:5px;left:5px;display:flex;gap:4px;align-items:center;background:#000a;color:white;font:600 11px/1.15 system-ui;padding:4px 5px;border-radius:5px;pointer-events:none}
+
+.tileViews{max-width:calc(100% - 10px);gap:7px;flex-wrap:wrap}
+.tileStat{display:inline-flex;align-items:center;gap:3px;white-space:nowrap}
+.tileHeart{color:#ff6688;font-size:13px;line-height:1}

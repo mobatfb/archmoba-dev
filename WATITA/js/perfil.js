@@ -141,7 +141,16 @@ function setupProfiles(clips, feed) {
   }
   function viewBadge(clip) {
     const badge = node('span', '', 'tileViews'), label = node('span');
-    badge.append(node('span', '▶'), label);
+    const like = node('span', '', 'tileStat'), heart = node('span','♥','tileHeart'), value = node('span');
+    const {count, label:likeLabel} = feed.likeDisplay(clip);
+    value.dataset.likeClip = clip;
+    value.textContent = likeLabel;
+    value.title = count + ' Me gusta';
+    value.setAttribute('aria-label', count + ' Me gusta');
+    like.append(heart,value);
+    const view = node('span','','tileStat');
+    view.append(node('span','▶'),label);
+    badge.append(view,like);
     feed.bindViews(label, clip);
     return badge;
   }
@@ -332,6 +341,12 @@ function setupProfiles(clips, feed) {
     } catch { /* El visor continúa si el navegador no permite capturar el fotograma. */ }
   }
   function updatePreviewLikes(clip, count, label) {
+    for (const stat of document.querySelectorAll('[data-like-clip]')) {
+      if (stat.dataset.likeClip !== clip) continue;
+      stat.textContent = label;
+      stat.title = count + ' Me gusta';
+      stat.setAttribute('aria-label', count + ' Me gusta');
+    }
     if (!viewer.open || viewedClip !== clip) return;
     byId('previewLikeCount').textContent = label;
     byId('previewLike').title = count + ' Me gusta';
