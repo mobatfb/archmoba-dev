@@ -3,9 +3,9 @@
   "repository": "mobatfb/archmoba-dev",
   "branch": "main",
   "prefix": "WATITA/",
-  "sha": "69a5beacff9b034a01b6e9d36374d72010bf442b",
-  "message": "WATITA: corregir ancho y texto de botones de denuncia",
-  "timestamp": "2026-12-30T07:19:23Z",
+  "sha": "97acc5b1ffcdbb3ecf169c3cfcdb2f3d887f44a9",
+  "message": "WATITA: responder en línea sin cortar texto",
+  "timestamp": "2026-12-30T07:20:16Z",
   "count": 38,
   "tree": [
     {
@@ -61,8 +61,8 @@
       "path": "WATITA/assets/social.css",
       "mode": "100644",
       "type": "blob",
-      "sha": "2be1ccc7133c3f725bd85c2f96dfba653260c99f",
-      "sha256": "db85f515357ae2a3f74f402e44e77ade688459af3abf9d8530e56a551463f7ce"
+      "sha": "d44af2041c417061122081d40cd0181e588040f5",
+      "sha256": "ed984faf637f4e80b5bb11e216145493997f9c7e062c35409a9f5cfc3bbb8f8c"
     },
     {
       "path": "WATITA/assets/taxi.mp4",
@@ -89,8 +89,8 @@
       "path": "WATITA/index.php",
       "mode": "100644",
       "type": "blob",
-      "sha": "6482ae7120f0a249aa97ade8f515f9676d2e47c8",
-      "sha256": "d7610b340751123aa0e7c07ff4b50c3ebc943c45c8cf785e35f4d977eb00765e"
+      "sha": "56858b4672183bf20b20c4e0c0d2f1ba86fa7f15",
+      "sha256": "6fdc3c8c8ddab1d495157134080df561e770f8f6b7c31fb5a9c7d9fa385cc102"
     },
     {
       "path": "WATITA/js/camara.js",
