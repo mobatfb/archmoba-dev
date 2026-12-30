@@ -315,7 +315,7 @@ html,body{overscroll-behavior:none}
   </section>
   <small id="storageWarning" hidden>Sin almacenamiento disponible. Este perfil solo durará hasta que recargues.</small>
 </dialog>
-<script src="js/perfil.js?v=20"></script>
+<script src="js/perfil.js?v=21"></script>
 <script>
 (() => {
   const logo = document.querySelector('.brand img');

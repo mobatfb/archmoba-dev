@@ -438,6 +438,10 @@ function setupProfiles(clips, feed) {
     url.hash = '';
     url.searchParams.set('clip', viewedClip);
     try {
+      // La APK usa el menú de Android. Los navegadores mantienen Web Share y el portapapeles.
+      if (typeof window.WatitaAndroid?.shareVideo === 'function' && window.WatitaAndroid.shareVideo(url.href)) return;
+    } catch { /* Si el acceso nativo no está disponible, se utiliza el navegador. */ }
+    try {
       if (navigator.share) { await navigator.share({ title: 'Video en Watita', url: url.href }); return; }
       if (navigator.clipboard?.writeText) { await navigator.clipboard.writeText(url.href); if (feedActionActive) feed.toast('Enlace copiado'); else notice.textContent = 'Enlace copiado'; return; }
     } catch (error) { if (error.name === 'AbortError') return; }

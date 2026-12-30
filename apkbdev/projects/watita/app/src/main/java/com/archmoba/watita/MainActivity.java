@@ -10,6 +10,8 @@ import android.graphics.Bitmap;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.SystemClock;
+import android.widget.Toast;
 import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.*;
@@ -24,6 +26,8 @@ public final class MainActivity extends Activity {
     private boolean asking;
     private AlertDialog error;
     private ValueCallback<Uri[]> picker;
+    private String requestedUrl = HOME;
+    private long lastShareAt = -10000;
 
     private boolean trustedPage(String url) {
         if (url == null) return false;
@@ -32,6 +36,43 @@ public final class MainActivity extends Activity {
         return "https".equals(uri.getScheme()) && "isupol.edu.ec".equals(uri.getHost())
                 && (uri.getPort() == -1 || uri.getPort() == 443)
                 && ("/bpdevtest/watita/".equals(path) || "/bpdevtest/watita/index.php".equals(path));
+    }
+
+    // Solo se comparten enlaces individuales de la web oficial, nunca archivos locales ni URLs externas.
+    private String canonicalVideoLink(String url) {
+        if (!trustedPage(url)) return null;
+        Uri uri = Uri.parse(url);
+        String clip = uri.getQueryParameter("clip");
+        if (clip == null || !clip.matches("(?:uploads/[a-f0-9]{64}|assets/[A-Za-z0-9_-]+)\\.(?:mp4|webm)"))
+            return null;
+        return Uri.parse(HOME).buildUpon().appendQueryParameter("clip", clip).build().toString();
+    }
+
+    public final class ShareBridge {
+        @JavascriptInterface public boolean shareVideo(String url) {
+            String link = canonicalVideoLink(url);
+            if (link == null) return false;
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed() || web == null || !trustedPage(web.getUrl())) return;
+                long now = SystemClock.elapsedRealtime();
+                if (now - lastShareAt < 800) return;
+                lastShareAt = now;
+                Intent send = new Intent(Intent.ACTION_SEND);
+                send.setType("text/plain");
+                send.putExtra(Intent.EXTRA_TEXT, link);
+                try {
+                    startActivity(Intent.createChooser(send, "Compartir video de WATITA"));
+                } catch (ActivityNotFoundException | SecurityException e) {
+                    Toast.makeText(MainActivity.this, "No se pudo abrir el menú de compartir.", Toast.LENGTH_SHORT).show();
+                }
+            });
+            return true;
+        }
+    }
+
+    private String linkFromIntent(Intent intent) {
+        if (intent == null || !Intent.ACTION_VIEW.equals(intent.getAction())) return null;
+        return canonicalVideoLink(intent.getDataString());
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -51,6 +92,7 @@ public final class MainActivity extends Activity {
         settings.setAllowContentAccess(true);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         web.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        web.addJavascriptInterface(new ShareBridge(), "WatitaAndroid");
         web.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 return !trustedPage(request.getUrl().toString());
@@ -98,7 +140,20 @@ public final class MainActivity extends Activity {
                 if (pending == request) pending = null;
             }
         });
-        web.loadUrl(HOME);
+        String incoming = linkFromIntent(getIntent());
+        if (incoming != null) requestedUrl = incoming;
+        web.loadUrl(requestedUrl);
+    }
+
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        String incoming = linkFromIntent(intent);
+        if (incoming != null && web != null) {
+            requestedUrl = incoming;
+            if (error != null) error.dismiss();
+            web.loadUrl(requestedUrl);
+        }
     }
 
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
@@ -140,7 +195,7 @@ public final class MainActivity extends Activity {
         if (isFinishing() || isDestroyed() || (error != null && error.isShowing())) return;
         error = new AlertDialog.Builder(this)
                 .setMessage("No se pudo abrir WATITA. Revisa tu conexión.")
-                .setPositiveButton("Reintentar", (dialog, choice) -> web.loadUrl(HOME))
+                .setPositiveButton("Reintentar", (dialog, choice) -> web.loadUrl(requestedUrl))
                 .setNegativeButton("Salir", (dialog, choice) -> finish())
                 .setCancelable(false).show();
     }
@@ -159,6 +214,7 @@ public final class MainActivity extends Activity {
         picker = null;
         if (pending != null) pending.deny();
         pending = null;
+        web.removeJavascriptInterface("WatitaAndroid");
         ((ViewGroup) web.getParent()).removeView(web);
         web.destroy();
         super.onDestroy();
