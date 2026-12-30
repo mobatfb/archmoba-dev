@@ -238,7 +238,11 @@ function setupProfiles(clips, feed) {
   function showClip(clip, tab) {
     byId('clipTitle').textContent = ['Videos de ', 'Favoritos de ', 'Actividad de '][tab] + nameOf(current);
     notice.textContent = 'Cargando…';
-    feed.showPublisher(byId('previewInfo'), clip);
+    feed.showPublisher(byId('previewInfo'), clip, tag => {
+      leaveClip();
+      close();
+      feed.filterTag(tag);
+    });
     soundOff(feed.isMuted());
     movie.src = clip;
     viewer.showModal();

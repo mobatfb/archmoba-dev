@@ -141,10 +141,13 @@ html,body{overscroll-behavior:none}
 .publisherAvatar img{width:100%;height:100%;object-fit:cover}
 .publisherText{min-width:0}.publisherText strong{display:block}
 .publisherText span{display:block;white-space:pre-wrap;overflow-wrap:anywhere;max-height:10em;overflow:hidden}
-.camera-open #feedInfo{display:none}
+.camera-open #feedInfo,.camera-open #filterBadge{display:none}
+#feedInfo .hashtag,#clipPreview #previewInfo .hashtag{display:inline;padding:0;margin:0;border:0;border-radius:0;background:transparent;color:#54b7ff;font:inherit;font-weight:700;line-height:inherit;text-shadow:0 1px 4px #000;width:auto;height:auto;cursor:pointer;pointer-events:auto;backdrop-filter:none}
+#filterBadge{position:absolute;z-index:3;top:calc(76px + env(safe-area-inset-top,0px));left:50%;transform:translateX(-50%);width:auto;height:auto;display:flex;align-items:center;gap:10px;border-radius:22px;padding:8px 12px;background:#111d;color:white;font:600 14px system-ui;white-space:nowrap}
+#filterBadge b{font-size:20px;line-height:1}
 </style>
 <link rel="stylesheet" href="assets/camara.css?v=5">
-<link rel="stylesheet" href="assets/perfil.css?v=9">
+<link rel="stylesheet" href="assets/perfil.css?v=10">
 <link rel="stylesheet" href="assets/recorte.css?v=2">
 </head>
 <body>
@@ -156,6 +159,7 @@ html,body{overscroll-behavior:none}
 <canvas id="vortex" aria-hidden="true" hidden></canvas>
 <div class="shade"></div>
 <div id="hearts" aria-hidden="true"></div>
+<button type="button" id="filterBadge" hidden><span></span><b aria-hidden="true">×</b></button>
 <div id="feedInfo" hidden><div class="publisherAvatar"></div><div class="publisherText"><strong></strong><span></span></div></div>
 <div id="swipeCue" aria-hidden="true" hidden></div>
 <div class="top">
@@ -257,7 +261,7 @@ html,body{overscroll-behavior:none}
   </section>
   <small id="storageWarning" hidden>Sin almacenamiento disponible. Este perfil solo durará hasta que recargues.</small>
 </dialog>
-<script src="js/perfil.js?v=9"></script>
+<script src="js/perfil.js?v=10"></script>
 <script>
 (() => {
   const logo = document.querySelector('.brand img');
@@ -452,7 +456,7 @@ html,body{overscroll-behavior:none}
     photo: '',
     description: "Viaje al horizonte, guardando cada instante ¿A dónde irías? #WATITA #Viajes #Mar #Momentos #Aventura"
   };
-  function renderPublisher(container, details) {
+  function renderPublisher(container, details, onTag = filterTag) {
     container.hidden = !details;
     if (!details) return;
     const name = details.name || 'Usuario', avatar = container.querySelector('.publisherAvatar');
@@ -464,7 +468,23 @@ html,body{overscroll-behavior:none}
       avatar.replaceChildren(img);
     }
     container.querySelector('strong').textContent = name;
-    container.querySelector('.publisherText span').textContent = details.description || '';
+    const description = container.querySelector('.publisherText span');
+    description.replaceChildren();
+    const value = details.description || '';
+    const pattern = /#[\p{L}\p{N}_]+/gu;
+    let start = 0;
+    for (const match of value.matchAll(pattern)) {
+      description.append(document.createTextNode(value.slice(start, match.index)));
+      const tag = document.createElement('button');
+      tag.type = 'button';
+      tag.className = 'hashtag';
+      tag.textContent = match[0];
+      tag.setAttribute('aria-label', 'Ver videos con ' + match[0]);
+      tag.addEventListener('click', event => { event.stopPropagation(); onTag(match[0]); });
+      description.append(tag);
+      start = match.index + match[0].length;
+    }
+    description.append(document.createTextNode(value.slice(start)));
   }
   function showDescription(clip) {
     renderPublisher(document.getElementById('feedInfo'), descriptions[clip]);
@@ -491,7 +511,8 @@ html,body{overscroll-behavior:none}
       clearWave();
     },
     isMuted: () => muted,
-    showPublisher: (container, clip) => renderPublisher(container, descriptions[clip]),
+    showPublisher: (container, clip, onTag) => renderPublisher(container, descriptions[clip], onTag),
+    filterTag,
     resume() {
       profileOpen = false;
       if (resumeFeed && (pendingClip || (!video.ended && !video.error))) play();
@@ -860,9 +881,40 @@ html,body{overscroll-behavior:none}
   });
 
   // El catálogo es estable. El historial guarda la ruta real de cada gesto.
-  let order = [], position = 0;
+  let order = [], position = 0, activeTag = '', filterReturn = '';
+  const filterBadge = document.getElementById('filterBadge');
+  function matchingClips() {
+    if (!activeTag) return clips;
+    const wanted = activeTag.toLocaleLowerCase();
+    return clips.filter(id => (descriptions[id]?.description || '')
+      .match(/#[\p{L}\p{N}_]+/gu)?.some(tag => tag.toLocaleLowerCase() === wanted));
+  }
+  function filterTag(tag) {
+    const wanted = tag.toLocaleLowerCase();
+    const matches = clips.filter(id => (descriptions[id]?.description || '')
+      .match(/#[\p{L}\p{N}_]+/gu)?.some(item => item.toLocaleLowerCase() === wanted));
+    if (!matches.length) return;
+    if (!activeTag) filterReturn = clips[current] || '';
+    activeTag = tag;
+    filterBadge.querySelector('span').textContent = tag;
+    filterBadge.setAttribute('aria-label', 'Salir del filtro ' + tag);
+    filterBadge.hidden = false;
+    failed = 0;
+    startAt(matches[0]);
+  }
+  function clearFilter(restart = true) {
+    if (!activeTag) return;
+    const previous = filterReturn;
+    activeTag = filterReturn = '';
+    filterBadge.hidden = true;
+    if (restart) {
+      failed = 0;
+      startAt(clips.includes(previous) ? previous : clips[current]);
+    }
+  }
+  filterBadge.addEventListener('click', () => clearFilter());
   function appendRound() {
-    const batch = clips.slice();
+    const batch = matchingClips().slice();
     for (let i = batch.length-1; i>0; --i) {
       const j = Math.floor(Math.random()*(i+1));
       [batch[i],batch[j]] = [batch[j],batch[i]];
@@ -987,8 +1039,8 @@ html,body{overscroll-behavior:none}
     warmNext();
   }
   function load(index) {
-    if (index < 0) { refreshPage(); return; }
-    if (index + Math.min(10,clips.length-1) >= order.length) appendRound();
+    if (index < 0) { if (!activeTag) refreshPage(); return; }
+    if (index + Math.min(10,matchingClips().length-1) >= order.length) appendRound();
     clearTimeout(warmTimer);
     cancelPending();
     position = index;
@@ -1034,14 +1086,14 @@ html,body{overscroll-behavior:none}
     });
   }
   function skipFailed() {
-    if (++failed < clips.length) load(position + 1);
+    if (++failed < matchingClips().length) load(position + 1);
     else {
       cancelPending();
       showMessage('No se pudieron cargar los videos.');
     }
   }
   retry.addEventListener('click', () => {
-    const restart = failed >= clips.length || video.error;
+    const restart = failed >= matchingClips().length || video.error;
     failed = 0;
     if (restart) load(position); else play();
   });
@@ -1075,6 +1127,7 @@ html,body{overscroll-behavior:none}
       onClose(publishedClip, details) {
         cameraActive = false;
         if (publishedClip) {
+          clearFilter(false);
           descriptions[publishedClip] = details;
           const previous = clips.indexOf(publishedClip);
           if (previous !== -1) clips.splice(previous, 1);
