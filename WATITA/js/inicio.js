@@ -291,11 +291,12 @@
     description.append(document.createTextNode(value.slice(start)));
   }
   function mediaUrl(clip) {
+    if(social.state.privateClips?.[clip])return 'private.php?clip='+encodeURIComponent(clip);
     const version = descriptions[clip]?.version;
     return /^[a-f0-9]{16}$/.test(version || '') ? clip + '?v=' + version : clip;
   }
   function displayDetails(clip) {
-    const details = descriptions[clip];
+    const details = social.state.privateClips?.[clip] || descriptions[clip];
     if (!details) return null;
     const local = profiles.publisherFor(clip);
     const remote=social.state.profiles?.[details.authorId];
@@ -357,7 +358,7 @@
     mediaUrl,
     editExisting: (clip, blob, done) => cameraReady.then(camera => camera.editExisting(clip, blob, done)),
     refreshPublisher: () => showDescription(clips[current]),
-    details: clip => descriptions[clip],
+    details: clip => social.state.privateClips?.[clip] || descriptions[clip],
     publicDetails: clip => displayDetails(clip),
     searchClips,
     searchTags,
@@ -389,6 +390,7 @@
     showPublisher: (container, clip, onTag, onAuthor) => renderPublisher(container, displayDetails(clip), onTag || (tag => profiles.openSearch(tag)), onAuthor || (() => profiles.openAuthor(clip))),
     resume() {
       profileOpen = false;
+      if(social.state.hidden?.includes(pendingClip?.clip||clips[current])){exitSharedLoop();const available=clips.find(id=>!social.state.hidden?.includes(id));if(available)startAt(available);else{cancelPending();pauseFeed();showMessage('No hay videos disponibles.');}return;}
       if (resumeFeed && (pendingClip || (!video.ended && !video.error))) {
         if (document.hidden) resumeOnReturn = true;
         else play();
@@ -509,7 +511,7 @@
   const likeCount = document.getElementById('likeCount');
   const hearts = document.getElementById('hearts');
   const heartIcon = likeButton.querySelector('.heart');
-  const likes = new Map(clips.map(id => [id,{total:Number(social.state.likes?.[id])||0,pending:0,timer:null,queue:[],busy:false}]));
+  const likes = new Map([...clips,...Object.keys(social.state.privateClips||{})].map(id => [id,{total:Number(social.state.likes?.[id])||0,pending:0,timer:null,queue:[],busy:false}]));
   const saveDelay = 2000;
   let likePulse;
   function compactLikes(n) {
@@ -554,7 +556,7 @@
   }});
   function addLike(id, clientX, clientY, animateFeed = true) {
     const state = likes.get(id);
-    if (!state || !profiles.like(id)) return false;
+    if (!state || social.state.hidden?.includes(id) || !profiles.like(id)) return false;
     state.actor=social.account;
     state.total++;
     state.pending++;
@@ -1030,6 +1032,17 @@
     if (cameraActive) { document.getElementById('exitCamera').click(); return true; }
     return false;
   };
+  let lastHidden=new Set(social.state.hidden||[]);
+  social.onChange(state=>{
+    const hidden=new Set(state.hidden||[]), newly=[...hidden].filter(id=>!lastHidden.has(id));
+    lastHidden=hidden;
+    if(newly.length)navigator.serviceWorker?.controller?.postMessage({type:'watita-hide',clips:newly});
+    const clip=pendingClip?.clip||clips[current];
+    if(hidden.has(clip)&&!cameraActive&&!profileOpen){
+      exitSharedLoop();const available=clips.find(id=>!hidden.has(id));
+      if(available)startAt(available);else{cancelPending();pauseFeed();showMessage('No hay videos disponibles.');}
+    }
+  });
   const sharedClip = new URLSearchParams(location.search).get('clip');
   if (sharedClip && clips.includes(sharedClip)) {
     sharedLoopClip = sharedClip;

@@ -11,9 +11,9 @@ function setupWatitaSocial(initial, token, initialAccount) {
   function flush(){const item=lastSeen;lastSeen=null;if(item)request('social_seen',{clip:item.clip},item.actor,true).catch(()=>{});}
   window.addEventListener('pagehide',flush);
   window.addEventListener('online',()=>refresh().catch(()=>{}));
-  setInterval(()=>{if(!document.hidden&&account)refresh().catch(()=>{});},20000);
+  setInterval(()=>{if(!document.hidden)refresh().catch(()=>{});},20000);
   return {get state(){return state;},get account(){return account;},onChange(fn){callbacks.push(fn);},request,refresh,
-    setAccount(id){if(account!==id){clearTimeout(seenTimer);lastSeen=null;account=id||'';state={...state,following:[],followers:[],notifications:[],favorites:[],interests:{},last:''};notify();}return refresh();},
+    setAccount(id){if(account!==id){clearTimeout(seenTimer);lastSeen=null;account=id||'';state={...state,following:[],followers:[],notifications:[],favorites:[],privateClips:{},interests:{},last:''};notify();}return refresh();},
     seen(clip){if(!account||!clip)return;lastSeen={clip,actor:account};clearTimeout(seenTimer);seenTimer=setTimeout(flush,700);},
     randomBatch(){return Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,'0')).join('');}
   };

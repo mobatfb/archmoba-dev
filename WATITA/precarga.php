@@ -75,6 +75,7 @@ async function warm() {
 }
 self.onmessage = event => {
   const data = event.data;
+  if(data?.type==='watita-hide'&&Array.isArray(data.clips)){const urls=new Set(data.clips.filter(pathOK).map(path=>base+path));queue=queue.filter(url=>!urls.has(url));for(const url of urls){memory.get(url)?.stop.abort();memory.delete(url);}return;}
   if (data?.type !== 'watita-next' || !Array.isArray(data.next) || !pathOK(data.now)) return;
   queue = data.next.filter(pathOK).slice(0,10).map(path=>base+path);
   for (const [url,item] of memory) {
@@ -139,5 +140,7 @@ self.onfetch = event => {
   const start = match ? Number(match[1]) : 0;
   const end = match?.[2] ? Math.min(item.size-1, Number(match[2])) : item.size-1;
   if (start > end || !item.parts.has(Math.floor(start/block))) return;
-  event.respondWith(respond(r,item,start,end,!!range));
+  if(r.url.startsWith(base+'uploads/')){
+    event.respondWith((async()=>{try{const check=await fetch(r.url,{method:'HEAD',cache:'no-store'});if(check.ok)return respond(r,item,start,end,!!range);}catch{}item.stop.abort();memory.delete(r.url);return fetch(r,{cache:'no-store'});})());
+  }else event.respondWith(respond(r,item,start,end,!!range));
 };
