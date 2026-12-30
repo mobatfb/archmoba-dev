@@ -31,15 +31,46 @@ function listing(): array {
 }
 
 function detailsFor(string $clip): array {
-    $fallback = ['description' => DEFAULT_DESCRIPTION, 'name' => 'Usuario', 'photo' => ''];
+    $details = ['description' => DEFAULT_DESCRIPTION, 'name' => 'Usuario', 'photo' => '', 'thumbnail' => ''];
     $name = basename($clip);
-    if (!preg_match('/\A([a-f0-9]{64})\.(?:mp4|webm)\z/', $name, $matches)) return $fallback;
+    if (!preg_match('/\\A([a-f0-9]{64})\\.(?:mp4|webm)\\z/', $name, $matches)) return $details;
     $path = MEDIA_DIR . '/.' . $matches[1] . '.json';
-    if (is_link($path) || !is_file($path)) return $fallback;
-    $meta = json_decode((string) @file_get_contents($path), true);
-    if (!is_array($meta)) return $fallback;
-    foreach ($fallback as $key => $value) if (is_string($meta[$key] ?? null)) $fallback[$key] = $meta[$key];
-    return $fallback;
+    if (!is_link($path) && is_file($path)) {
+        $meta = json_decode((string) @file_get_contents($path), true);
+        if (is_array($meta)) {
+            foreach (['description', 'name', 'photo'] as $key)
+                if (is_string($meta[$key] ?? null)) $details[$key] = $meta[$key];
+        }
+    }
+    $cover = MEDIA_DIR . '/' . $matches[1] . '.jpg';
+    if (!is_link($cover) && is_file($cover)) $details['thumbnail'] = 'uploads/' . $matches[1] . '.jpg';
+    return $details;
+}
+
+function uploadedThumbnail(): ?string {
+    $file = $_FILES['thumbnail'] ?? null;
+    if ($file === null || (is_array($file) && ($file['error'] ?? null) === UPLOAD_ERR_NO_FILE)) return null;
+    if (!is_array($file) || ($file['error'] ?? null) !== UPLOAD_ERR_OK || !is_string($file['tmp_name'] ?? null)
+        || !is_uploaded_file($file['tmp_name']) || ($file['size'] ?? 0) < 1 || $file['size'] > 250000)
+        respond(400, ['error' => 'No se pudo recibir la miniatura.']);
+    $size = @getimagesize($file['tmp_name']);
+    if (!$size || $size[0] !== 270 || $size[1] !== 360 || $size[2] !== IMAGETYPE_JPEG)
+        respond(400, ['error' => 'La miniatura no tiene un formato válido.']);
+    return $file['tmp_name'];
+}
+
+// Se invoca con el bloqueo de uploads ya adquirido.
+function storeThumbnail(string $digest, ?string $tmp): bool {
+    if ($tmp === null) return false;
+    $dest = MEDIA_DIR . '/' . $digest . '.jpg';
+    if (is_link($dest)) return false;
+    if (is_file($dest)) return true;
+    $part = MEDIA_DIR . '/.' . bin2hex(random_bytes(16)) . '.part';
+    if (!@move_uploaded_file($tmp, $part) || !@chmod($part, 0644) || !@rename($part, $dest)) {
+        @unlink($part);
+        return false;
+    }
+    return true;
 }
 
 // La guía conserva los hashtags tal como se escribieron; la búsqueda ignora mayúsculas.
@@ -111,7 +142,7 @@ function manage(string $token): never {
     $action = $_POST['action'] ?? '';
     if (!is_string($clip) || !preg_match('~\\Auploads/([a-f0-9]{64})\\.(mp4|webm)\\z~', $clip, $m)
         || !is_string($key) || !preg_match('/\\A[a-f0-9]{64}\\z/', $key)
-        || !in_array($action, ['edit', 'delete', 'profile'], true)) respond(400, ['error' => 'Solicitud inválida.']);
+        || !in_array($action, ['edit', 'delete', 'profile', 'thumbnail'], true)) respond(400, ['error' => 'Solicitud inválida.']);
     $index = MEDIA_DIR . '/index.html';
     $lock = is_link($index) ? false : @fopen($index, 'c');
     if (!$lock || !flock($lock, LOCK_EX)) respond(503, ['error' => 'El almacenamiento está ocupado.']);
@@ -127,8 +158,15 @@ function manage(string $token): never {
         markHashtagsDirty();
         if (!@unlink($path)) respond(503, ['error' => 'No se pudo eliminar el video.']);
         @unlink($metaPath);
+        $cover = MEDIA_DIR . '/' . $m[1] . '.jpg';
+        if (!is_link($cover)) @unlink($cover);
         rebuildHashtagIndex();
         respond(200, ['ok' => true]);
+    }
+    if ($action === 'thumbnail') {
+        $cover = uploadedThumbnail();
+        if ($cover === null || !storeThumbnail($m[1], $cover)) respond(503, ['error' => 'No se pudo guardar la miniatura.']);
+        respond(200, ['ok' => true, 'details' => detailsFor($clip)]);
     }
     if ($action === 'profile') {
         $name = $_POST['author_name'] ?? '';
@@ -197,6 +235,7 @@ function publish(string $token): never {
     $ownerKey = $_POST['owner_key'] ?? '';
     if (!is_string($ownerKey) || !preg_match('/\\A[a-f0-9]{64}\\z/', $ownerKey))
         respond(400, ['error' => 'No se pudo guardar la clave del video.']);
+    $thumbnail = uploadedThumbnail();
     $video = $_FILES['video'] ?? null;
     if (!is_array($video) || !isset($video['error'])) {
         respond(413, ['error' => 'El hosting no recibió el video. Revisa el límite de subida de PHP.']);
@@ -236,6 +275,7 @@ function publish(string $token): never {
         $metadata = !is_link($existing) && is_file($existing) ? json_decode((string) @file_get_contents($existing), true) : null;
         $owned = is_array($metadata) && is_string($metadata['owner_hash'] ?? null)
             && hash_equals($metadata['owner_hash'], hash('sha256', $ownerKey));
+        if ($owned) storeThumbnail($digest, $thumbnail);
         respond(200, ['clip' => $url, 'details' => detailsFor($url), 'canManage' => $owned]);
     }
     $used = 0;
@@ -260,6 +300,7 @@ function publish(string $token): never {
         @unlink($meta);
         respond(503, ['error' => 'No se pudo guardar la toma en el hosting. Revisa el espacio y los permisos.']);
     }
+    storeThumbnail($digest, $thumbnail);
     rebuildHashtagIndex();
     flock($lock, LOCK_UN);
     fclose($lock);

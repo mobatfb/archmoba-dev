@@ -9,7 +9,7 @@ export function setupCamera({ profiles, onOpen, onClose, token: publishToken }) 
   const publish = get('publishTake'), countdown = get('lastSeconds'), description = get('takeDescription'), descriptionCount = get('descriptionCount');
   const LAP = 5000, LIMIT = LAP * 2;
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
-  let take = null, takeKey = '', sending = false, numberPulse = null;
+  let take = null, takeKey = '', thumbnailTask = null, thumbnailAbort = null, sending = false, numberPulse = null;
   let phase = 'feed', session = 0, stream = null, recorder = null;
   let pointer = null, holdTimer = null, limitTimer = null, frame = null;
   let pressReady = false, previewURL = null, started = 0;
@@ -82,6 +82,8 @@ export function setupCamera({ profiles, onOpen, onClose, token: publishToken }) 
     stream = null;
   }
   function clearPreview() {
+    thumbnailAbort?.abort();
+    thumbnailAbort = thumbnailTask = null;
     take = null;
     if (!previewURL) return;
     preview.onplaying = preview.onerror = null;
@@ -176,6 +178,12 @@ export function setupCamera({ profiles, onOpen, onClose, token: publishToken }) 
     }
     const type = parts[0].type || format || 'video/webm';
     take = new Blob(parts, { type });
+    thumbnailAbort?.abort();
+    thumbnailAbort = new AbortController();
+    const thumbnailSource = take, thumbnailSignal = thumbnailAbort.signal;
+    thumbnailTask = import('./miniatura.js?v=1')
+      .then(({ makeThumbnail }) => makeThumbnail(thumbnailSource, thumbnailSignal))
+      .catch(() => null);
     takeKey = Array.from(crypto.getRandomValues(new Uint8Array(32)), byte => byte.toString(16).padStart(2, '0')).join('');
     previewURL = URL.createObjectURL(take);
     save.href = previewURL;
@@ -216,15 +224,19 @@ export function setupCamera({ profiles, onOpen, onClose, token: publishToken }) 
     if (!author || phase !== 'review' || sending || !take) return;
     const identity = await profiles.publicIdentity(author);
     if (phase !== 'review' || sending || !take) return;
+    busy(true);
+    say('Preparando miniatura…');
+    const thumbnail = thumbnailTask ? await thumbnailTask : null;
+    if (phase !== 'review' || !take) { busy(false); return; }
     const body = new FormData();
     body.append('video', take, save.download);
+    if (thumbnail) body.append('thumbnail', thumbnail, 'miniatura.jpg');
     body.append('description', description.value.trim() || 'Mira mi nuevo video! #wtt');
     body.append('author_name', identity.name);
     body.append('author_photo', identity.photo);
     body.append('owner_key', takeKey);
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 60000);
-    busy(true);
     say('');
     let published = null, publishedDetails = null, canManage = false;
     try {

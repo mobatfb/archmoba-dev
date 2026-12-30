@@ -111,61 +111,64 @@ function setupProfiles(clips, feed) {
   // La cuadrícula no monta reproductores. Dos lectores fuera del DOM extraen
   // fotogramas y liberan sus recursos al cerrar el perfil o cambiar de pestaña.
   const covers = new Map(), jobs = [], active = new Set();
+  let thumbnailModule;
   function clearTiles() {
     jobs.length = 0;
-    for (const cancel of active) cancel();
+    for (const controller of active) controller.abort();
     items.replaceChildren();
+  }
+  async function saveLegacyThumbnail(clip, blob) {
+    const owner = Object.values(data).find(profile => profile.videos?.includes(clip) && profile.keys?.[clip]);
+    if (!owner || !feed.token) return;
+    const body = new FormData();
+    body.append('action', 'thumbnail');
+    body.append('clip', clip);
+    body.append('owner_key', owner.keys[clip]);
+    body.append('thumbnail', blob, 'miniatura.jpg');
+    try {
+      const response = await fetch('index.php', { method:'POST', credentials:'same-origin',
+        headers:{ 'X-Watita-Token':feed.token, 'Accept':'application/json' }, body });
+      const result = await response.json();
+      if (response.ok && result.ok && result.details) feed.updateClip(clip, result.details);
+    } catch { /* Se conserva la miniatura local mientras no haya conexión. */ }
   }
   function pump() {
     while (active.size < 2 && jobs.length) {
       const { image, clip } = jobs.shift();
-      const reader = node('video');
-      reader.muted = reader.playsInline = true;
-      reader.preload = 'auto';
-      const timer = setTimeout(finish, 10000);
-      function finish() {
-        if (!active.delete(finish)) return;
-        clearTimeout(timer);
-        reader.onloadedmetadata = reader.onloadeddata = reader.onseeked = reader.onerror = null;
-        reader.removeAttribute('src');
-        reader.load();
-        pump();
-      }
-      function capture() {
-        if (reader.seeking || reader.readyState < 2 || !reader.videoWidth) return;
-        try {
-          const canvas = node('canvas');
-          canvas.width = 270;
-          canvas.height = 360;
-          const scale = Math.max(270 / reader.videoWidth, 360 / reader.videoHeight);
-          const w = reader.videoWidth * scale, h = reader.videoHeight * scale;
-          canvas.getContext('2d').drawImage(reader, (270-w)/2, (360-h)/2, w, h);
-          const src = canvas.toDataURL('image/jpeg', .83);
-          image.src = src;
-          covers.set(clip, src);
-          if (covers.size > 48) covers.delete(covers.keys().next().value);
-        } catch { /* Conservar la imagen de WATITA si no se puede leer el archivo. */ }
-        finish();
-      }
-      active.add(finish);
-      reader.onerror = finish;
-      reader.onloadedmetadata = () => {
-        if (Number.isFinite(reader.duration) && reader.duration > .2 && reader.seekable.length) {
-          try { reader.currentTime = .1; } catch { capture(); }
+      const controller = new AbortController();
+      active.add(controller);
+      thumbnailModule ||= import('./miniatura.js?v=1');
+      thumbnailModule.then(({ makeThumbnail }) => makeThumbnail(clip, controller.signal)).then(blob => {
+        if (controller.signal.aborted) return;
+        const url = URL.createObjectURL(blob);
+        const old = covers.get(clip);
+        if (old) URL.revokeObjectURL(old);
+        covers.set(clip, url);
+        image.src = url;
+        if (covers.size > 48) {
+          const first = covers.keys().next().value;
+          URL.revokeObjectURL(covers.get(first));
+          covers.delete(first);
         }
-      };
-      reader.onloadeddata = reader.onseeked = capture;
-      reader.src = clip;
+        saveLegacyThumbnail(clip, blob);
+      }).catch(() => {}).finally(() => { active.delete(controller); pump(); });
     }
   }
   function thumbnail(clip) {
     const image = node('img');
     image.alt = '';
     image.draggable = false;
-    image.src = covers.get(clip) || 'assets/watita.webp';
-    if (!covers.has(clip)) {
-      jobs.push({image, clip});
-      pump();
+    const cover = feed.details(clip)?.thumbnail;
+    if (typeof cover === 'string' && /^uploads\/[a-f0-9]{64}\.jpg$/.test(cover)) {
+      image.onerror = () => {
+        image.onerror = null;
+        image.src = covers.get(clip) || 'assets/watita.webp';
+        if (!covers.has(clip)) { jobs.push({ image, clip }); pump(); }
+      };
+      image.src = cover;
+    } else {
+      image.src = covers.get(clip) || 'assets/watita.webp';
+      if (!covers.has(clip)) { jobs.push({ image, clip }); pump(); }
     }
     return image;
   }

@@ -288,7 +288,7 @@ html,body{overscroll-behavior:none}
   </section>
   <small id="storageWarning" hidden>Sin almacenamiento disponible. Este perfil solo durará hasta que recargues.</small>
 </dialog>
-<script src="js/perfil.js?v=13"></script>
+<script src="js/perfil.js?v=14"></script>
 <script>
 (() => {
   const logo = document.querySelector('.brand img');
@@ -1192,7 +1192,7 @@ html,body{overscroll-behavior:none}
   else load(0);
 
   // La cámara mantiene el mismo video y la posición de lectura del reproductor.
-  const cameraReady = import('./js/camara.js?v=11').then(({ setupCamera }) => {
+  const cameraReady = import('./js/camara.js?v=12').then(({ setupCamera }) => {
     const status = document.getElementById('publishStatus');
     let wasPlaying = false, toastTimer;
     return setupCamera({
