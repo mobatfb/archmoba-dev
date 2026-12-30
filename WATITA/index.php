@@ -199,7 +199,7 @@ html,body{overscroll-behavior:none}
   <span id="lastSeconds" aria-hidden="true" hidden></span>
   <div id="cameraNotice" role="status" hidden></div>
   <button id="cameraRetry" type="button" hidden>Reintentar</button>
-  <textarea id="takeDescription" maxlength="200" rows="2" aria-label="Descripción opcional" placeholder="Añade una descripción (máx. 200 caracteres)"></textarea>
+  <textarea id="takeDescription" maxlength="100" rows="2" aria-label="Descripción opcional" placeholder="Añade una descripción (máx. 100 caracteres)"></textarea>
   <div id="takeActions" hidden>
     <button id="newTake" type="button">Repetir</button>
     <a id="saveTake" download>Guardar</a>
@@ -449,7 +449,7 @@ html,body{overscroll-behavior:none}
   descriptions['assets/velero.mp4'] = {
     name: 'WATITA',
     photo: '',
-    description: "Navegamos al horizonte y guardamos este instante para recordarlo por siempre. Cada viaje tiene una historia que merece compartirse contigo. ¿A dónde irías tú? #WATITA #Viajes #Mar #Momentos #Aventura!"
+    description: "Viaje al horizonte, guardando cada instante ¿A dónde irías? #WATITA #Viajes #Mar #Momentos #Aventura"
   };
   function renderPublisher(container, details) {
     container.hidden = !details;

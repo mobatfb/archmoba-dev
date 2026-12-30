@@ -66,9 +66,9 @@ function publish(string $token): never {
         respond(403, ['error' => 'La sesión caducó. Guarda tu toma antes de recargar la página.']);
     }
     $description = $_POST['description'] ?? '';
-    if (!is_string($description) || strlen($description) > 800
-        || !preg_match('//u', $description) || preg_match_all('/./us', $description) > 200) {
-        respond(400, ['error' => 'La descripción puede tener hasta 200 caracteres.']);
+    if (!is_string($description) || strlen($description) > 400
+        || !preg_match('//u', $description) || preg_match_all('/./us', $description) > 100) {
+        respond(400, ['error' => 'La descripción puede tener hasta 100 caracteres.']);
     }
     if (preg_match_all('/#[\\p{L}\\p{N}_]+/u', $description) > 5) {
         respond(400, ['error' => 'Puedes añadir hasta 5 hashtags.']);
