@@ -3,9 +3,9 @@
   "repository": "mobatfb/archmoba-dev",
   "branch": "main",
   "prefix": "WATITA/",
-  "sha": "bc43d89e675444ce7e0c721605fa8a23d780f4e9",
-  "message": "WATITA: transiciones rápidas para gestos manuales",
-  "timestamp": "2026-12-30T06:01:14Z",
+  "sha": "947bf3f1189657e65c09300797b3964ff3d82e8c",
+  "message": "WATITA: previsualización lateral al arrastrar y cámara ascendente grabando",
+  "timestamp": "2026-12-30T06:08:36Z",
   "count": 33,
   "tree": [
     {
@@ -26,8 +26,8 @@
       "path": "WATITA/assets/inicio.css",
       "mode": "100644",
       "type": "blob",
-      "sha": "df520e0b2de07c30438549f5845f0c65143d6f40",
-      "sha256": "f80a4358f823d2782dad8bbc11792377c6f9215a501498953f00388b950ee0fd"
+      "sha": "73a2ce500def6b714df06911e6d0a4674f026841",
+      "sha256": "f9fe79e5b95b2ebb0c5524e3cc29de9e4d1bd29b075f98bc3ae07a9f7afbbb2b"
     },
     {
       "path": "WATITA/assets/jaguar.mp4",
@@ -75,15 +75,15 @@
       "path": "WATITA/index.php",
       "mode": "100644",
       "type": "blob",
-      "sha": "da6966235e10c5c61937151db59d9f724d5df8de",
-      "sha256": "8bba8e99713ea9ad5bbc588c90cc3bc0dbaeb8c3722dde694448e77e77e5986e"
+      "sha": "123dd3f28bc92fc22b9b3559689b37d71f02222e",
+      "sha256": "ad309d9d6da05785ceb9b7c682d7f84d97ac78eb80b1f7d8bd48031bab9a0306"
     },
     {
       "path": "WATITA/js/camara.js",
       "mode": "100644",
       "type": "blob",
-      "sha": "b1b12d251b2f1ca72fc94ab76ba93173677eb82e",
-      "sha256": "c3caadd6e7e369952f3c6466e6cb2b3cbe5b7d8bd4dda9acabc8a4bfd1025e1a"
+      "sha": "45588aa0969c3db1578728bc54d5226f9a5582de",
+      "sha256": "66c2a644905ea82def88569fa1f4f6a81836ea0419ea905e944ed50891073a14"
     },
     {
       "path": "WATITA/js/convertir.js",
@@ -96,8 +96,8 @@
       "path": "WATITA/js/inicio.js",
       "mode": "100644",
       "type": "blob",
-      "sha": "89c8839cfe791c5321e72607667eeea0698a61ec",
-      "sha256": "8d25fc5b828bd4407bea88306f14221d156a415e30efb497600d5c71c8e735c8"
+      "sha": "107c4628dab9ec7d7f394ec8e71be323d395de08",
+      "sha256": "9721cf152158ef26ae9880254b430ed73e80b4991394259d58275679e41e3b59"
     },
     {
       "path": "WATITA/js/mediabunny-1.27.0.js",
@@ -117,8 +117,8 @@
       "path": "WATITA/js/perfil.js",
       "mode": "100644",
       "type": "blob",
-      "sha": "168b31ad09cea3a7eb65bb93a0aed1c3df8e34ee",
-      "sha256": "783a7141e84efebadd2b08e92de25922398924238e344e5494a40c57fc921dd5"
+      "sha": "dd9557b2b3bb421590efab33c97d1a4a45aff4fc",
+      "sha256": "67c306050d55633d9781a8f93d13a902be0bb09b6480f8a347b067a8c22f0b5f"
     },
     {
       "path": "WATITA/js/recorte.js",
@@ -131,8 +131,8 @@
       "path": "WATITA/js/transiciones.js",
       "mode": "100644",
       "type": "blob",
-      "sha": "891db08af348c64a6f1bf29fb482ccdc7364b90f",
-      "sha256": "d37cdd615b611ec3c39fa188e776bacb94ef62c6df5c71cc3f7c97d9ca26bdc0"
+      "sha": "47292e4ce3d944a60ec69de691c74ceb3ded42cd",
+      "sha256": "c2e29ecf35616def040053d4fb7dc4522a063b475ed06e2833c7d5cb82192ff3"
     },
     {
       "path": "WATITA/js/visualizaciones.js",
