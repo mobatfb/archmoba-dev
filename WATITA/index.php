@@ -147,7 +147,7 @@ html,body{overscroll-behavior:none}
 #filterBadge b{font-size:20px;line-height:1}
 </style>
 <link rel="stylesheet" href="assets/camara.css?v=5">
-<link rel="stylesheet" href="assets/perfil.css?v=13">
+<link rel="stylesheet" href="assets/perfil.css?v=14">
 <link rel="stylesheet" href="assets/recorte.css?v=2">
 </head>
 <body>
@@ -214,6 +214,11 @@ html,body{overscroll-behavior:none}
 <div id="publishStatus" role="status" hidden></div>
 <button id="shutter" type="button" aria-label="Abrir cámara" aria-controls="cameraPanel" aria-expanded="false" hidden></button>
 </main>
+<dialog id="authorProfile" aria-labelledby="authorName">
+  <header><button type="button" id="closeAuthorProfile" aria-label="Volver"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m11 5-7 7 7 7M4 12h16"/></svg></button><strong>Perfil</strong></header>
+  <div class="authorIdentity"><div id="authorAvatar"></div><div><h2 id="authorName"></h2><span id="authorCount"></span></div></div>
+  <h3>Videos</h3><div id="authorVideos"></div>
+</dialog>
 <dialog id="clipPreview" aria-labelledby="clipTitle">
   <video playsinline loop muted disablepictureinpicture poster="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"></video>
   <header>
@@ -288,7 +293,7 @@ html,body{overscroll-behavior:none}
   </section>
   <small id="storageWarning" hidden>Sin almacenamiento disponible. Este perfil solo durará hasta que recargues.</small>
 </dialog>
-<script src="js/perfil.js?v=14"></script>
+<script src="js/perfil.js?v=15"></script>
 <script>
 (() => {
   const logo = document.querySelector('.brand img');
@@ -506,7 +511,7 @@ html,body{overscroll-behavior:none}
     }
   }
   reindexClip('assets/velero.mp4', descriptions['assets/velero.mp4']);
-  function renderPublisher(container, details, onTag = filterTag) {
+  function renderPublisher(container, details, onTag = filterTag, onAuthor) {
     container.hidden = !details;
     if (!details) return;
     const name = details.name || 'Usuario', avatar = container.querySelector('.publisherAvatar');
@@ -517,7 +522,17 @@ html,body{overscroll-behavior:none}
       img.src = details.photo;
       avatar.replaceChildren(img);
     }
-    container.querySelector('strong').textContent = name;
+    const authorName = container.querySelector('strong');
+    authorName.textContent = name;
+    for (const element of [avatar, authorName]) {
+      element.setAttribute('role', 'button');
+      element.setAttribute('tabindex', '0');
+      element.setAttribute('aria-label', 'Ver perfil de ' + name);
+      element.onclick = event => { event.stopPropagation(); onAuthor?.(); };
+      element.onkeydown = event => {
+        if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onAuthor?.(); }
+      };
+    }
     const description = container.querySelector('.publisherText span');
     description.replaceChildren();
     const value = details.description || '';
@@ -543,7 +558,7 @@ html,body{overscroll-behavior:none}
     return local ? { ...details, ...local } : details;
   }
   function showDescription(clip) {
-    renderPublisher(document.getElementById('feedInfo'), displayDetails(clip));
+    renderPublisher(document.getElementById('feedInfo'), displayDetails(clip), undefined, () => profiles.openAuthor(clip));
   }
   const players = [...document.querySelectorAll('.feedClip')];
   let [video, standby] = players;
@@ -570,6 +585,13 @@ html,body{overscroll-behavior:none}
     isMuted: () => muted,
     refreshPublisher: () => showDescription(clips[current]),
     details: clip => descriptions[clip],
+    publicDetails: clip => displayDetails(clip),
+    authorClips(clip) {
+      const details = displayDetails(clip), local = profiles.localClipsFor(clip);
+      const authorId = details?.authorId;
+      return clips.filter(item => local.includes(item) ||
+        (authorId && displayDetails(item)?.authorId === authorId) || item === clip);
+    },
     updateClip(clip, details) {
       const oldTags = tagKeys(descriptions[clip]?.description || '').sort().join('|');
       descriptions[clip] = details;
@@ -592,7 +614,7 @@ html,body{overscroll-behavior:none}
       current = Math.max(0, clips.indexOf(playing));
       startAt(clips[0]);
     },
-    showPublisher: (container, clip, onTag) => renderPublisher(container, displayDetails(clip), onTag),
+    showPublisher: (container, clip, onTag, onAuthor) => renderPublisher(container, displayDetails(clip), onTag, onAuthor || (() => profiles.openAuthor(clip))),
     filterTag,
     resume() {
       profileOpen = false;
@@ -1192,7 +1214,7 @@ html,body{overscroll-behavior:none}
   else load(0);
 
   // La cámara mantiene el mismo video y la posición de lectura del reproductor.
-  const cameraReady = import('./js/camara.js?v=12').then(({ setupCamera }) => {
+  const cameraReady = import('./js/camara.js?v=13').then(({ setupCamera }) => {
     const status = document.getElementById('publishStatus');
     let wasPlaying = false, toastTimer;
     return setupCamera({

@@ -138,3 +138,22 @@
 #account.signed{overflow:hidden}
 #account.signed span{display:grid;place-items:center;width:100%;height:100%;overflow:hidden;border-radius:50%}
 #account.signed span img{display:block;width:100%;height:100%;object-fit:cover}
+
+#feedInfo .publisherAvatar,#feedInfo .publisherText strong,
+#previewInfo .publisherAvatar,#previewInfo .publisherText strong{pointer-events:auto;cursor:pointer;touch-action:manipulation}
+#feedInfo .publisherAvatar:focus-visible,#feedInfo .publisherText strong:focus-visible,
+#previewInfo .publisherAvatar:focus-visible,#previewInfo .publisherText strong:focus-visible{outline:2px solid #baff70;outline-offset:3px}
+#authorProfile{position:fixed;inset:0;margin:0;padding:0 0 env(safe-area-inset-bottom,0px);width:100%;height:100%;height:100dvh;max-width:none;max-height:none;border:0;background:#090c0e;color:#fff;overflow:auto;font:500 15px/1.4 system-ui}
+#authorProfile::backdrop{background:#000}
+#authorProfile header{display:flex;align-items:center;gap:14px;position:sticky;top:0;z-index:2;height:calc(56px + env(safe-area-inset-top,0px));padding:env(safe-area-inset-top,0px) 14px 0;background:#090c0ef5}
+#authorProfile header button{display:grid;place-items:center;flex:none;padding:0;width:44px;height:44px;border:0;background:transparent;color:#fff}
+#authorProfile header strong{font-size:17px}
+#authorProfile .authorIdentity{display:flex;align-items:center;gap:18px;padding:24px 18px}
+#authorAvatar{display:grid;place-items:center;flex:none;width:82px;height:82px;overflow:hidden;border-radius:50%;background:#baff70;color:#102218;font-size:30px;font-weight:800}
+#authorAvatar img{width:100%;height:100%;object-fit:cover}
+#authorName{margin:0;font-size:24px;overflow-wrap:anywhere}
+#authorCount{color:#aab3b6}
+#authorProfile h3{margin:4px 16px 12px;font-size:16px}
+#authorVideos{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2px}
+#authorVideos button{display:block;width:100%;height:auto;aspect-ratio:3/4;padding:0;border:0;border-radius:0;background:#14201a;overflow:hidden}
+#authorVideos img{display:block;width:100%;height:100%;object-fit:cover}

@@ -252,18 +252,19 @@ function setupProfiles(clips, feed) {
         ? 'Toca para reproducir' : 'No se pudo reproducir este video.';
     }
   }
-  function showClip(clip, tab) {
+  function showClip(clip, tab, publicName = '') {
     viewedClip = clip;
     viewedTab = tab;
     const own = !!current && historyFor(current).videos.includes(clip);
     byId('editClip').hidden = byId('deleteClip').hidden = !own;
-    byId('clipTitle').textContent = ['Videos de ', 'Favoritos de ', 'Actividad de '][tab] + nameOf(current);
+    byId('clipTitle').textContent = publicName ? 'Videos de ' + publicName : ['Videos de ', 'Favoritos de ', 'Actividad de '][tab] + nameOf(current);
     notice.textContent = 'Cargando…';
     feed.showPublisher(byId('previewInfo'), clip, tag => {
       leaveClip();
+      if (byId('authorProfile').open) byId('authorProfile').close();
       close();
       feed.filterTag(tag);
-    });
+    }, () => openAuthor(clip));
     soundOff(feed.isMuted());
     movie.src = clip;
     viewer.showModal();
@@ -368,10 +369,24 @@ function setupProfiles(clips, feed) {
     finally { managing = false; button.disabled = byId('cancelClipAction').disabled = false; }
   };
 
+  function ensurePublicId(id) {
+    const h = historyFor(id);
+    if (!/^[a-f0-9]{32}$/.test(h.publicId || '')) {
+      h.publicId = Array.from(crypto.getRandomValues(new Uint8Array(16)),
+        byte => byte.toString(16).padStart(2, '0')).join('');
+      if (Object.keys(h.keys || {}).length) {
+        h.profileRevision = (Number(h.profileRevision) || 0) + 1;
+        h.profilePending = true;
+        queueMicrotask(() => syncProfile(id));
+      }
+      save();
+    }
+    return h.publicId;
+  }
   async function publicIdentity(id) {
-      if (!valid(id)) return { name: 'Usuario', photo: '' };
-      const name = nameOf(id), source = historyFor(id).photo;
-      if (!source?.startsWith('data:image/jpeg;base64,')) return { name, photo: '' };
+      if (!valid(id)) return { name: 'Usuario', photo: '', authorId: '' };
+      const name = nameOf(id), source = historyFor(id).photo, authorId = ensurePublicId(id);
+      if (!source?.startsWith('data:image/jpeg;base64,')) return { name, photo: '', authorId };
       try {
         const image = new Image();
         image.src = source;
@@ -379,8 +394,8 @@ function setupProfiles(clips, feed) {
         const canvas = document.createElement('canvas');
         canvas.width = canvas.height = 64;
         canvas.getContext('2d').drawImage(image, 0, 0, 64, 64);
-        return { name, photo: canvas.toDataURL('image/jpeg', .7) };
-      } catch { return { name, photo: '' }; }
+        return { name, photo: canvas.toDataURL('image/jpeg', .7), authorId };
+      } catch { return { name, photo: '', authorId }; }
   }
 
   const syncing = new Set();
@@ -400,6 +415,7 @@ function setupProfiles(clips, feed) {
           body.append('owner_key', key);
           body.append('author_name', identity.name);
           body.append('author_photo', identity.photo);
+          body.append('author_id', identity.authorId);
           try {
             const response = await fetch('index.php', { method:'POST', credentials:'same-origin',
               headers:{ 'X-Watita-Token':feed.token, 'Accept':'application/json' }, body });
@@ -427,6 +443,44 @@ function setupProfiles(clips, feed) {
   window.addEventListener('online', () => {
     for (const id of Object.keys(data)) if (data[id]?.profilePending) syncProfile(id);
   });
+  const authorProfile = byId('authorProfile');
+  function openAuthor(clip) {
+    const details = feed.publicDetails(clip);
+    if (!details) return;
+    if (viewer.open) leaveClip();
+    if (current && historyFor(current).videos.includes(clip)) {
+      if (authorProfile.open) authorProfile.close();
+      if (!dialog.open) feed.pause();
+      showProfile();
+      return;
+    }
+    if (!dialog.open && !authorProfile.open) feed.pause();
+    const name = details.name || 'Usuario';
+    const avatar = byId('authorAvatar');
+    avatar.textContent = name.trim().charAt(0).toUpperCase() || 'U';
+    if (details.photo?.startsWith('data:image/jpeg;base64,')) {
+      const image = node('img');
+      image.alt = '';
+      image.src = details.photo;
+      avatar.replaceChildren(image);
+    }
+    byId('authorName').textContent = name;
+    const list = feed.authorClips(clip), grid = byId('authorVideos');
+    byId('authorCount').textContent = list.length + (list.length === 1 ? ' video' : ' videos');
+    grid.replaceChildren();
+    for (const item of list) {
+      const button = node('button');
+      button.type = 'button';
+      button.setAttribute('aria-label', 'Ver video de ' + name);
+      button.append(thumbnail(item));
+      button.onclick = () => showClip(item, 0, name);
+      grid.append(button);
+    }
+    if (!authorProfile.open) authorProfile.showModal();
+  }
+  byId('closeAuthorProfile').onclick = () => authorProfile.close();
+  authorProfile.addEventListener('close', () => { if (!dialog.open) feed.resume(); });
+
   function identity() {
     const h = historyFor(current);
     h.following ||= [];
@@ -615,7 +669,7 @@ function setupProfiles(clips, feed) {
     for (const id of Object.keys(data)) if (data[id]?.profilePending) syncProfile(id);
   });
   return {
-    isOpen: () => dialog.open,
+    isOpen: () => dialog.open || authorProfile.open || viewer.open,
     view(clip) {
       try { localStorage.setItem('watita.views.' + clip, String(views(clip) + 1)); } catch {}
     },
@@ -627,8 +681,15 @@ function setupProfiles(clips, feed) {
     publicIdentity,
     publisherFor(clip) {
       const owner = Object.keys(data).find(id => data[id]?.videos?.includes(clip));
-      return owner ? { name: nameOf(owner), photo: historyFor(owner).photo || '' } : null;
+      if (!owner) return null;
+      const h = historyFor(owner);
+      return { name: nameOf(owner), photo: h.photo || '', ...(h.publicId ? { authorId: h.publicId } : {}) };
     },
+    localClipsFor(clip) {
+      const owner = Object.keys(data).find(id => data[id]?.videos?.includes(clip));
+      return owner ? historyFor(owner).videos : [];
+    },
+    openAuthor,
     author(take) {
       if (current) return current;
       if (dialog.open) return '';

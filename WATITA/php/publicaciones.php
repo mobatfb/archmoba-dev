@@ -31,14 +31,14 @@ function listing(): array {
 }
 
 function detailsFor(string $clip): array {
-    $details = ['description' => DEFAULT_DESCRIPTION, 'name' => 'Usuario', 'photo' => '', 'thumbnail' => ''];
+    $details = ['description' => DEFAULT_DESCRIPTION, 'name' => 'Usuario', 'photo' => '', 'thumbnail' => '', 'authorId' => ''];
     $name = basename($clip);
     if (!preg_match('/\\A([a-f0-9]{64})\\.(?:mp4|webm)\\z/', $name, $matches)) return $details;
     $path = MEDIA_DIR . '/.' . $matches[1] . '.json';
     if (!is_link($path) && is_file($path)) {
         $meta = json_decode((string) @file_get_contents($path), true);
         if (is_array($meta)) {
-            foreach (['description', 'name', 'photo'] as $key)
+            foreach (['description', 'name', 'photo', 'authorId'] as $key)
                 if (is_string($meta[$key] ?? null)) $details[$key] = $meta[$key];
         }
     }
@@ -181,6 +181,10 @@ function manage(string $token): never {
             if (!$image || $image[2] !== IMAGETYPE_JPEG || $image[0] > 128 || $image[1] > 128)
                 respond(400, ['error' => 'No se pudo guardar la foto.']);
         }
+        $authorId = $_POST['author_id'] ?? '';
+        if (!is_string($authorId) || ($authorId !== '' && !preg_match('/\\A[a-f0-9]{32}\\z/', $authorId)))
+            respond(400, ['error' => 'No se pudo guardar el perfil.']);
+        if ($authorId !== '') $meta['authorId'] = $authorId;
         $meta['name'] = trim($name) ?: 'Usuario';
         $meta['photo'] = $photo;
     } else {
@@ -232,6 +236,9 @@ function publish(string $token): never {
             respond(400, ['error' => 'No se pudo guardar la foto del perfil.']);
         }
     }
+    $authorId = $_POST['author_id'] ?? '';
+    if (!is_string($authorId) || ($authorId !== '' && !preg_match('/\\A[a-f0-9]{32}\\z/', $authorId)))
+        respond(400, ['error' => 'No se pudo guardar el perfil.']);
     $ownerKey = $_POST['owner_key'] ?? '';
     if (!is_string($ownerKey) || !preg_match('/\\A[a-f0-9]{64}\\z/', $ownerKey))
         respond(400, ['error' => 'No se pudo guardar la clave del video.']);
@@ -286,7 +293,7 @@ function publish(string $token): never {
     }
     $meta = MEDIA_DIR . '/.' . $digest . '.json';
     $metaPart = MEDIA_DIR . '/.' . bin2hex(random_bytes(16)) . '.part';
-    $json = json_encode(['description' => $description, 'name' => $author, 'photo' => $photo, 'owner_hash' => hash('sha256', $ownerKey)], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    $json = json_encode(['description' => $description, 'name' => $author, 'photo' => $photo, 'authorId' => $authorId, 'owner_hash' => hash('sha256', $ownerKey)], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     if (is_link($meta) || $json === false || @file_put_contents($metaPart, $json, LOCK_EX) === false
         || !@chmod($metaPart, 0644) || !@rename($metaPart, $meta)) {
         @unlink($metaPart);

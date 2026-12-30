@@ -234,6 +234,7 @@ export function setupCamera({ profiles, onOpen, onClose, token: publishToken }) 
     body.append('description', description.value.trim() || 'Mira mi nuevo video! #wtt');
     body.append('author_name', identity.name);
     body.append('author_photo', identity.photo);
+    body.append('author_id', identity.authorId);
     body.append('owner_key', takeKey);
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 60000);
