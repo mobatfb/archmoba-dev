@@ -7,6 +7,7 @@ namespace Watita;
 const MEDIA_DIR = __DIR__ . '/../uploads';
 const CLIP_LIMIT = 16 * 1024 * 1024;
 const STORAGE_LIMIT = 512 * 1024 * 1024;
+const DEFAULT_DESCRIPTION = 'Mira mi nuevo video! #wtt';
 
 function respond(int $status, array $data): never {
     http_response_code($status);
@@ -27,6 +28,15 @@ function listing(): array {
     }
     arsort($files, SORT_NUMERIC);
     return array_keys($files);
+}
+
+function descriptionFor(string $clip): string {
+    $name = basename($clip);
+    if (!preg_match('/\\A([a-f0-9]{64})\\.(?:mp4|webm)\\z/', $name, $matches)) return '';
+    $path = MEDIA_DIR . '/.' . $matches[1] . '.json';
+    if (is_link($path) || !is_file($path)) return DEFAULT_DESCRIPTION;
+    $meta = json_decode((string) @file_get_contents($path), true);
+    return is_string($meta['description'] ?? null) ? $meta['description'] : DEFAULT_DESCRIPTION;
 }
 
 function videoFormat(string $file): string {
@@ -52,6 +62,13 @@ function publish(string $token): never {
     if ($token === '' || !hash_equals($token, $_SERVER['HTTP_X_WATITA_TOKEN'] ?? '')) {
         respond(403, ['error' => 'La sesión caducó. Guarda tu toma antes de recargar la página.']);
     }
+    $description = $_POST['description'] ?? '';
+    if (!is_string($description) || strlen($description) > 1200
+        || !preg_match('//u', $description) || preg_match_all('/./us', $description) > 300) {
+        respond(400, ['error' => 'La descripción puede tener hasta 300 caracteres.']);
+    }
+    $description = trim($description);
+    if ($description === '') $description = DEFAULT_DESCRIPTION;
     $video = $_FILES['video'] ?? null;
     if (!is_array($video) || !isset($video['error'])) {
         respond(413, ['error' => 'El hosting no recibió el video. Revisa el límite de subida de PHP.']);
@@ -86,17 +103,26 @@ function publish(string $token): never {
     if (!$lock || !flock($lock, LOCK_EX)) respond(503, ['error' => 'El almacenamiento está ocupado. Reintenta.']);
     // Repetir una petición tras perder la conexión no duplica el clip.
     if (is_link($dest)) respond(409, ['error' => 'No se pudo guardar la toma.']);
-    if (is_file($dest)) respond(200, ['clip' => $url]);
+    if (is_file($dest)) respond(200, ['clip' => $url, 'description' => descriptionFor($url)]);
     $used = 0;
     $files = listing();
     foreach ($files as $relative) $used += (int) @filesize(MEDIA_DIR . '/' . basename($relative));
     if ($used + $size > STORAGE_LIMIT || count($files) >= 1000) {
         respond(507, ['error' => 'Se alcanzó el límite de almacenamiento de la prueba. Guarda tu toma en el dispositivo.']);
     }
+    $meta = MEDIA_DIR . '/.' . $digest . '.json';
+    $metaPart = MEDIA_DIR . '/.' . bin2hex(random_bytes(16)) . '.part';
+    $json = json_encode(['description' => $description], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    if (is_link($meta) || $json === false || @file_put_contents($metaPart, $json, LOCK_EX) === false
+        || !@chmod($metaPart, 0644) || !@rename($metaPart, $meta)) {
+        @unlink($metaPart);
+        respond(503, ['error' => 'No se pudo guardar la descripción. Vuelve a intentarlo.']);
+    }
     // El reproductor solo ve archivos terminados y con nombres generados aquí.
     $part = MEDIA_DIR . '/.' . bin2hex(random_bytes(16)) . '.part';
     if (!@move_uploaded_file($tmp, $part) || !@chmod($part, 0644) || !@rename($part, $dest)) {
         @unlink($part);
+        @unlink($meta);
         respond(503, ['error' => 'No se pudo guardar la toma en el hosting. Revisa el espacio y los permisos.']);
     }
     flock($lock, LOCK_UN);
@@ -104,7 +130,7 @@ function publish(string $token): never {
     $recent[] = $now;
     $_SESSION['posts'] = $recent;
     session_write_close();
-    respond(201, ['clip' => $url]);
+    respond(201, ['clip' => $url, 'description' => $description]);
 }
 
 function prepareFeed(): array {
@@ -124,5 +150,8 @@ function prepareFeed(): array {
         publish($token);
     }
     if ($token) session_write_close();
-    return [$token, listing()];
+    $clips = listing();
+    $descriptions = [];
+    foreach ($clips as $clip) $descriptions[$clip] = descriptionFor($clip);
+    return [$token, $clips, $descriptions];
 }

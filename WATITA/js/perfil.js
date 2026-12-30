@@ -238,6 +238,9 @@ function setupProfiles(clips, feed) {
   function showClip(clip, tab) {
     byId('clipTitle').textContent = ['Videos de ', 'Favoritos de ', 'Actividad de '][tab] + nameOf(current);
     notice.textContent = 'Cargando…';
+    const caption = byId('previewDescription');
+    caption.textContent = feed.description(clip);
+    caption.hidden = !caption.textContent;
     soundOff(feed.isMuted());
     movie.src = clip;
     viewer.showModal();

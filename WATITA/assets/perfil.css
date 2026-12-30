@@ -96,3 +96,5 @@
 #clipPreview button{flex:none;display:grid;place-items:center;padding:0;pointer-events:auto}
 #clipSound[aria-pressed=true] .silent,#clipSound[aria-pressed=false] .audible,#clipPreview p:empty{display:none}
 #clipPreview p{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);margin:0;border-radius:16px;padding:10px 16px;background:#101010ba;text-align:center;pointer-events:none}
+
+#clipPreview #previewDescription{position:absolute;top:auto;bottom:calc(20px + env(safe-area-inset-bottom,0px));left:16px;right:16px;transform:none;margin:0;padding:8px 10px;border-radius:10px;background:#0008;color:white;text-align:left;font:500 14px/1.35 system-ui;white-space:pre-wrap;overflow-wrap:anywhere;max-height:5.4em;overflow:auto}

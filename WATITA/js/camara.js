@@ -6,7 +6,7 @@ export function setupCamera({ profiles, onOpen, onClose, token: publishToken }) 
   const exit = get('exitCamera'), retry = get('cameraRetry');
   const notice = get('cameraNotice'), clock = get('recordTime');
   const actions = get('takeActions'), save = get('saveTake'), retake = get('newTake');
-  const publish = get('publishTake'), countdown = get('lastSeconds');
+  const publish = get('publishTake'), countdown = get('lastSeconds'), description = get('takeDescription');
   const LAP = 5000, LIMIT = LAP * 2;
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   let take = null, sending = false, numberPulse = null;
@@ -39,7 +39,7 @@ export function setupCamera({ profiles, onOpen, onClose, token: publishToken }) 
       if (numberPulse) numberPulse.cancel();
     }
     live.hidden = feed || review || error;
-    actions.hidden = preview.hidden = !review;
+    actions.hidden = preview.hidden = description.hidden = !review;
     retry.hidden = !error;
     clock.hidden = !recording && !finishing;
     shutter.hidden = editing || review || error;
@@ -89,12 +89,13 @@ export function setupCamera({ profiles, onOpen, onClose, token: publishToken }) 
     if (old && old.state !== 'inactive') old.stop();
     stopStream();
     clearPreview();
+    description.value = '';
   }
-  function closeCamera(publishedClip = null) {
+  function closeCamera(publishedClip = null, publishedDescription = '') {
     if (phase === 'feed' || sending) return;
     reset();
     setPhase('feed');
-    onClose(publishedClip);
+    onClose(publishedClip, publishedDescription);
   }
   function fail(text) {
     reset();
@@ -184,7 +185,7 @@ export function setupCamera({ profiles, onOpen, onClose, token: publishToken }) 
   }
   function busy(value) {
     sending = value;
-    publish.disabled = retake.disabled = exit.disabled = value;
+    publish.disabled = retake.disabled = exit.disabled = description.disabled = value;
     actions.setAttribute('aria-busy', String(value));
     publish.textContent = value ? 'Subiendo…' : 'Publicar';
   }
@@ -199,11 +200,12 @@ export function setupCamera({ profiles, onOpen, onClose, token: publishToken }) 
     if (!author || phase !== 'review' || sending || !take) return;
     const body = new FormData();
     body.append('video', take, save.download);
+    body.append('description', description.value.trim() || 'Mira mi nuevo video! #wtt');
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 60000);
     busy(true);
     say('');
-    let published = null;
+    let published = null, publishedDescription = '';
     try {
       const response = await fetch('index.php', {
         method: 'POST', credentials: 'same-origin', cache: 'no-store',
@@ -214,6 +216,7 @@ export function setupCamera({ profiles, onOpen, onClose, token: publishToken }) 
       if (response.ok && typeof result?.clip === 'string' &&
           /^uploads\/[a-f0-9]{64}\.(mp4|webm)$/.test(result.clip)) {
         published = result.clip;
+        publishedDescription = typeof result.description === 'string' ? result.description : 'Mira mi nuevo video! #wtt';
       } else if (typeof result?.error === 'string') {
         say(result.error);
       } else {
@@ -228,7 +231,7 @@ export function setupCamera({ profiles, onOpen, onClose, token: publishToken }) 
     }
     if (published) {
       profiles.publish(author, published);
-      closeCamera(published);
+      closeCamera(published, publishedDescription);
     }
   }
 
