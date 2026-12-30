@@ -3,10 +3,10 @@
   "repository": "mobatfb/archmoba-dev",
   "branch": "main",
   "prefix": "WATITA/",
-  "sha": "7cb23c73ab07268b9e248ad779917c7d65a2e7db",
-  "message": "WATITA: contador global de visualizaciones por reproducción y bucle",
-  "timestamp": "2026-12-30T05:55:19Z",
-  "count": 32,
+  "sha": "bc43d89e675444ce7e0c721605fa8a23d780f4e9",
+  "message": "WATITA: transiciones rápidas para gestos manuales",
+  "timestamp": "2026-12-30T06:01:14Z",
+  "count": 33,
   "tree": [
     {
       "path": "WATITA/assets/camara.css",
@@ -26,8 +26,8 @@
       "path": "WATITA/assets/inicio.css",
       "mode": "100644",
       "type": "blob",
-      "sha": "f8b7ca7150dad0f3b6cc31296b217a4677cd5e4f",
-      "sha256": "06e0d759f5ef33daaee46ccfd143ee99810903757a8a26f195f8084bb2856677"
+      "sha": "df520e0b2de07c30438549f5845f0c65143d6f40",
+      "sha256": "f80a4358f823d2782dad8bbc11792377c6f9215a501498953f00388b950ee0fd"
     },
     {
       "path": "WATITA/assets/jaguar.mp4",
@@ -75,15 +75,15 @@
       "path": "WATITA/index.php",
       "mode": "100644",
       "type": "blob",
-      "sha": "8ea528d2743e8bad75e0e544e2962f17344a51c7",
-      "sha256": "18c420dbd11911ab1978f497b89ae2747f4535aec111e1a395ade3923377f9b2"
+      "sha": "da6966235e10c5c61937151db59d9f724d5df8de",
+      "sha256": "8bba8e99713ea9ad5bbc588c90cc3bc0dbaeb8c3722dde694448e77e77e5986e"
     },
     {
       "path": "WATITA/js/camara.js",
       "mode": "100644",
       "type": "blob",
-      "sha": "b5e8f22c67c38c4b3a55307d88a43ad76fda6463",
-      "sha256": "38661138df03cf672d121999d7c657869787ec6a426d01cc71f9c3000fb657b8"
+      "sha": "b1b12d251b2f1ca72fc94ab76ba93173677eb82e",
+      "sha256": "c3caadd6e7e369952f3c6466e6cb2b3cbe5b7d8bd4dda9acabc8a4bfd1025e1a"
     },
     {
       "path": "WATITA/js/convertir.js",
@@ -96,8 +96,8 @@
       "path": "WATITA/js/inicio.js",
       "mode": "100644",
       "type": "blob",
-      "sha": "4c3ebeeec09505badc2da431be86a399285fe634",
-      "sha256": "62cabbd155c903942803ea6638db8e2cb0a9954c7a5bd38e021fd24cc50fdaae"
+      "sha": "89c8839cfe791c5321e72607667eeea0698a61ec",
+      "sha256": "8d25fc5b828bd4407bea88306f14221d156a415e30efb497600d5c71c8e735c8"
     },
     {
       "path": "WATITA/js/mediabunny-1.27.0.js",
@@ -117,8 +117,8 @@
       "path": "WATITA/js/perfil.js",
       "mode": "100644",
       "type": "blob",
-      "sha": "91d9c02636d102bc2943877151ed6582398a39b9",
-      "sha256": "8f3ef0109347df6b5b14a72786966a8623bdaae64521ced5fa9edb2ae22a3192"
+      "sha": "168b31ad09cea3a7eb65bb93a0aed1c3df8e34ee",
+      "sha256": "783a7141e84efebadd2b08e92de25922398924238e344e5494a40c57fc921dd5"
     },
     {
       "path": "WATITA/js/recorte.js",
@@ -126,6 +126,13 @@
       "type": "blob",
       "sha": "60b951a5014d0163cbe832e1d66056cf31e62cc4",
       "sha256": "a48223aa3a64138298d7cd75f4362f8bcf8587e92c40b910c6f21dcb9bde478d"
+    },
+    {
+      "path": "WATITA/js/transiciones.js",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "891db08af348c64a6f1bf29fb482ccdc7364b90f",
+      "sha256": "d37cdd615b611ec3c39fa188e776bacb94ef62c6df5c71cc3f7c97d9ca26bdc0"
     },
     {
       "path": "WATITA/js/visualizaciones.js",
