@@ -138,8 +138,8 @@ html,body{overscroll-behavior:none}
 <style>
 #feedInfo{position:absolute;z-index:2;bottom:calc(var(--shutter-bottom) + var(--shutter-size) + 16px);left:16px;right:16px;display:flex;align-items:flex-start;gap:10px;color:white;text-shadow:0 1px 4px #000;font:500 14px/1.35 system-ui;pointer-events:none}
 .publisherAvatar{display:grid;place-items:center;flex:none;width:40px;height:40px;border-radius:50%;overflow:hidden;background:#a7ed85;color:#102218;text-shadow:none;font-weight:800}
-.publisherAvatar img{width:100%;height:100%;object-fit:cover}
-.publisherText{min-width:0}.publisherText strong{display:block}
+.publisherAvatar img{width:100%;height:100%;object-fit:cover;pointer-events:none}
+.publisherText{min-width:0}.publisherText .publisherName{display:block}
 .publisherText span{display:block;white-space:pre-wrap;overflow-wrap:anywhere;max-height:10em;overflow:hidden}
 .camera-open #feedInfo,.camera-open #filterBadge{display:none}
 #feedInfo .hashtag,#clipPreview #previewInfo .hashtag{display:inline;padding:0;margin:0;border:0;border-radius:0;background:transparent;color:#54b7ff;font:inherit;font-weight:700;line-height:inherit;text-shadow:0 1px 4px #000;width:auto;height:auto;cursor:pointer;pointer-events:auto;backdrop-filter:none}
@@ -147,7 +147,7 @@ html,body{overscroll-behavior:none}
 #filterBadge b{font-size:20px;line-height:1}
 </style>
 <link rel="stylesheet" href="assets/camara.css?v=5">
-<link rel="stylesheet" href="assets/perfil.css?v=14">
+<link rel="stylesheet" href="assets/perfil.css?v=15">
 <link rel="stylesheet" href="assets/recorte.css?v=2">
 </head>
 <body>
@@ -160,7 +160,7 @@ html,body{overscroll-behavior:none}
 <div class="shade"></div>
 <div id="hearts" aria-hidden="true"></div>
 <button type="button" id="filterBadge" hidden><span></span><b aria-hidden="true">×</b></button>
-<div id="feedInfo" hidden><div class="publisherAvatar"></div><div class="publisherText"><strong></strong><span></span></div></div>
+<div id="feedInfo" hidden><button type="button" class="publisherAvatar"></button><div class="publisherText"><button type="button" class="publisherName"></button><span></span></div></div>
 <div id="swipeCue" aria-hidden="true" hidden></div>
 <div class="top">
   <span class="brand"><img src="assets/watita.webp" alt="WATITA" width="288" height="288" fetchpriority="high" draggable="false"></span>
@@ -226,9 +226,9 @@ html,body{overscroll-behavior:none}
     <strong id="clipTitle"></strong>
   </header>
   <div id="clipActions">
+    <button id="shareClip" type="button" aria-label="Compartir video" title="Compartir"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 10.5 6.8-4m-6.8 7 6.8 4"/></svg></button>
     <button id="editClip" type="button" aria-label="Editar video" title="Editar"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4z"/></svg></button>
     <button id="deleteClip" type="button" aria-label="Eliminar video" title="Eliminar"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5"/></svg></button>
-    <button id="shareClip" type="button" aria-label="Compartir video" title="Compartir"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 10.5 6.8-4m-6.8 7 6.8 4"/></svg></button>
   </div>
   <dialog id="clipActionDialog">
     <form id="clipActionForm">
@@ -238,7 +238,7 @@ html,body{overscroll-behavior:none}
       <div><button id="cancelClipAction" type="button">Cancelar</button><button id="confirmClipAction" type="submit">Guardar</button></div>
     </form>
   </dialog>
-  <div id="previewInfo" hidden><div class="publisherAvatar"></div><div class="publisherText"><strong></strong><span></span></div></div>
+  <div id="previewInfo" hidden><button type="button" class="publisherAvatar"></button><div class="publisherText"><button type="button" class="publisherName"></button><span></span></div></div>
   <p role="status"></p>
 </dialog>
 <dialog id="profile" aria-labelledby="profileTitle">
@@ -522,16 +522,11 @@ html,body{overscroll-behavior:none}
       img.src = details.photo;
       avatar.replaceChildren(img);
     }
-    const authorName = container.querySelector('strong');
+    const authorName = container.querySelector('.publisherName');
     authorName.textContent = name;
     for (const element of [avatar, authorName]) {
-      element.setAttribute('role', 'button');
-      element.setAttribute('tabindex', '0');
       element.setAttribute('aria-label', 'Ver perfil de ' + name);
       element.onclick = event => { event.stopPropagation(); onAuthor?.(); };
-      element.onkeydown = event => {
-        if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onAuthor?.(); }
-      };
     }
     const description = container.querySelector('.publisherText span');
     description.replaceChildren();

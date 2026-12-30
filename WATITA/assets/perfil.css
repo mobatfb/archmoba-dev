@@ -108,7 +108,7 @@
 #profile #editForm #changeProfilePhoto{display:flex;align-items:center;gap:10px;justify-content:flex-start}
 #profile .editAvatar{display:grid;place-items:center;width:48px;height:48px;border-radius:50%;background:#baff70;color:#102218;overflow:hidden}
 #profile .editAvatar img{width:100%;height:100%;object-fit:cover}
-#clipPreview #clipActions{position:absolute;right:max(12px,env(safe-area-inset-right,0px));top:50%;transform:translateY(-50%);display:flex;flex-direction:column;gap:12px}
+#clipPreview #clipActions{position:absolute;right:max(12px,env(safe-area-inset-right,0px));bottom:calc(20px + env(safe-area-inset-bottom,0px));display:flex;flex-direction:column;gap:12px}
 #clipPreview #clipActions button{width:46px;height:46px;border-radius:50%;background:#151c1cb8;border:1px solid #ffffff45;color:white;display:grid;place-items:center}
 #clipPreview #previewInfo{right:70px}
 #clipPreview #clipActionDialog{position:fixed;inset:0;margin:auto;width:min(90vw,380px);max-width:none;height:auto;max-height:80vh;padding:20px;border:1px solid #ffffff30;border-radius:20px;background:#151e20;color:white;box-shadow:0 20px 80px #000b}
@@ -139,10 +139,10 @@
 #account.signed span{display:grid;place-items:center;width:100%;height:100%;overflow:hidden;border-radius:50%}
 #account.signed span img{display:block;width:100%;height:100%;object-fit:cover}
 
-#feedInfo .publisherAvatar,#feedInfo .publisherText strong,
-#previewInfo .publisherAvatar,#previewInfo .publisherText strong{pointer-events:auto;cursor:pointer;touch-action:manipulation}
-#feedInfo .publisherAvatar:focus-visible,#feedInfo .publisherText strong:focus-visible,
-#previewInfo .publisherAvatar:focus-visible,#previewInfo .publisherText strong:focus-visible{outline:2px solid #baff70;outline-offset:3px}
+#feedInfo .publisherAvatar,#feedInfo .publisherName,
+#previewInfo .publisherAvatar,#previewInfo .publisherName{pointer-events:auto;cursor:pointer;touch-action:manipulation}
+#feedInfo .publisherAvatar:focus-visible,#feedInfo .publisherName:focus-visible,
+#previewInfo .publisherAvatar:focus-visible,#previewInfo .publisherName:focus-visible{outline:2px solid #baff70;outline-offset:3px}
 #authorProfile{position:fixed;inset:0;margin:0;padding:0 0 env(safe-area-inset-bottom,0px);width:100%;height:100%;height:100dvh;max-width:none;max-height:none;border:0;background:#090c0e;color:#fff;overflow:auto;font:500 15px/1.4 system-ui}
 #authorProfile::backdrop{background:#000}
 #authorProfile header{display:flex;align-items:center;gap:14px;position:sticky;top:0;z-index:2;height:calc(56px + env(safe-area-inset-top,0px));padding:env(safe-area-inset-top,0px) 14px 0;background:#090c0ef5}
@@ -157,3 +157,6 @@
 #authorVideos{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2px}
 #authorVideos button{display:block;width:100%;height:auto;aspect-ratio:3/4;padding:0;border:0;border-radius:0;background:#14201a;overflow:hidden}
 #authorVideos img{display:block;width:100%;height:100%;object-fit:cover}
+
+#feedInfo .publisherAvatar,#clipPreview #previewInfo .publisherAvatar{width:40px;height:40px;padding:0;border:0;border-radius:50%;background:#a7ed85;color:#102218;font:800 14px/1 system-ui;backdrop-filter:none}
+#feedInfo .publisherName,#clipPreview #previewInfo .publisherName{width:auto;height:auto;max-width:100%;padding:0;border:0;border-radius:0;background:transparent;color:white;font:700 14px/1.35 system-ui;text-align:left;text-shadow:0 1px 4px #000;overflow-wrap:anywhere;backdrop-filter:none}
