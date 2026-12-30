@@ -3,9 +3,9 @@
   "repository": "mobatfb/archmoba-dev",
   "branch": "main",
   "prefix": "WATITA/",
-  "sha": "b88f533b4d14337e2f2dc328238ddfe603e2833e",
-  "message": "WATITA: guardar fotos de perfil a 512 px y quitar el signo + del avatar\n\nUsar una miniatura de 128 px para publicaciones y comentarios, conservar la foto al cambiar el nombre y actualizar la caché al reemplazarla.",
-  "timestamp": "2026-12-30T14:29:12Z",
+  "sha": "bb48346cd68cc4fe0400f94a6009a3035e7b4175",
+  "message": "WATITA: mostrar una espiral de carga y abrir las portadas con efecto de portal\n\nCompartir la transición en perfiles, favoritos y búsqueda. Esperar la decodificación de la portada, respetar la reducción de movimiento y mostrar el logo si la imagen no está disponible.",
+  "timestamp": "2026-12-30T14:43:45Z",
   "count": 39,
   "tree": [
     {
@@ -47,8 +47,8 @@
       "path": "WATITA/assets/perfil.css",
       "mode": "100644",
       "type": "blob",
-      "sha": "209175498cba6cc4e29c51d8d5c45fabed016bf2",
-      "sha256": "e179826bb16e58ef683af58023a44c24d555674263678212a5f125c314425858"
+      "sha": "45e63507d66d57a463b398d5b815e2e2f5ced5ac",
+      "sha256": "a0e4d4a5a23ef7b18a3331d598a971544931afc4140053e80ea09144269540b3"
     },
     {
       "path": "WATITA/assets/recorte.css",
@@ -89,8 +89,8 @@
       "path": "WATITA/index.php",
       "mode": "100644",
       "type": "blob",
-      "sha": "91a5c2f99a87afe3d38ec83ffc5a5d8e0d682e99",
-      "sha256": "428fe55ef0cb73863d9f32337831196f44391ae5c99ba68be2420475807042c9"
+      "sha": "5fe27a4caebe5bcba060b1e2955ebb07c139c387",
+      "sha256": "c72d5b5f5721e7f065e63dbc1f53241b4c594e32aa9dbdf322c7f399a8e3617c"
     },
     {
       "path": "WATITA/js/camara.js",
@@ -131,8 +131,8 @@
       "path": "WATITA/js/perfil.js",
       "mode": "100644",
       "type": "blob",
-      "sha": "083e322a4c30997d2d54c4811da59e7467c04d6f",
-      "sha256": "cee202d79a4073aa40a6f872e3c2db9e84256b8745421fd025117e29607b24b2"
+      "sha": "293903211b0021c14e748df0867abe132a334235",
+      "sha256": "4f4569edca09c85f9198a4271d7641ae8bc6d5522dc9bdcda1b3fd8226dbf895"
     },
     {
       "path": "WATITA/js/recorte.js",
