@@ -147,7 +147,7 @@ html,body{overscroll-behavior:none}
 #filterBadge b{font-size:20px;line-height:1}
 </style>
 <link rel="stylesheet" href="assets/camara.css?v=5">
-<link rel="stylesheet" href="assets/perfil.css?v=10">
+<link rel="stylesheet" href="assets/perfil.css?v=11">
 <link rel="stylesheet" href="assets/recorte.css?v=2">
 </head>
 <body>
@@ -220,6 +220,19 @@ html,body{overscroll-behavior:none}
     <button id="backToProfile" aria-label="Volver al perfil" autofocus><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m11 5-7 7 7 7M4 12h16"/></svg></button>
     <strong id="clipTitle"></strong>
   </header>
+  <div id="clipActions">
+    <button id="editClip" type="button" aria-label="Editar video" title="Editar"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4z"/></svg></button>
+    <button id="deleteClip" type="button" aria-label="Eliminar video" title="Eliminar"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5"/></svg></button>
+    <button id="shareClip" type="button" aria-label="Compartir video" title="Compartir"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 10.5 6.8-4m-6.8 7 6.8 4"/></svg></button>
+  </div>
+  <dialog id="clipActionDialog">
+    <form id="clipActionForm">
+      <strong id="clipActionTitle"></strong><p id="clipActionMessage"></p>
+      <textarea id="editClipDescription" maxlength="100" rows="3" aria-label="Descripción del video" hidden></textarea>
+      <input id="shareClipLink" readonly aria-label="Enlace del video" hidden>
+      <div><button id="cancelClipAction" type="button">Cancelar</button><button id="confirmClipAction" type="submit">Guardar</button></div>
+    </form>
+  </dialog>
   <div id="previewInfo" hidden><div class="publisherAvatar"></div><div class="publisherText"><strong></strong><span></span></div></div>
   <p role="status"></p>
 </dialog>
@@ -236,7 +249,7 @@ html,body{overscroll-behavior:none}
   <section id="accounts" hidden></section>
   <section id="myProfile" hidden>
     <div class="identity">
-      <div class="details"><button id="profileName" title="Editar nombre"></button><span id="handle"></span>
+      <div class="details"><button id="profileName" title="Editar perfil"><span></span><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4z"/></svg></button><span id="handle"></span>
         <div class="profileStats">
           <button id="following"><b></b>Siguiendo</button>
           <button id="followers"><b></b>Seguidores</button>
@@ -254,14 +267,19 @@ html,body{overscroll-behavior:none}
     <div id="profileItems"></div>
     <dialog id="profileSheet" aria-labelledby="sheetTitle">
       <button id="dismissSheet" aria-label="Cerrar">×</button><h2 id="sheetTitle"></h2>
-      <form id="editForm" hidden><label>Nombre<input id="displayName" maxlength="30" required></label><button>Guardar</button></form>
+      <form id="editForm" hidden>
+        <button id="changeProfilePhoto" type="button"><span class="editAvatar"></span><span>Cambiar foto</span></button>
+        <label>Nombre<input id="displayName" maxlength="30" required></label>
+        <label>Nombre de usuario<input id="userName" maxlength="30" pattern="[A-Za-z0-9._]+" required autocomplete="off"></label>
+        <small>Letras, números, puntos y guiones bajos.</small><button>Guardar</button>
+      </form>
       <div id="contactList" hidden></div>
       <button id="findPeople">Buscar personas</button>
     </dialog>
   </section>
   <small id="storageWarning" hidden>Sin almacenamiento disponible. Este perfil solo durará hasta que recargues.</small>
 </dialog>
-<script src="js/perfil.js?v=10"></script>
+<script src="js/perfil.js?v=11"></script>
 <script>
 (() => {
   const logo = document.querySelector('.brand img');
@@ -510,7 +528,23 @@ html,body{overscroll-behavior:none}
       pauseFeed();
       clearWave();
     },
+    token: <?= json_encode($publishToken, JSON_HEX_TAG) ?>,
     isMuted: () => muted,
+    details: clip => descriptions[clip],
+    updateClip(clip, details) {
+      descriptions[clip] = details;
+      if (clips[current] === clip) showDescription(clip);
+    },
+    removeClip(clip) {
+      const at = clips.indexOf(clip);
+      if (at < 0) return;
+      const playing = clips[current];
+      clips.splice(at, 1);
+      delete descriptions[clip];
+      clearFilter(false);
+      current = Math.max(0, clips.indexOf(playing));
+      startAt(clips[0]);
+    },
     showPublisher: (container, clip, onTag) => renderPublisher(container, descriptions[clip], onTag),
     filterTag,
     resume() {
@@ -1106,10 +1140,12 @@ html,body{overscroll-behavior:none}
     sound.title = label;
   }
   sound.addEventListener('click', () => setMuted(!muted));
-  load(0);
+  const sharedClip = new URLSearchParams(location.search).get('clip');
+  if (sharedClip && clips.includes(sharedClip)) startAt(sharedClip);
+  else load(0);
 
   // La cámara mantiene el mismo video y la posición de lectura del reproductor.
-  const cameraReady = import('./js/camara.js?v=10').then(({ setupCamera }) => {
+  const cameraReady = import('./js/camara.js?v=11').then(({ setupCamera }) => {
     const status = document.getElementById('publishStatus');
     let wasPlaying = false, toastTimer;
     return setupCamera({

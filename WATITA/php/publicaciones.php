@@ -61,6 +61,44 @@ function videoFormat(string $file): string {
     return '';
 }
 
+function manage(string $token): never {
+    if ($token === '' || !hash_equals($token, $_SERVER['HTTP_X_WATITA_TOKEN'] ?? '')) respond(403, ['error' => 'La sesión caducó.']);
+    $clip = $_POST['clip'] ?? '';
+    $key = $_POST['owner_key'] ?? '';
+    $action = $_POST['action'] ?? '';
+    if (!is_string($clip) || !preg_match('~\\Auploads/([a-f0-9]{64})\\.(mp4|webm)\\z~', $clip, $m)
+        || !is_string($key) || !preg_match('/\\A[a-f0-9]{64}\\z/', $key)
+        || !in_array($action, ['edit', 'delete'], true)) respond(400, ['error' => 'Solicitud inválida.']);
+    $index = MEDIA_DIR . '/index.html';
+    $lock = is_link($index) ? false : @fopen($index, 'c');
+    if (!$lock || !flock($lock, LOCK_EX)) respond(503, ['error' => 'El almacenamiento está ocupado.']);
+    $path = MEDIA_DIR . '/' . $m[1] . '.' . $m[2];
+    $metaPath = MEDIA_DIR . '/.' . $m[1] . '.json';
+    $meta = !is_link($metaPath) && is_file($metaPath) ? json_decode((string) @file_get_contents($metaPath), true) : null;
+    if (is_link($path) || !is_file($path) || !is_array($meta)
+        || !is_string($meta['owner_hash'] ?? null)
+        || !hash_equals($meta['owner_hash'], hash('sha256', $key))) {
+        respond(403, ['error' => 'No tienes la clave para gestionar este video.']);
+    }
+    if ($action === 'delete') {
+        if (!@unlink($path)) respond(503, ['error' => 'No se pudo eliminar el video.']);
+        @unlink($metaPath);
+        respond(200, ['ok' => true]);
+    }
+    $description = $_POST['description'] ?? '';
+    if (!is_string($description) || strlen($description) > 400 || !preg_match('//u', $description)
+        || preg_match_all('/./us', $description) > 100 || preg_match_all('/#[\\p{L}\\p{N}_]+/u', $description) > 5)
+        respond(400, ['error' => 'Usa hasta 100 caracteres y 5 hashtags.']);
+    $meta['description'] = trim($description) ?: DEFAULT_DESCRIPTION;
+    $part = MEDIA_DIR . '/.' . bin2hex(random_bytes(16)) . '.part';
+    $json = json_encode($meta, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    if ($json === false || @file_put_contents($part, $json, LOCK_EX) === false || !@chmod($part, 0644) || !@rename($part, $metaPath)) {
+        @unlink($part);
+        respond(503, ['error' => 'No se pudo guardar la descripción.']);
+    }
+    respond(200, ['ok' => true, 'details' => detailsFor($clip)]);
+}
+
 function publish(string $token): never {
     if ($token === '' || !hash_equals($token, $_SERVER['HTTP_X_WATITA_TOKEN'] ?? '')) {
         respond(403, ['error' => 'La sesión caducó. Guarda tu toma antes de recargar la página.']);
@@ -92,6 +130,9 @@ function publish(string $token): never {
             respond(400, ['error' => 'No se pudo guardar la foto del perfil.']);
         }
     }
+    $ownerKey = $_POST['owner_key'] ?? '';
+    if (!is_string($ownerKey) || !preg_match('/\\A[a-f0-9]{64}\\z/', $ownerKey))
+        respond(400, ['error' => 'No se pudo guardar la clave del video.']);
     $video = $_FILES['video'] ?? null;
     if (!is_array($video) || !isset($video['error'])) {
         respond(413, ['error' => 'El hosting no recibió el video. Revisa el límite de subida de PHP.']);
@@ -126,7 +167,13 @@ function publish(string $token): never {
     if (!$lock || !flock($lock, LOCK_EX)) respond(503, ['error' => 'El almacenamiento está ocupado. Reintenta.']);
     // Repetir una petición tras perder la conexión no duplica el clip.
     if (is_link($dest)) respond(409, ['error' => 'No se pudo guardar la toma.']);
-    if (is_file($dest)) respond(200, ['clip' => $url, 'details' => detailsFor($url)]);
+    if (is_file($dest)) {
+        $existing = MEDIA_DIR . '/.' . $digest . '.json';
+        $metadata = !is_link($existing) && is_file($existing) ? json_decode((string) @file_get_contents($existing), true) : null;
+        $owned = is_array($metadata) && is_string($metadata['owner_hash'] ?? null)
+            && hash_equals($metadata['owner_hash'], hash('sha256', $ownerKey));
+        respond(200, ['clip' => $url, 'details' => detailsFor($url), 'canManage' => $owned]);
+    }
     $used = 0;
     $files = listing();
     foreach ($files as $relative) $used += (int) @filesize(MEDIA_DIR . '/' . basename($relative));
@@ -135,7 +182,7 @@ function publish(string $token): never {
     }
     $meta = MEDIA_DIR . '/.' . $digest . '.json';
     $metaPart = MEDIA_DIR . '/.' . bin2hex(random_bytes(16)) . '.part';
-    $json = json_encode(['description' => $description, 'name' => $author, 'photo' => $photo], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    $json = json_encode(['description' => $description, 'name' => $author, 'photo' => $photo, 'owner_hash' => hash('sha256', $ownerKey)], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     if (is_link($meta) || $json === false || @file_put_contents($metaPart, $json, LOCK_EX) === false
         || !@chmod($metaPart, 0644) || !@rename($metaPart, $meta)) {
         @unlink($metaPart);
@@ -153,7 +200,7 @@ function publish(string $token): never {
     $recent[] = $now;
     $_SESSION['posts'] = $recent;
     session_write_close();
-    respond(201, ['clip' => $url, 'details' => detailsFor($url)]);
+    respond(201, ['clip' => $url, 'details' => detailsFor($url), 'canManage' => true]);
 }
 
 function prepareFeed(): array {
@@ -170,6 +217,7 @@ function prepareFeed(): array {
     }
     if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
         if (!$token) respond(503, ['error' => 'No se pudo abrir la sesión de publicación en el hosting.']);
+        if (isset($_POST['action'])) manage($token);
         publish($token);
     }
     if ($token) session_write_close();

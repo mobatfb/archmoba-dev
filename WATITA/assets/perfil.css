@@ -98,3 +98,25 @@
 #clipPreview p{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);margin:0;border-radius:16px;padding:10px 16px;background:#101010ba;text-align:center;pointer-events:none}
 
 #clipPreview #previewInfo{position:absolute;bottom:calc(20px + env(safe-area-inset-bottom,0px));left:16px;right:16px;display:flex;align-items:flex-start;gap:10px;color:white;text-shadow:0 1px 4px #000;font:500 14px/1.35 system-ui;pointer-events:none}
+
+#profile #profileName{display:flex;align-items:baseline;gap:7px}
+#profile #profileName svg{flex:none;color:#b6ff72}
+#profile #editForm{display:grid;gap:12px}
+#profile #editForm label{display:grid;gap:5px;color:#e8efeb}
+#profile #editForm input{width:100%;padding:11px 12px;border:1px solid #ffffff42;border-radius:12px;background:#111b;color:white;font:inherit}
+#profile #editForm small{margin:0}
+#profile #editForm #changeProfilePhoto{display:flex;align-items:center;gap:10px;justify-content:flex-start}
+#profile .editAvatar{display:grid;place-items:center;width:48px;height:48px;border-radius:50%;background:#baff70;color:#102218;overflow:hidden}
+#profile .editAvatar img{width:100%;height:100%;object-fit:cover}
+#clipPreview #clipActions{position:absolute;right:max(12px,env(safe-area-inset-right,0px));top:50%;transform:translateY(-50%);display:flex;flex-direction:column;gap:12px}
+#clipPreview #clipActions button{width:46px;height:46px;border-radius:50%;background:#151c1cb8;border:1px solid #ffffff45;color:white;display:grid;place-items:center}
+#clipPreview #previewInfo{right:70px}
+#clipPreview #clipActionDialog{position:fixed;inset:0;margin:auto;width:min(90vw,380px);max-width:none;height:auto;max-height:80vh;padding:20px;border:1px solid #ffffff30;border-radius:20px;background:#151e20;color:white;box-shadow:0 20px 80px #000b}
+#clipActionDialog::backdrop{background:#000a}
+#clipPreview #clipActionForm{display:grid;gap:14px}
+#clipPreview #clipActionForm strong{text-align:left;font-size:19px}
+#clipPreview #clipActionForm p{position:static;transform:none;background:none;text-align:left;padding:0;line-height:1.4}
+#clipPreview #clipActionForm textarea,#clipPreview #clipActionForm input{width:100%;box-sizing:border-box;padding:10px;border:1px solid #ffffff45;border-radius:10px;background:#101718;color:white;font:15px/1.4 system-ui}
+#clipPreview #clipActionForm div{display:flex;justify-content:flex-end;gap:8px}
+#clipPreview #clipActionForm button{width:auto;height:auto;min-height:42px;padding:9px 16px;border-radius:20px;font:700 14px system-ui}
+#clipPreview #confirmClipAction{background:#b6ff72;color:#102218;border:0}

@@ -216,7 +216,13 @@ function setupProfiles(clips, feed) {
   const sheet = byId('profileSheet');
   const nameOf = id => data[id]?.name || people[id][0];
   const viewer = byId('clipPreview'), movie = viewer.querySelector('video');
-  const notice = viewer.querySelector('p');
+  const notice = viewer.querySelector(':scope > p');
+  let viewedClip = '', viewedTab = 0;
+  const actionDialog = byId('clipActionDialog'), actionForm = byId('clipActionForm');
+  const actionTitle = byId('clipActionTitle'), actionMessage = byId('clipActionMessage');
+  const clipDescription = byId('editClipDescription'), shareLink = byId('shareClipLink');
+  let actionMode = '', managing = false;
+  actionDialog.addEventListener('cancel', event => { if (managing) event.preventDefault(); });
   const audio = byId('sound').cloneNode(true);
   audio.id = 'clipSound';
   viewer.querySelector('header').append(audio);
@@ -236,6 +242,10 @@ function setupProfiles(clips, feed) {
     }
   }
   function showClip(clip, tab) {
+    viewedClip = clip;
+    viewedTab = tab;
+    const own = !!current && historyFor(current).videos.includes(clip);
+    byId('editClip').hidden = byId('deleteClip').hidden = !own;
     byId('clipTitle').textContent = ['Videos de ', 'Favoritos de ', 'Actividad de '][tab] + nameOf(current);
     notice.textContent = 'Cargando…';
     feed.showPublisher(byId('previewInfo'), clip, tag => {
@@ -255,6 +265,7 @@ function setupProfiles(clips, feed) {
     else { movie.pause(); notice.textContent = 'Toca para continuar'; }
   };
   function leaveClip() {
+    if (actionDialog.open) actionDialog.close();
     movie.pause();
     movie.removeAttribute('src');
     movie.load();
@@ -263,11 +274,94 @@ function setupProfiles(clips, feed) {
   byId('backToProfile').onclick = leaveClip;
   viewer.oncancel = e => { e.preventDefault(); leaveClip(); };
 
+  function showAction(mode) {
+    actionMode = mode;
+    const key = historyFor(current).keys?.[viewedClip];
+    actionTitle.textContent = mode === 'edit' ? 'Editar descripción' : 'Eliminar video';
+    actionMessage.textContent = key
+      ? (mode === 'edit' ? 'Hasta 100 caracteres y 5 hashtags.' : '¿Deseas eliminar este video del hosting?')
+      : 'Este video se publicó antes de activar la gestión segura y no tiene una clave en este dispositivo.';
+    clipDescription.hidden = mode !== 'edit' || !key;
+    shareLink.hidden = true;
+    clipDescription.value = feed.details(viewedClip)?.description || '';
+    byId('confirmClipAction').hidden = !key;
+    byId('confirmClipAction').textContent = mode === 'edit' ? 'Guardar' : 'Eliminar';
+    byId('cancelClipAction').textContent = key ? 'Cancelar' : 'Cerrar';
+    actionDialog.showModal();
+  }
+  byId('editClip').onclick = () => showAction('edit');
+  byId('deleteClip').onclick = () => showAction('delete');
+  byId('cancelClipAction').onclick = () => actionDialog.close();
+  byId('shareClip').onclick = async () => {
+    const url = new URL(location.href);
+    url.search = '';
+    url.hash = '';
+    url.searchParams.set('clip', viewedClip);
+    try {
+      if (navigator.share) { await navigator.share({ title: 'Video en Watita', url: url.href }); return; }
+      if (navigator.clipboard?.writeText) { await navigator.clipboard.writeText(url.href); notice.textContent = 'Enlace copiado'; return; }
+    } catch (error) { if (error.name === 'AbortError') return; }
+    actionMode = 'share';
+    actionTitle.textContent = 'Compartir video';
+    actionMessage.textContent = 'Copia este enlace para compartirlo.';
+    shareLink.hidden = false;
+    shareLink.value = url.href;
+    clipDescription.hidden = true;
+    byId('confirmClipAction').hidden = true;
+    byId('cancelClipAction').textContent = 'Cerrar';
+    actionDialog.showModal();
+    shareLink.focus();
+    shareLink.select();
+  };
+  actionForm.onsubmit = async event => {
+    event.preventDefault();
+    if (actionMode !== 'edit' && actionMode !== 'delete') return;
+    const key = historyFor(current).keys?.[viewedClip];
+    if (!key) return;
+    if (actionMode === 'edit' && (clipDescription.value.match(/#[\p{L}\p{N}_]+/gu) || []).length > 5) {
+      actionMessage.textContent = 'Puedes añadir hasta 5 hashtags.';
+      return;
+    }
+    const button = byId('confirmClipAction');
+    managing = true;
+    button.disabled = byId('cancelClipAction').disabled = true;
+    const body = new FormData();
+    body.append('action', actionMode);
+    body.append('clip', viewedClip);
+    body.append('owner_key', key);
+    if (actionMode === 'edit') body.append('description', clipDescription.value);
+    try {
+      const response = await fetch('index.php', { method: 'POST', credentials: 'same-origin',
+        headers: { 'X-Watita-Token': feed.token, 'Accept': 'application/json' }, body });
+      const result = await response.json();
+      if (!response.ok || !result.ok) { actionMessage.textContent = result.error || 'No se pudo completar la acción.'; return; }
+      if (actionMode === 'edit') {
+        feed.updateClip(viewedClip, result.details);
+        feed.showPublisher(byId('previewInfo'), viewedClip, tag => { leaveClip(); close(); feed.filterTag(tag); });
+        actionDialog.close();
+      } else {
+        const removed = viewedClip;
+        for (const profile of Object.values(data)) {
+          profile.videos = profile.videos.filter(id => id !== removed);
+          profile.favorites = profile.favorites.filter(id => id !== removed);
+          profile.events = profile.events.filter(entry => entry.clip !== removed);
+          if (profile.keys) delete profile.keys[removed];
+        }
+        save();
+        actionDialog.close();
+        leaveClip();
+        feed.removeClip(removed);
+        render(viewedTab);
+      }
+    } catch { actionMessage.textContent = 'No se pudo conectar. Inténtalo de nuevo.'; }
+    finally { managing = false; button.disabled = byId('cancelClipAction').disabled = false; }
+  };
+
   function identity() {
     const h = historyFor(current);
     h.following ||= [];
-    byId('profileName').textContent = nameOf(current);
-    byId('handle').textContent = '@' + people[current][1];
+    byId('profileName').querySelector('span').textContent = nameOf(current);
+    byId('handle').textContent = '@' + (h.username || people[current][1]);
     byId('following').firstElementChild.textContent = h.following.length;
     byId('followers').firstElementChild.textContent = Object.values(data).filter(p => p.following?.includes(current)).length;
     const avatar = dialog.querySelector('.identity .avatar');
@@ -294,15 +388,30 @@ function setupProfiles(clips, feed) {
   byId('dismissSheet').onclick = () => sheet.close();
   byId('profileName').onclick = () => {
     byId('displayName').value = nameOf(current);
+    byId('userName').value = historyFor(current).username || people[current][1];
+    updateEditAvatar();
     section('editForm','Editar perfil');
   };
   byId('editForm').onsubmit = event => {
     event.preventDefault();
     const h = historyFor(current);
     h.name = byId('displayName').value.trim() || people[current][0];
+    h.username = byId('userName').value.trim();
     save(); identity(); sheet.close();
   };
-  byId('profilePhoto').onclick = () => byId('selectPhoto').click();
+  function updateEditAvatar() {
+    const target = byId('changeProfilePhoto').querySelector('.editAvatar');
+    target.textContent = people[current][2];
+    const photo = historyFor(current).photo;
+    if (photo?.startsWith('data:image/jpeg;base64,')) {
+      const image = node('img');
+      image.alt = '';
+      image.src = photo;
+      target.replaceChildren(image);
+    }
+  }
+  byId('profilePhoto').onclick = () => byId('profileName').click();
+  byId('changeProfilePhoto').onclick = () => byId('selectPhoto').click();
   byId('selectPhoto').onchange = async event => {
     const file = event.target.files[0], owner = current;
     if (!file) return;
@@ -315,7 +424,7 @@ function setupProfiles(clips, feed) {
       picture.close();
       historyFor(owner).photo = canvas.toDataURL('image/jpeg',.86);
       save();
-      if (owner === current) identity();
+      if (owner === current) { identity(); updateEditAvatar(); }
     } catch { section('contactList','No se pudo abrir la foto'); byId('contactList').replaceChildren(); }
   };
   function contacts(mode) {
@@ -382,7 +491,10 @@ function setupProfiles(clips, feed) {
       try { localStorage.setItem('watita.views.' + clip, String(views(clip) + 1)); } catch {}
     },
     like(clip) { if (current) record(current, clip, 'like'); },
-    publish(id, clip) { record(id, clip, 'post'); },
+    publish(id, clip, key) {
+      record(id, clip, 'post');
+      if (key) { (historyFor(id).keys ||= {})[clip] = key; save(); }
+    },
     async publicIdentity(id) {
       if (!valid(id)) return { name: 'Usuario', photo: '' };
       const name = nameOf(id), source = historyFor(id).photo;

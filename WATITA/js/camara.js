@@ -9,7 +9,7 @@ export function setupCamera({ profiles, onOpen, onClose, token: publishToken }) 
   const publish = get('publishTake'), countdown = get('lastSeconds'), description = get('takeDescription'), descriptionCount = get('descriptionCount');
   const LAP = 5000, LIMIT = LAP * 2;
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
-  let take = null, sending = false, numberPulse = null;
+  let take = null, takeKey = '', sending = false, numberPulse = null;
   let phase = 'feed', session = 0, stream = null, recorder = null;
   let pointer = null, holdTimer = null, limitTimer = null, frame = null;
   let pressReady = false, previewURL = null, started = 0;
@@ -176,6 +176,7 @@ export function setupCamera({ profiles, onOpen, onClose, token: publishToken }) 
     }
     const type = parts[0].type || format || 'video/webm';
     take = new Blob(parts, { type });
+    takeKey = Array.from(crypto.getRandomValues(new Uint8Array(32)), byte => byte.toString(16).padStart(2, '0')).join('');
     previewURL = URL.createObjectURL(take);
     save.href = previewURL;
     save.download = 'WATITA-' + Date.now() + (type.includes('mp4') ? '.mp4' : '.webm');
@@ -220,11 +221,12 @@ export function setupCamera({ profiles, onOpen, onClose, token: publishToken }) 
     body.append('description', description.value.trim() || 'Mira mi nuevo video! #wtt');
     body.append('author_name', identity.name);
     body.append('author_photo', identity.photo);
+    body.append('owner_key', takeKey);
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 60000);
     busy(true);
     say('');
-    let published = null, publishedDetails = null;
+    let published = null, publishedDetails = null, canManage = false;
     try {
       const response = await fetch('index.php', {
         method: 'POST', credentials: 'same-origin', cache: 'no-store',
@@ -235,6 +237,7 @@ export function setupCamera({ profiles, onOpen, onClose, token: publishToken }) 
       if (response.ok && typeof result?.clip === 'string' &&
           /^uploads\/[a-f0-9]{64}\.(mp4|webm)$/.test(result.clip)) {
         published = result.clip;
+        canManage = result.canManage === true;
         publishedDetails = result.details || { description: 'Mira mi nuevo video! #wtt', name: identity.name, photo: identity.photo };
       } else if (typeof result?.error === 'string') {
         say(result.error);
@@ -249,7 +252,7 @@ export function setupCamera({ profiles, onOpen, onClose, token: publishToken }) 
       busy(false);
     }
     if (published) {
-      profiles.publish(author, published);
+      profiles.publish(author, published, canManage ? takeKey : '');
       closeCamera(published, publishedDetails);
     }
   }
