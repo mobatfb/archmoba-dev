@@ -3,10 +3,10 @@
   "repository": "mobatfb/archmoba-dev",
   "branch": "main",
   "prefix": "WATITA/",
-  "sha": "a56fadab2415c5d33da1661fc3029490913b1ef1",
-  "message": "WATITA 0.2.4: limpieza integral de web, publicaciones, actualizador y APK",
-  "timestamp": "2026-12-30T05:37:10Z",
-  "count": 19,
+  "sha": "ef933fe5ab983d23eb61f3354ef3e1c389dd9f7e",
+  "message": "WATITA: gestos del visor, likes con sesión y módulos PHP",
+  "timestamp": "2026-12-30T05:48:35Z",
+  "count": 30,
   "tree": [
     {
       "path": "WATITA/assets/camara.css",
@@ -23,6 +23,13 @@
       "sha256": "2e20e3fea11dfbd91e0662174429c3e01662ad7e923200ff8c5aecdba5769584"
     },
     {
+      "path": "WATITA/assets/inicio.css",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "f8b7ca7150dad0f3b6cc31296b217a4677cd5e4f",
+      "sha256": "06e0d759f5ef33daaee46ccfd143ee99810903757a8a26f195f8084bb2856677"
+    },
+    {
       "path": "WATITA/assets/jaguar.mp4",
       "mode": "100644",
       "type": "blob",
@@ -33,8 +40,8 @@
       "path": "WATITA/assets/perfil.css",
       "mode": "100644",
       "type": "blob",
-      "sha": "3501e0a9c85899c28050ffebe947c98f054e7402",
-      "sha256": "e30a77f58e982b982d2fadb7ed29ed49cf9d3d6cc19a6c23b802f4db1e4c6d71"
+      "sha": "eddc9f716a2066f60c9ed5440c68a6d76f5cf117",
+      "sha256": "f804037c7bd5ab5be3bc1a4cb656282168da068ff74860440dbd7a40e58ec1b7"
     },
     {
       "path": "WATITA/assets/recorte.css",
@@ -68,8 +75,8 @@
       "path": "WATITA/index.php",
       "mode": "100644",
       "type": "blob",
-      "sha": "1481c6078f39f543d2315eb8a09f11f098ae961b",
-      "sha256": "1249fe00ba8ccef09b1f046d7a223cb80c787f0857c142ac0511dcd3b0475bdb"
+      "sha": "06622974dfff6ec95f5f3eaa4ca764aa85554e00",
+      "sha256": "f7c5cbf5e50a9b6e12c73ba6685198c3efdd932d7d6612323a70ea6258a0daa2"
     },
     {
       "path": "WATITA/js/camara.js",
@@ -84,6 +91,13 @@
       "type": "blob",
       "sha": "f8344caba21d821a3a506b58de99117317011cb6",
       "sha256": "0c04140d40d10fec2ac2b4dea9526ce783eb2cb91ded8ebacf366dc12e5f386e"
+    },
+    {
+      "path": "WATITA/js/inicio.js",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "a44ebaed44f1dcd3c9ccdc41ed973851da3b1f25",
+      "sha256": "d59f1e5bf23e5f544d7b3d2d1be70e50cd6df2fe1aeeb1925284409d1b78fed5"
     },
     {
       "path": "WATITA/js/mediabunny-1.27.0.js",
@@ -103,8 +117,8 @@
       "path": "WATITA/js/perfil.js",
       "mode": "100644",
       "type": "blob",
-      "sha": "a0cb3a04c30e6d7ec9531a2a5748ea978e561e35",
-      "sha256": "61dce967672482ce9d82ee7f1ecd5f18bd7d6b1ae564134a4aa50b06193131ca"
+      "sha": "74d126fa29211d6e857e0de59c96e1c6684e585c",
+      "sha256": "6eafae4500a9a5acc4d9972ff1db7c3276d14f437e2dc91b0ff9c9fa32d579ac"
     },
     {
       "path": "WATITA/js/recorte.js",
@@ -112,6 +126,69 @@
       "type": "blob",
       "sha": "60b951a5014d0163cbe832e1d66056cf31e62cc4",
       "sha256": "a48223aa3a64138298d7cd75f4362f8bcf8587e92c40b910c6f21dcb9bde478d"
+    },
+    {
+      "path": "WATITA/paneles/autor.php",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "c368fe973b7c78aeb0661f053df2f39aa85febe9",
+      "sha256": "e73fb819bc75d9cd93b12b0ad2ad4835338e955ea62dd6d2687abef9761782fe"
+    },
+    {
+      "path": "WATITA/paneles/busqueda.php",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "1be6de1e27e3a2d6c4aac3f9cc713cd84ca0c71a",
+      "sha256": "09869d072226048f9257d706b7f306e5c519c209b93b95aea503294321bc2ee5"
+    },
+    {
+      "path": "WATITA/paneles/camara.php",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "5f67ca70c1c58a0b8debd5f03b378542c99c1837",
+      "sha256": "87973d8be599f4459386c6a0aa435f854097841355bc32fce7f1e93203cdb566"
+    },
+    {
+      "path": "WATITA/paneles/comentarios.php",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "41dc3a04837dfc8be8daebfbf7a48775c708d131",
+      "sha256": "5c37faf43bf8c720e0a9f4f66f6fc895a6d335ce7b3129492513d78382cdf546"
+    },
+    {
+      "path": "WATITA/paneles/datos.php",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "29df16fc682971f49db177a34ad43db5bb23427e",
+      "sha256": "7c8e10fa1e9e81780c0ad1c3839127d4299a128e5319d96b3d4c1103519befc2"
+    },
+    {
+      "path": "WATITA/paneles/inicio.php",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "b6ad32ea30af62af21075495670fc3cea1e0e4d0",
+      "sha256": "6af827775df3fb52cd6ef1ec357a5eca25f0482a0bafdd114e774fa602507e78"
+    },
+    {
+      "path": "WATITA/paneles/perfil.php",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "cac5975d3b52054eba13d2847f8f7d13afedb557",
+      "sha256": "49edb793de94184491660a78671ff0243987530f349739c7f02c9c101e107596"
+    },
+    {
+      "path": "WATITA/paneles/recorte.php",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "1b1a22789f2aaccaecab9c99e6dd58b872c0114f",
+      "sha256": "cd62b5a5c9e98ca06877b9ab146680635456120aea576011b1d85a88b068b2bf"
+    },
+    {
+      "path": "WATITA/paneles/visor.php",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "18ec3ac493d4340672e5430965fe38a9e03ad017",
+      "sha256": "6c17f442d5b67b0ac26d9668faf30685cfec0bb94a3600b91eb0eb1bcf758397"
     },
     {
       "path": "WATITA/php/auth.php",
