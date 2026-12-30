@@ -11,3 +11,5 @@
 #notificationItems button{width:100%;text-align:left}
 #searchPeople button{max-width:100%}
 @media(max-width:300px){.socialActions button{flex:1 1 100%;min-width:0}}
+
+#commentList .commentBody .replyAction{display:inline-block;width:auto;height:auto;min-width:0;padding:0 2px;margin-left:7px;vertical-align:baseline;line-height:inherit;white-space:nowrap;overflow-wrap:normal;word-break:normal;backdrop-filter:none;text-align:left;font-size:12px}

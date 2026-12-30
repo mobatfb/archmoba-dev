@@ -16,7 +16,7 @@ define('WATITA_VIEW', true);
 <link rel="stylesheet" href="assets/camara.css?v=5">
 <link rel="stylesheet" href="assets/perfil.css?v=29">
 <link rel="stylesheet" href="assets/recorte.css?v=3">
-<link rel="stylesheet" href="assets/social.css?v=3">
+<link rel="stylesheet" href="assets/social.css?v=4">
 </head>
 <body>
 <?php
