@@ -161,7 +161,21 @@ function setupProfiles(clips, feed) {
   // fotogramas y liberan sus recursos al cerrar el perfil o cambiar de pestaña.
   const covers = new Map(), jobs = [], active = new Map();
   let thumbnailModule;
+  // Animar al entrar en pantalla, incluso si la portada está en caché.
+  const coverObserver = typeof IntersectionObserver === 'function' ? new IntersectionObserver(entries => {
+    for (const entry of entries) {
+      if (!entry.isIntersecting) continue;
+      coverObserver.unobserve(entry.target);
+      loadCover(entry.target);
+    }
+  }) : null;
   function cancelThumbnails(root) {
+    for (const frame of root.querySelectorAll('.coverPortal')) {
+      coverObserver?.unobserve(frame);
+      const image = frame.firstElementChild;
+      image.onload = image.onerror = null;
+      frame.dataset.cover = 'stopped';
+    }
     for (let i = jobs.length - 1; i >= 0; --i) if (root.contains(jobs[i].image)) jobs.splice(i, 1);
     for (const [controller, image] of active) if (root.contains(image)) controller.abort();
   }
@@ -188,15 +202,22 @@ function setupProfiles(clips, feed) {
     if (viewer.open) return; // El reproductor tiene prioridad sobre los lectores de miniaturas.
     while (active.size < 2 && jobs.length) {
       const { image, clip } = jobs.shift();
+      if (!image.isConnected || image.parentElement?.dataset.cover !== 'loading') continue;
+      if (covers.has(clip)) {
+        image.src = covers.get(clip);
+        continue;
+      }
       const controller = new AbortController();
       active.set(controller, image);
-      image.dataset.thumbnailClip = clip;
       thumbnailModule ||= import('./miniatura.js?v=1');
       thumbnailModule.then(({ makeThumbnail }) => makeThumbnail(feed.mediaUrl(clip), controller.signal)).then(blob => {
         if (controller.signal.aborted) return;
+        // Dos listas pueden pedir el mismo fotograma mientras se abre un perfil.
+        if (covers.has(clip)) {
+          image.src = covers.get(clip);
+          return;
+        }
         const url = URL.createObjectURL(blob);
-        const old = covers.get(clip);
-        if (old) URL.revokeObjectURL(old);
         covers.set(clip, url);
         image.src = url;
         if (covers.size > 48) {
@@ -205,36 +226,77 @@ function setupProfiles(clips, feed) {
           covers.delete(first);
         }
         if(!social.state.privateClips?.[clip])saveLegacyThumbnail(clip, blob);
-      }).catch(() => {}).finally(() => { active.delete(controller); pump(); });
+      }).catch(() => {
+        if (!controller.signal.aborted) coverUnavailable(image);
+      }).finally(() => { active.delete(controller); pump(); });
     }
   }
   function suspendThumbnails() {
     for (const [controller,image] of active) {
       const clip = image.dataset.thumbnailClip;
-      if (!controller.signal.aborted && image.isConnected && clip && !covers.has(clip)) jobs.unshift({image,clip});
+      if (!controller.signal.aborted && image.isConnected && clip) jobs.unshift({image,clip});
       controller.abort();
     }
   }
+  function coverUnavailable(image) {
+    const frame = image.parentElement;
+    if (frame?.dataset.cover !== 'loading') return;
+    image.onload = image.onerror = null;
+    frame.dataset.cover = 'unavailable';
+    image.src = 'assets/watita.webp';
+  }
+  function loadCover(frame) {
+    if (!frame.isConnected || frame.dataset.cover !== 'waiting') return;
+    const image = frame.firstElementChild, clip = image.dataset.thumbnailClip;
+    const details = feed.details(clip), cover = details?.thumbnail;
+    frame.dataset.cover = 'loading';
+    image.onload = async () => {
+      // Esperar a que el navegador pueda pintar la imagen, también en WebView.
+      try { await image.decode?.(); } catch { /* Algunos WebView rechazan decode() tras cargar. */ }
+      if (!frame.isConnected || frame.dataset.cover !== 'loading') return;
+      if (!image.naturalWidth) return coverUnavailable(image);
+      image.onload = image.onerror = null;
+      if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        frame.dataset.cover = 'ready';
+        return;
+      }
+      const finish = () => {
+        if (frame.dataset.cover === 'opening') frame.dataset.cover = 'ready';
+      };
+      image.addEventListener('animationend', finish, {once:true});
+      image.addEventListener('animationcancel', finish, {once:true});
+      frame.dataset.cover = 'opening';
+    };
+    function extract() {
+      if (!frame.isConnected || frame.dataset.cover !== 'loading') return;
+      image.onerror = () => coverUnavailable(image);
+      const cached = covers.get(clip);
+      if (cached) image.src = cached;
+      else {
+        jobs.push({image, clip});
+        pump();
+      }
+    }
+    if (social.state.privateClips?.[clip] && cover) {
+      image.onerror = () => coverUnavailable(image);
+      image.src = cover;
+    } else if (typeof cover === 'string' && /^uploads\/[a-f0-9]{64}\.jpg$/.test(cover)) {
+      image.onerror = extract;
+      image.src = /^[a-f0-9]{16}$/.test(details.version || '') ? cover + '?v=' + details.version : cover;
+    } else extract();
+  }
   function thumbnail(clip) {
-    const image = node('img');
+    const frame = node('span', '', 'coverPortal'), image = node('img');
+    frame.setAttribute('aria-hidden', 'true');
+    frame.dataset.cover = 'waiting';
+    image.dataset.thumbnailClip = clip;
     image.alt = '';
     image.draggable = false;
-    image.loading = 'lazy';
-    const cover = feed.details(clip)?.thumbnail;
-    if(social.state.privateClips?.[clip]&&cover){image.src=cover;image.onerror=()=>{image.onerror=null;image.src='assets/watita.webp';};return image;}
-    if (typeof cover === 'string' && /^uploads\/[a-f0-9]{64}\.jpg$/.test(cover)) {
-      image.onerror = () => {
-        image.onerror = null;
-        image.src = covers.get(clip) || 'assets/watita.webp';
-        if (image.isConnected && !covers.has(clip)) { jobs.push({ image, clip }); pump(); }
-      };
-      const version = feed.details(clip)?.version;
-      image.src = /^[a-f0-9]{16}$/.test(version || '') ? cover + '?v=' + version : cover;
-    } else {
-      image.src = covers.get(clip) || 'assets/watita.webp';
-      if (!covers.has(clip)) { jobs.push({ image, clip }); pump(); }
-    }
-    return image;
+    image.decoding = 'async';
+    frame.append(image);
+    if (coverObserver) coverObserver.observe(frame);
+    else queueMicrotask(() => loadCover(frame));
+    return frame;
   }
   function render(tab) {
     const h = historyFor(current);
@@ -1115,6 +1177,7 @@ function setupProfiles(clips, feed) {
     const refresh=()=>{const c=social.state.counts?.[authorId]||{};byId('authorSocialStats').textContent=(c.followers||0)+' seguidores · '+(c.following||0)+' siguiendo';byId('authorFollow').textContent=social.state.following?.includes(authorId)?'Dejar de seguir':'Seguir';};
     refresh();byId('authorFollow').onclick=async()=>{if(!await loginForSocial('Inicia sesión para seguir usuarios.'))return;try{await social.request('social_follow',{target:authorId});refresh();}catch(error){feed.toast(error.message);}};
     byId('authorCount').textContent = list.length + (list.length === 1 ? ' video' : ' videos');
+    cancelThumbnails(grid);
     grid.replaceChildren();
     for (const [index, item] of list.entries()) {
       const button = node('button');
@@ -1411,7 +1474,10 @@ function setupProfiles(clips, feed) {
       if (authorProfile.open) {
         const grid = byId('authorVideos');
         for (const button of grid.querySelectorAll('[data-author-clip]'))
-          if (social.state.hidden?.includes(button.dataset.authorClip)) button.remove();
+          if (social.state.hidden?.includes(button.dataset.authorClip)) {
+            cancelThumbnails(button);
+            button.remove();
+          }
         const count = grid.childElementCount;
         byId('authorCount').textContent = count + (count === 1 ? ' video' : ' videos');
       }

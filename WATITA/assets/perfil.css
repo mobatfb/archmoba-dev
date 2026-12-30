@@ -76,8 +76,6 @@
 #profile nav button[aria-pressed=true]{color:#baff70;border-color:currentColor}
 #profile .tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2px}
 #profile .tiles button:not(.explore){position:relative;display:block;width:100%;padding:0;overflow:hidden;aspect-ratio:3/4;border:0;border-radius:0}
-#profile .tiles img{display:block;width:100%;height:100%;object-fit:cover;pointer-events:none}
-#profile .tiles img[src="assets/watita.webp"]{object-fit:contain;padding:29%;background:#101912;opacity:.48}
 #profile .timeline{padding:0 14px}
 #profile .empty{grid-column:1/-1;text-align:center;color:#b9c8cc;margin:clamp(28px,9vh,86px) auto 14px;font-size:15px;max-width:28ch}
 #profile #profileItems .explore{grid-column:1/-1;display:block;text-align:center;width:auto;margin:8px auto 24px;padding:12px 24px;color:#172212;border:none;border-radius:24px;background:#baff70}
@@ -155,7 +153,6 @@
 #authorProfile h3{margin:4px 16px 12px;font-size:16px}
 #authorVideos{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2px}
 #authorVideos button{display:block;width:100%;height:auto;aspect-ratio:3/4;padding:0;border:0;border-radius:0;background:#14201a;overflow:hidden}
-#authorVideos img{display:block;width:100%;height:100%;object-fit:cover}
 
 #feedInfo .publisherAvatar,#clipPreview #previewInfo .publisherAvatar{width:40px;height:40px;padding:0;border:0;border-radius:50%;background:#a7ed85;color:#102218;font:800 14px/1 system-ui;backdrop-filter:none}
 #feedInfo .publisherName,#clipPreview #previewInfo .publisherName{width:auto;height:auto;max-width:100%;padding:0;border:0;border-radius:0;background:transparent;color:white;font:700 14px/1.35 system-ui;text-align:left;text-shadow:0 1px 4px #000;overflow-wrap:anywhere;backdrop-filter:none}
@@ -231,8 +228,6 @@
 #searchTags button{flex:none;width:auto;height:auto;min-height:34px;border:1px solid #baff7033;background:#baff7012;color:#baff70;border-radius:18px;padding:6px 12px;font:600 13px system-ui;white-space:nowrap}
 #searchGrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2px;max-width:780px;margin:0 auto}
 #searchGrid .searchTile{position:relative;display:block;aspect-ratio:3/4;width:100%;height:auto;overflow:hidden;border:0;border-radius:0;padding:0;background:#14201a;color:#fff;text-align:left}
-#searchGrid .searchTile img{display:block;width:100%;height:100%;object-fit:cover}
-#searchGrid .searchTile img[src="assets/watita.webp"]{object-fit:contain;padding:26%;opacity:.5}
 #searchGrid .searchCaption{position:absolute;inset:auto 0 0;display:block;padding:24px 7px 7px;background:linear-gradient(transparent,#000b);font:600 11px/1.25 system-ui;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
 #searchGrid .searchEmpty{grid-column:1/-1;color:#aab8b4;padding:40px 20px;text-align:center}
 #searchMore{display:block;margin:16px auto;width:auto;height:auto;min-height:42px;padding:9px 22px;border:1px solid #ffffff35;background:#182420;color:#baff70;border-radius:22px;font:700 14px system-ui}
@@ -258,3 +253,41 @@
 .tileViews{max-width:calc(100% - 10px);gap:7px;flex-wrap:wrap}
 .tileStat{display:inline-flex;align-items:center;gap:3px;white-space:nowrap}
 .tileHeart{color:#ff6688;font-size:13px;line-height:1}
+
+/* El portal queda dentro de la foto, por debajo del texto y los contadores. */
+.coverPortal{
+  position:absolute;inset:0;display:grid;grid-template:100% / 100%;place-items:center;
+  isolation:isolate;overflow:hidden;pointer-events:none;
+  background:radial-gradient(circle at center,#23432c 0%,#12271e 25%,#0b1714 53%,#091210 100%)
+}
+.coverPortal img{position:absolute;inset:0;display:block;width:100%;height:100%;object-fit:cover;z-index:1}
+.coverPortal[data-cover="waiting"] img,.coverPortal[data-cover="loading"] img{opacity:0}
+.coverPortal[data-cover="unavailable"] img{object-fit:contain;padding:27%;opacity:.5}
+.coverPortal[data-cover="loading"]::before,.coverPortal[data-cover="opening"]::before{
+  content:"";width:clamp(30px,34%,56px);aspect-ratio:1;
+  background:center / contain no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpath fill='%23d6ff72' d='M32 32C29 28 36 23 41 26C50 30 47 43 39 47C26 54 10 45 8 32C5 17 19 5 34 5C17 1 1 15 2 32C3 50 23 62 41 52C55 44 55 26 43 22C34 19 27 27 32 32Z'/%3E%3Cpath fill='%237affaa' transform='rotate(180 32 32)' d='M32 32C29 28 36 23 41 26C50 30 47 43 39 47C26 54 10 45 8 32C5 17 19 5 34 5C17 1 1 15 2 32C3 50 23 62 41 52C55 44 55 26 43 22C34 19 27 27 32 32Z'/%3E%3Ccircle cx='32' cy='32' r='2.6' fill='%23f4ffcd'/%3E%3C/svg%3E");
+  filter:drop-shadow(0 0 5px #93ff6575)
+}
+@media (prefers-reduced-motion:no-preference){
+  .coverPortal[data-cover="loading"]::before,.coverPortal[data-cover="opening"]::before{
+    animation:cover-spin .88s linear infinite
+  }
+  .coverPortal[data-cover="opening"]{--portal-timing:.54s cubic-bezier(.32,.02,.22,1) both}
+  .coverPortal[data-cover="opening"] img{animation:cover-reveal var(--portal-timing)}
+  /* En las tarjetas 3:4, un radio de 72% alcanza las cuatro esquinas. */
+  .coverPortal[data-cover="opening"]::after{
+    content:"";position:absolute;left:50%;top:50%;width:170%;aspect-ratio:1;
+    border-radius:50%;border:2px solid #edffbf;z-index:2;
+    box-shadow:0 0 8px 2px #adff62cc,0 0 18px #54ff99aa,inset 0 0 10px #9aff6dbb;
+    animation:cover-rim var(--portal-timing)
+  }
+}
+@keyframes cover-spin{to{transform:rotate(1turn)}}
+@keyframes cover-reveal{
+  0%,12%{clip-path:circle(0% at center)}
+  100%{clip-path:circle(72% at center)}
+}
+@keyframes cover-rim{
+  0%,12%{transform:translate(-50%,-50%) scale(0);opacity:1}
+  100%{transform:translate(-50%,-50%) scale(1);opacity:0}
+}
