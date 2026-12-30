@@ -3,17 +3,17 @@
   "repository": "mobatfb/archmoba-dev",
   "branch": "main",
   "prefix": "WATITA/",
-  "sha": "e8f12ddf61ce858989bc166f4fbb3039765a03c5",
-  "message": "WATITA: reproducir en bucle el video recién publicado",
-  "timestamp": "2026-12-30T07:21:21Z",
-  "count": 38,
+  "sha": "8af04962258bcbfe9d4f211a7e915729b669b1e8",
+  "message": "WATITA: ocultar al denunciante y privatizar con dos denuncias",
+  "timestamp": "2026-12-30T07:24:50Z",
+  "count": 39,
   "tree": [
     {
       "path": "WATITA/admin.php",
       "mode": "100644",
       "type": "blob",
-      "sha": "722c951b54dd8ec224fcb3ea14c33de3716e95c9",
-      "sha256": "51c7302f859894345c113424d66cb695f59540360de876752f3b329ab169ce60"
+      "sha": "30e5556a5292608ccb06fcd2eacec36e4aa819d7",
+      "sha256": "73d231d773225570de2298e7c95ffce3d71a8fe07d98003978c28614e5304c2b"
     },
     {
       "path": "WATITA/assets/camara.css",
@@ -250,8 +250,8 @@
       "path": "WATITA/php/social.php",
       "mode": "100644",
       "type": "blob",
-      "sha": "044bb3012ce327484b3f72fff07fdd9264f320e3",
-      "sha256": "bbd33f0a59804970b1c91d64b43a51b57047c53ee93ebe4daa4cf250ed536940"
+      "sha": "3a0099098f3a50aea9f40856ff9c97e6a7dcc78f",
+      "sha256": "c6dc90f656eff6e668b1cfa7102f7bde72e8adf402b2138487a45539d4701e98"
     },
     {
       "path": "WATITA/php/visualizaciones.php",
@@ -266,6 +266,13 @@
       "type": "blob",
       "sha": "131f9c54bba3b06e48c7fb10229046a1a44e3953",
       "sha256": "6d07149789f82b1421c1ab872aeeaccb3528cf4644125edc8cb5bc2e33298969"
+    },
+    {
+      "path": "WATITA/private.php",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "8e7483a06dfded2a8dd5810af55bef2efa32bc5f",
+      "sha256": "561ed4325d47262de3bfe3d6ec128c74c52d3fc760afa2e9aed25595201c8eb5"
     },
     {
       "path": "WATITA/update.php",
