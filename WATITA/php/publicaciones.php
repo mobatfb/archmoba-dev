@@ -393,6 +393,16 @@ function comments(string $token, bool $write): never {
             || preg_match_all('/./us', $text) > 200 || trim($text) === ''
             || !is_string($name) || strlen($name) > 240 || !preg_match('//u', $name) || trim($name) === '')
             respond(400, ['error' => 'Escribe un comentario de hasta 200 caracteres.']);
+        $photo = $_POST['author_photo'] ?? '';
+        if (!is_string($photo) || strlen($photo) > 12000)
+            respond(400, ['error' => 'La foto del comentario no es válida.']);
+        if ($photo !== '') {
+            $prefix = 'data:image/jpeg;base64,';
+            $bytes = str_starts_with($photo, $prefix) ? base64_decode(substr($photo, strlen($prefix)), true) : false;
+            $image = $bytes !== false ? @getimagesizefromstring($bytes) : false;
+            if (!$image || $image[2] !== IMAGETYPE_JPEG || $image[0] > 64 || $image[1] > 64)
+                respond(400, ['error' => 'La foto del comentario no es válida.']);
+        }
         $now = time();
         $recent = array_values(array_filter($_SESSION['comments'] ?? [], static fn($at) => $at > $now - 60));
         if (count($recent) >= 15) respond(429, ['error' => 'Espera un momento antes de comentar de nuevo.']);
@@ -415,7 +425,7 @@ function comments(string $token, bool $write): never {
     if (!is_array($items)) respond(503, ['error' => 'No se pudieron leer los comentarios.']);
     if ($write) {
         if (count($items) >= 500) respond(507, ['error' => 'Se alcanzó el límite de comentarios de la prueba.']);
-        $items[] = ['name' => trim($name), 'text' => trim($text), 'time' => $now];
+        $items[] = ['name' => trim($name), 'photo' => $photo, 'text' => trim($text), 'time' => $now];
         $part = MEDIA_DIR . '/.' . bin2hex(random_bytes(16)) . '.part';
         $json = json_encode($items, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         if ($json === false || @file_put_contents($part, $json, LOCK_EX) === false

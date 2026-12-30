@@ -147,7 +147,7 @@ html,body{overscroll-behavior:none}
 #filterBadge b{font-size:20px;line-height:1}
 </style>
 <link rel="stylesheet" href="assets/camara.css?v=5">
-<link rel="stylesheet" href="assets/perfil.css?v=20">
+<link rel="stylesheet" href="assets/perfil.css?v=21">
 <link rel="stylesheet" href="assets/recorte.css?v=3">
 </head>
 <body>
@@ -257,6 +257,7 @@ html,body{overscroll-behavior:none}
   <div id="commentList" aria-live="polite"></div>
   <p id="commentStatus" role="status" hidden></p>
   <form id="commentForm">
+    <span id="commentComposerAvatar" class="commentAvatar" aria-hidden="true"></span>
     <textarea id="commentText" maxlength="200" rows="2" placeholder="Añade un comentario" aria-label="Comentario" required></textarea>
     <button id="sendComment" type="submit">Enviar</button>
   </form>
@@ -314,7 +315,7 @@ html,body{overscroll-behavior:none}
   </section>
   <small id="storageWarning" hidden>Sin almacenamiento disponible. Este perfil solo durará hasta que recargues.</small>
 </dialog>
-<script src="js/perfil.js?v=18"></script>
+<script src="js/perfil.js?v=19"></script>
 <script>
 (() => {
   const logo = document.querySelector('.brand img');

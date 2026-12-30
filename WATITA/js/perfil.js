@@ -539,6 +539,17 @@ function setupProfiles(clips, feed) {
     if (!response.ok || !result.ok) throw Error(result.error || 'No se pudieron cargar los comentarios.');
     return result.comments;
   }
+  function setCommentAvatar(avatar, name, photo) {
+    avatar.textContent = name.trim().charAt(0).toUpperCase() || 'U';
+    if (typeof photo === 'string' && photo.startsWith('data:image/jpeg;base64,')) {
+      const image = node('img');
+      image.alt = '';
+      image.loading = 'lazy';
+      image.onerror = () => { avatar.textContent = name.trim().charAt(0).toUpperCase() || 'U'; };
+      image.src = photo;
+      avatar.replaceChildren(image);
+    }
+  }
   function renderComments(comments) {
     commentsList.replaceChildren();
     if (!comments.length) commentsList.append(node('p', 'Todavía no hay comentarios.', 'commentEmpty'));
@@ -546,7 +557,9 @@ function setupProfiles(clips, feed) {
       const row = node('div', '', 'commentRow'), body = node('div', '', 'commentBody');
       const name = comment.name || 'Usuario';
       body.append(node('b', name), node('span', comment.text));
-      row.append(node('span', name.trim().charAt(0).toUpperCase() || 'U', 'commentAvatar'), body);
+      const avatar = node('span', '', 'commentAvatar');
+      setCommentAvatar(avatar, name, comment.photo);
+      row.append(avatar, body);
       commentsList.append(row);
     }
   }
@@ -560,6 +573,7 @@ function setupProfiles(clips, feed) {
     commentsList.replaceChildren(node('p','Cargando…','commentEmpty'));
     commentForm.hidden = !current;
     commentLogin.hidden = !!current;
+    if (current) setCommentAvatar(byId('commentComposerAvatar'), nameOf(current), historyFor(current).photo);
     commentText.value = '';
     sendComment.disabled = true;
     commentsDialog.showModal();
@@ -598,7 +612,8 @@ function setupProfiles(clips, feed) {
     sendComment.disabled = true;
     commentError('');
     try {
-      const comments = await commentRequest('comment', target, { text:value, author_name:nameOf(current) });
+      const identity = await publicIdentity(current);
+      const comments = await commentRequest('comment', target, { text:value, author_name:identity.name, author_photo:identity.photo });
       if (commentsDialog.open && generation === commentsGeneration) {
         renderComments(comments);
         commentText.value = '';
