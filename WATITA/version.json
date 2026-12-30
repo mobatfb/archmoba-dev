@@ -3,9 +3,9 @@
   "repository": "mobatfb/archmoba-dev",
   "branch": "main",
   "prefix": "WATITA/",
-  "sha": "8e952f2fd71fc0e19cd2b2b57b5d4e8a25319fcd",
-  "message": "WATITA: retirar función de usuarios bloqueados",
-  "timestamp": "2026-12-30T07:17:12Z",
+  "sha": "69a5beacff9b034a01b6e9d36374d72010bf442b",
+  "message": "WATITA: corregir ancho y texto de botones de denuncia",
+  "timestamp": "2026-12-30T07:19:23Z",
   "count": 38,
   "tree": [
     {
@@ -61,8 +61,8 @@
       "path": "WATITA/assets/social.css",
       "mode": "100644",
       "type": "blob",
-      "sha": "5c354b3eb93347132161e7830daefe00709af605",
-      "sha256": "00127bdeeccafe7ce4133d88c8d7f0fc0b3793b4b5a1c5a07d8cec9c8aee578d"
+      "sha": "2be1ccc7133c3f725bd85c2f96dfba653260c99f",
+      "sha256": "db85f515357ae2a3f74f402e44e77ade688459af3abf9d8530e56a551463f7ce"
     },
     {
       "path": "WATITA/assets/taxi.mp4",
@@ -89,8 +89,8 @@
       "path": "WATITA/index.php",
       "mode": "100644",
       "type": "blob",
-      "sha": "52abeb76f48c392b05f6703bf0eeeb4f10b8707d",
-      "sha256": "799dcfaaa2529feddcd0b5300d6264fa4696ada954df8becab0bfde114d58608"
+      "sha": "6482ae7120f0a249aa97ade8f515f9676d2e47c8",
+      "sha256": "d7610b340751123aa0e7c07ff4b50c3ebc943c45c8cf785e35f4d977eb00765e"
     },
     {
       "path": "WATITA/js/camara.js",
