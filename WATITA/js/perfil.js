@@ -1,6 +1,7 @@
 // Simulador de WATITA. Los perfiles y su historial pertenecen a este navegador.
 function setupProfiles(clips, feed) {
   const byId = id => document.getElementById(id);
+  const social=feed.social;
   // Los nombres antiguos solo se conservan para recuperar datos locales de la demo anterior.
   const legacyPeople = {
     bryan: ['Bryan Paredes','bryan.paredes','BP','gmail.com'],
@@ -48,7 +49,8 @@ function setupProfiles(clips, feed) {
       }
     }
     legacyCurrent = '';
-    current = id;
+    current=id;
+    const h=historyFor(id),remote=social.state.profiles?.[id];if(remote){h.name=remote.name;h.username=remote.username||account.username;h.photo=remote.photo||'';}
     save();
     return true;
   }
@@ -234,8 +236,9 @@ function setupProfiles(clips, feed) {
   }
   function render(tab) {
     const h = historyFor(current);
-    const lists = [h.videos, h.favorites, h.events].map(list =>
-      list.filter(e => clips.includes(typeof e === 'string' ? e : e.clip)));
+    const publicVideos=clips.filter(clip=>feed.details(clip)?.authorId===current);
+    const lists=[[...new Set([...h.videos,...publicVideos])],[...new Set([...h.favorites,...(social.state.favorites||[])])],h.events].map(list=>
+      list.filter(e=>{const clip=typeof e==='string'?e:e.clip;return clips.includes(clip)&&!social.state.hidden?.includes(clip);}));
     tabs.forEach((btn, i) => {
       btn.setAttribute('aria-pressed', String(i === tab));
       btn.setAttribute('aria-label', btn.textContent.trim() + ', ' + lists[i].length);
@@ -449,8 +452,9 @@ function setupProfiles(clips, feed) {
     updatePreviewLikes(clip,count,label);
     updatePreviewComments(clip,feed.commentCount(clip));
     const own = canManage(clip);
+    byId('previewReport').hidden=own||!clip.startsWith('uploads/');
     byId('editClip').hidden = byId('deleteClip').hidden = !own;
-    byId('clipTitle').textContent = previewContext === 'search' ? 'Resultados' : previewName ? 'Videos de ' + previewName : ['Videos de ', 'Favoritos de ', 'Actividad de '][viewedTab] + nameOf(current);
+    byId('clipTitle').textContent = previewContext === 'search' ? 'Resultados' : previewContext==='notification'?'Notificación':previewName ? 'Videos de ' + previewName : ['Videos de ', 'Favoritos de ', 'Actividad de '][viewedTab] + nameOf(current);
     notice.textContent = 'Cargando…';
     feed.showPublisher(byId('previewInfo'), clip, tag => openSearch(tag), () => openAuthor(clip));
     movie.preload = 'auto';
@@ -827,7 +831,7 @@ function setupProfiles(clips, feed) {
   const commentsDialog = byId('feedComments'), commentsList = byId('commentList');
   const commentForm = byId('commentForm'), commentText = byId('commentText'), commentStatus = byId('commentStatus');
   const commentLogin = byId('commentLogin'), sendComment = byId('sendComment');
-  let commentsGeneration = 0, previewCommentActive = false, previewCommentResume = false;
+  let replyTo='',commentsGeneration=0,previewCommentActive = false, previewCommentResume = false;
   function endCommentAction() {
     if (commentsDialog.open || commentsLoginPending) return;
     if (previewCommentActive) {
@@ -843,7 +847,7 @@ function setupProfiles(clips, feed) {
     feed.resume();
   }
   function sessionExpired() {
-    current = '';
+    current='';social.setAccount('').catch(()=>{});
     save();
     icon();
   }
@@ -876,6 +880,8 @@ function setupProfiles(clips, feed) {
       avatar.replaceChildren(image);
     }
   }
+  function clearReply(){replyTo='';byId('replyContext').hidden=true;}
+  byId('cancelReply').onclick=clearReply;
   function renderComments(comments) {
     commentsList.replaceChildren();
     byId('feedCommentsTitle').textContent = 'Comentarios (' + comments.length + ')';
@@ -883,7 +889,9 @@ function setupProfiles(clips, feed) {
     for (const comment of comments) {
       const row = node('div', '', 'commentRow'), body = node('div', '', 'commentBody');
       const name = comment.name || 'Usuario';
-      body.append(node('b', name), node('span', comment.text));
+      body.append(node('b',name),node('span',comment.text));
+      if(comment.reply){const parent=comments.find(item=>item.id===comment.reply);body.prepend(node('small','↳ Respuesta a '+(parent?.name||'un comentario'),'replyLabel'));}
+      const reply=node('button','Responder','replyAction');reply.onclick=()=>{if(!current){commentLogin.click();return;}replyTo=comment.id;byId('replyName').textContent='Respondiendo a '+name;byId('replyContext').hidden=false;commentText.focus();};body.append(reply);
       const avatar = node('span', '', 'commentAvatar');
       setCommentAvatar(avatar, name, comment.photo);
       row.append(avatar, body);
@@ -902,8 +910,8 @@ function setupProfiles(clips, feed) {
     commentForm.hidden = !current;
     commentLogin.hidden = !!current;
     if (current) setCommentAvatar(byId('commentComposerAvatar'), nameOf(current), historyFor(current).photo);
-    commentText.value = '';
-    sendComment.disabled = true;
+    commentText.value='';clearReply();
+    sendComment.disabled=true;
     commentsDialog.showModal();
     try {
       const comments = await commentRequest('comments', target);
@@ -948,10 +956,10 @@ function setupProfiles(clips, feed) {
     commentError('');
     try {
       const identity = await publicIdentity(current);
-      const comments = await commentRequest('comment', target, { text:value, author_name:identity.name, author_photo:identity.photo });
+      const comments = await commentRequest('comment', target, {text:value,author_name:identity.name,author_photo:identity.photo,reply:replyTo});
       if (commentsDialog.open && generation === commentsGeneration) {
         renderComments(comments);
-        commentText.value = '';
+        commentText.value='';clearReply();
         commentsList.scrollTop = commentsList.scrollHeight;
       }
     } catch (error) {
@@ -969,7 +977,8 @@ function setupProfiles(clips, feed) {
   }
 
   function ensurePublicId(id) {
-    const h = historyFor(id);
+    const h=historyFor(id);
+    if(accountId(id)){if(h.publicId!==id){h.publicId=id;if(Object.keys(h.keys||{}).length){h.profileRevision=(Number(h.profileRevision)||0)+1;h.profilePending=true;}save();}return id;}
     if (!/^[a-f0-9]{32}$/.test(h.publicId || '')) {
       h.publicId = Array.from(crypto.getRandomValues(new Uint8Array(16)),
         byte => byte.toString(16).padStart(2, '0')).join('');
@@ -999,7 +1008,7 @@ function setupProfiles(clips, feed) {
 
   const syncing = new Set();
   async function syncProfile(id) {
-    if (syncing.has(id) || !valid(id)) return;
+    if (syncing.has(id) || !valid(id) || id!==current) return;
     syncing.add(id);
     try {
       while (historyFor(id).profilePending) {
@@ -1037,17 +1046,18 @@ function setupProfiles(clips, feed) {
     save();
     icon();
     feed.refreshPublisher();
-    syncProfile(id);
+    syncProfile(id);registerSocialProfile().catch(error=>feed.toast(error.message));
   }
   window.addEventListener('online', () => {
     for (const id of Object.keys(data)) if (data[id]?.profilePending) syncProfile(id);
   });
   const authorProfile = byId('authorProfile');
-  function openAuthor(clip) {
-    const details = feed.publicDetails(clip);
-    if (!details) return;
+  function openAuthor(clip,explicitId='') {
+    const details=clip?feed.publicDetails(clip):social.state.profiles?.[explicitId];if(!details)return;
+    const authorId=explicitId||details.authorId||'';
+    if(social.state.hidden?.includes(clip))return;
     if (viewer.open) leaveClip();
-    if (canManage(clip)) {
+    if(canManage(clip)||(current&&authorId===current)){
       if (authorProfile.open) authorProfile.close();
       if (!dialog.open) feed.pause();
       showProfile();
@@ -1064,7 +1074,12 @@ function setupProfiles(clips, feed) {
       avatar.replaceChildren(image);
     }
     byId('authorName').textContent = name;
-    const list = feed.authorClips(clip), grid = byId('authorVideos');
+    const list=clip?feed.authorClips(clip):clips.filter(item=>feed.publicDetails(item)?.authorId===authorId&&!social.state.hidden?.includes(item)),grid=byId('authorVideos');
+    byId('authorHandle').textContent=details.username?'@'+details.username:'';
+    byId('authorFollow').hidden=byId('authorBlock').hidden=!authorId||authorId===current;
+    const refresh=()=>{const c=social.state.counts?.[authorId]||{};byId('authorSocialStats').textContent=(c.followers||0)+' seguidores · '+(c.following||0)+' siguiendo';byId('authorFollow').textContent=social.state.following?.includes(authorId)?'Dejar de seguir':'Seguir';};
+    refresh();byId('authorFollow').onclick=async()=>{if(!await loginForSocial('Inicia sesión para seguir usuarios.'))return;try{await social.request('social_follow',{target:authorId});refresh();}catch(error){feed.toast(error.message);}};
+    byId('authorBlock').onclick=async()=>{if(!await loginForSocial('Inicia sesión para bloquear usuarios.')||!confirm('¿Bloquear a este usuario?'))return;try{await social.request('social_block',{target:authorId});location.reload();}catch(error){feed.toast(error.message);}};
     byId('authorCount').textContent = list.length + (list.length === 1 ? ' video' : ' videos');
     grid.replaceChildren();
     for (const [index, item] of list.entries()) {
@@ -1094,7 +1109,11 @@ function setupProfiles(clips, feed) {
     searchTags.replaceChildren();
     const query = searchInput.value.trim();
     clearSearch.hidden = !query;
-    searchList = feed.searchClips(query);
+    const peopleBox=byId('searchPeople');peopleBox.replaceChildren();
+    const term=query.toLowerCase().replace(/^@/,'');
+    if(term&&!query.startsWith('#'))for(const [id,person] of Object.entries(social.state.profiles||{}).filter(([id,v])=>v.name.toLowerCase().includes(term)||v.username?.toLowerCase().includes(term)).slice(0,8)){const button=node('button',person.name+(person.username?' · @'+person.username:''));button.onclick=()=>openAuthor('',id);peopleBox.append(button);}
+    peopleBox.hidden=!peopleBox.childElementCount;
+    searchList=feed.searchClips(query);
     searchOffset = 0;
     for (const match of feed.searchTags(query)) {
       const chip = node('button', match.tag);
@@ -1171,8 +1190,8 @@ function setupProfiles(clips, feed) {
     h.following ||= [];
     byId('profileName').querySelector('span').textContent = nameOf(current);
     byId('handle').textContent = '@' + (h.username || people[current][1]);
-    byId('following').firstElementChild.textContent = h.following.length;
-    byId('followers').firstElementChild.textContent = Object.values(data).filter(p => p.following?.includes(current)).length;
+    byId('following').firstElementChild.textContent=social.state.following?.length||0;
+    byId('followers').firstElementChild.textContent=social.state.followers?.length||0;
     const avatar = dialog.querySelector('.identity .avatar');
     avatar.textContent = people[current][2];
     if (h.photo?.startsWith('data:image/jpeg;base64,')) {
@@ -1292,29 +1311,42 @@ function setupProfiles(clips, feed) {
       byId('photoError').hidden = false;
     }
   };
-  function contacts(mode) {
-    const list = byId('contactList'), h = historyFor(current);
-    list.replaceChildren();
-    for (const id of Object.keys(people)) {
-      if (id === current || (!data[id] && Object.prototype.hasOwnProperty.call(legacyPeople,id))) continue;
-      const following = h.following.includes(id);
-      if (mode === 'Siguiendo' && !following) continue;
-      if (mode === 'Seguidores' && !data[id]?.following?.includes(current)) continue;
-      const row = node('div'), action = node('button', following ? 'Dejar de seguir' : 'Seguir');
-      action.onclick = () => {
-        if (following) h.following = h.following.filter(v=>v!==id);
-        else h.following.push(id);
-        save(); identity(); contacts(mode);
-      };
-      row.append(node('span',nameOf(id)),action);
-      list.append(row);
-    }
-    if (!list.childElementCount) list.append(node('p','Aún no hay cuentas aquí.'));
-    section('contactList',mode);
+  function contacts(mode){
+    const list=byId('contactList');list.replaceChildren();
+    const ids=mode==='Siguiendo'?social.state.following:mode==='Seguidores'?social.state.followers:mode==='Bloqueados'?social.state.blocked:Object.keys(social.state.profiles||{});
+    for(const id of ids||[]){if(id===current)continue;const person=social.state.profiles?.[id],following=social.state.following?.includes(id);
+      const row=node('div'),name=node('button',person?.name||'Usuario bloqueado'),action=node('button',mode==='Bloqueados'?'Desbloquear':following?'Dejar de seguir':'Seguir');
+      if(person)name.onclick=()=>{sheet.close();close();openAuthor('',id);};
+      action.onclick=async()=>{try{await social.request(mode==='Bloqueados'?'social_unblock':'social_follow',{target:id});identity();contacts(mode);}catch(error){feed.toast(error.message);}};
+      row.append(name,action);list.append(row);}
+    if(!list.childElementCount)list.append(node('p','Aún no hay cuentas aquí.'));section('contactList',mode);
   }
-  byId('following').onclick = () => contacts('Siguiendo');
-  byId('followers').onclick = () => contacts('Seguidores');
-  byId('findPeople').onclick = () => contacts('Personas conocidas');
+  byId('following').onclick=()=>contacts('Siguiendo');byId('followers').onclick=()=>contacts('Seguidores');byId('findPeople').onclick=()=>contacts('Buscar personas');byId('blockedPeople').onclick=()=>contacts('Bloqueados');
+  async function registerSocialProfile(){if(!current)return;const id=current,h=historyFor(id),v=await publicIdentity(id);if(id!==current)return;return social.request('social_profile',{name:v.name,username:h.username||people[id][1],photo:v.photo});}
+  async function loginForSocial(reason){
+    if(current)return true;if(dialog.open)return false;const inViewer=viewer.open,wasPlaying=inViewer&&!movie.paused;
+    if(inViewer)movie.pause();else feed.pause();
+    return new Promise(resolve=>{pending=id=>{if(inViewer&&viewer.open&&wasPlaying)playClip();else if(!authorProfile.open&&!searchView.open&&!viewer.open)feed.resume();resolve(!!id);};enter();byId('loginReason').textContent=reason;});
+  }
+  const notificationDialog=byId('notificationsDialog'),notificationList=byId('notificationItems'),badge=byId('notificationBadge');
+  function notificationBadge(){const count=(social.state.notifications||[]).filter(item=>!item.read).length;badge.hidden=!count;badge.textContent=count>99?'99+':String(count);}
+  function renderNotifications(){
+    notificationList.replaceChildren();
+    for(const item of social.state.notifications||[]){const person=social.state.profiles?.[item.actor],name=person?.name||'Alguien';
+      const verb={like:' indicó Me gusta'+(item.count>1?' × '+item.count:''),follow:' comenzó a seguirte',comment:' comentó tu video',reply:' respondió a tu comentario'}[item.kind]||' interactuó contigo';
+      const button=node('button',name+verb);button.append(node('small',new Date(item.time*1000).toLocaleString('es-EC')));
+      button.onclick=()=>{notificationDialog.close();if(item.clip&&clips.includes(item.clip))showClip(item.clip,2,'',[item.clip],0,'notification');else if(person)openAuthor('',item.actor);};notificationList.append(button);}
+    if(!notificationList.childElementCount)notificationList.append(node('p','No tienes notificaciones todavía.'));
+  }
+  byId('notificationButton').onclick=async()=>{if(!await loginForSocial('Inicia sesión para ver tus notificaciones.'))return;feed.pause();notificationDialog.showModal();renderNotifications();try{await social.refresh();renderNotifications();await social.request('social_read');}catch(error){feed.toast(error.message);}};
+  byId('closeNotifications').onclick=()=>notificationDialog.close();
+  notificationDialog.addEventListener('close',()=>{if(!viewer.open&&!authorProfile.open&&!dialog.open&&!searchView.open)feed.resume();});
+  social.onChange(()=>{notificationBadge();if(dialog.open&&current&&!pages[1].hidden)identity();if(notificationDialog.open)renderNotifications();});notificationBadge();
+  const reportDialog=byId('reportDialog');let reportTarget='',resumeReport=false;
+  async function reportClip(clip){if(!clip||!await loginForSocial('Inicia sesión para denunciar un video.'))return;reportTarget=clip;resumeReport=viewer.open&&!movie.paused;if(viewer.open)movie.pause();else feed.pause();byId('reportStatus').textContent='';byId('reportReason').value='';reportDialog.showModal();}
+  byId('previewReport').onclick=()=>reportClip(viewedClip);byId('cancelReport').onclick=()=>reportDialog.close();
+  byId('reportForm').onsubmit=async event=>{event.preventDefault();const button=byId('sendReport');button.disabled=true;try{await social.request('social_report',{clip:reportTarget,reason:byId('reportReason').value});reportDialog.close();feed.toast('Denuncia enviada.');}catch(error){byId('reportStatus').textContent=error.message;}finally{button.disabled=false;}};
+  reportDialog.addEventListener('close',()=>{if(viewer.open){if(resumeReport)playClip();}else if(!dialog.open&&!searchView.open&&!authorProfile.open)feed.resume();});
   const otpEmailForm = byId('otpEmailForm'), otpCodeForm = byId('otpCodeForm');
   const otpEmail = byId('otpEmail'), otpCode = byId('otpCode'), otpStatus = byId('otpStatus');
   let otpAddress = '', otpExpires = 0, otpResendAt = 0, otpBusy = false, otpGeneration = 0;
@@ -1399,6 +1431,8 @@ function setupProfiles(clips, feed) {
     try {
       const result = await authRequest('otp_verify', {email:otpAddress, code:otpCode.value});
       if (!registerAccount(result.account)) throw Error('No se pudo recuperar el perfil.');
+      try{await social.setAccount(current);const remote=social.state.profiles?.[current];if(remote){const h=historyFor(current);h.name=remote.name;h.username=remote.username||result.account.username;h.photo=remote.photo||'';save();}else await registerSocialProfile();}catch(error){feed.toast(error.message);}
+      ensurePublicId(current);syncProfile(current);
       icon();
       feed.refreshPublisher();
       if (generation === otpGeneration && dialog.open) {
@@ -1426,7 +1460,7 @@ function setupProfiles(clips, feed) {
     button.disabled = true;
     try {
       await authRequest('otp_logout');
-      current = '';
+      current='';social.setAccount('').catch(()=>{});
       save();
       icon();
       close();
@@ -1442,11 +1476,12 @@ function setupProfiles(clips, feed) {
   };
   icon();
   queueMicrotask(() => {
-    for (const id of Object.keys(data)) if (data[id]?.profilePending) syncProfile(id);
+    if(current){ensurePublicId(current);if(!social.state.profiles?.[current])registerSocialProfile().catch(()=>{});if(data[current]?.profilePending)syncProfile(current);}
   });
   return {
-    isOpen: () => dialog.open || authorProfile.open || viewer.open || searchView.open || feedActionActive,
+    isOpen: () => dialog.open || authorProfile.open || viewer.open || searchView.open || notificationDialog.open || reportDialog.open || feedActionActive,
     openSearch,
+    reportClip,
     updatePreviewLikes,
     updatePreviewComments,
     canManage,

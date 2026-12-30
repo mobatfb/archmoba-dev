@@ -182,10 +182,11 @@
     refresh();
   }
 
+  const social=setupWatitaSocial(initial.social,initial.token,initial.account);
   const clips = [
     ...initial.published,
     'assets/velero.mp4', 'assets/cielo.mp4', 'assets/jaguar.mp4', 'assets/taxi.mp4'
-  ];
+  ].filter(clip=>!social.state.hidden?.includes(clip));
   const descriptions = initial.descriptions;
   descriptions['assets/velero.mp4'] = {
     name: 'WATITA',
@@ -228,7 +229,7 @@
     }).filter(item => item.score && item.count).sort((a,b) => b.score - a.score || b.count - a.count || a.tag.localeCompare(b.tag)).slice(0,6);
   }
   function searchClips(query) {
-    const term = normalizeSearch(query), items = [...new Set(clips)];
+    const term = normalizeSearch(query), items = [...new Set(clips)].filter(clip=>!social.state.hidden?.includes(clip));
     if (!term) {
       for (let i = items.length-1; i > 0; --i) {
         const j = Math.floor(Math.random() * (i+1));
@@ -297,7 +298,8 @@
     const details = descriptions[clip];
     if (!details) return null;
     const local = profiles.publisherFor(clip);
-    return local ? { ...details, ...local } : details;
+    const remote=social.state.profiles?.[details.authorId];
+    return local ? {...details,...local} : remote ? {...details,...remote}:details;
   }
   function showDescription(clip) {
     renderPublisher(document.getElementById('feedInfo'), displayDetails(clip), tag => profiles.openSearch(tag), () => profiles.openAuthor(clip));
@@ -314,8 +316,9 @@
   let profileOpen = false, resumeFeed = false;
   const views = setupViews(initial.viewCounts, initial.token);
   const profiles = setupProfiles(clips, {
+    social,
     bindViews: views.bind,
-    recordView: views.record,
+    recordView: clip=>{views.record(clip);social.seen(clip);},
     initialAccount: initial.account,
     refreshActions: () => refreshFeedActions(clips[current]),
     updateCommentCount(clip, count) {
@@ -403,6 +406,7 @@
   function refreshFeedActions(clip) {
     renderCommentCount(clip);
     const own = profiles.canManage(clip);
+    document.getElementById('feedReportClip').hidden=own||!clip?.startsWith('uploads/');
     document.getElementById('feedEditClip').hidden = !own;
     document.getElementById('feedDeleteClip').hidden = !own;
   }
@@ -412,6 +416,7 @@
       profiles.openFeedAction(mode, clips[current]);
     };
   }
+  document.getElementById('feedReportClip').onclick=()=>{if(!pendingClip&&!cameraActive&&!profileOpen)profiles.reportClip(clips[current]);};
   function showMessage(text) { messageText.textContent = text; message.hidden = false; }
   function pauseFeed() {
     clearTimeout(warmTimer);
@@ -504,9 +509,9 @@
   const likeCount = document.getElementById('likeCount');
   const hearts = document.getElementById('hearts');
   const heartIcon = likeButton.querySelector('.heart');
-  const likes = new Map(clips.map(id => [id, { total: 0, pending: 0, timer: null }]));
+  const likes = new Map(clips.map(id => [id,{total:Number(social.state.likes?.[id])||0,pending:0,timer:null,queue:[],busy:false}]));
   const saveDelay = 2000;
-  let likesDB, likePulse;
+  let likePulse;
   function compactLikes(n) {
     if (n < 1000) return String(n);
     const unit = n >= 1000000 ? 1000000 : 1000;
@@ -526,97 +531,31 @@
   function validCount(value) {
     return Number.isSafeInteger(value) && value >= 0 ? value : 0;
   }
-  function saveLikes(id) {
-    const state = likes.get(id);
-    if (!state) return;
-    clearTimeout(state.timer);
-    state.timer = null;
-    renderLikes(id);
-    if (!state.pending || likesDB === undefined) return;
-    const amount = state.pending;
-    if (!likesDB) {
-      try {
-        localStorage.setItem('watita.likes.' + id, String(state.total));
-        state.pending = 0;
-      } catch { /* El contador sigue disponible en memoria si el navegador bloquea el almacenamiento. */ }
-      return;
-    }
-    // Lectura y suma en una transacción asíncrona para conservar los toques de otras pestañas.
-    let tx;
-    try {
-      tx = likesDB.transaction('likes', 'readwrite');
-    } catch { return; }
-    state.pending = 0;
-    const store = tx.objectStore('likes');
-    const read = store.get(id);
-    let saved;
-    read.onsuccess = () => {
-      saved = validCount(read.result) + amount;
-      store.put(saved, id);
-    };
-    tx.oncomplete = () => {
-      state.total = Math.max(state.total, saved + state.pending);
-      renderLikes(id);
-    };
-    tx.onabort = () => { state.pending += amount; };
+  async function saveLikes(id){
+    const state=likes.get(id);if(!state)return;clearTimeout(state.timer);state.timer=null;if(state.busy)return;
+    if(state.pending&&state.actor)while(state.pending>0){const amount=Math.min(100,state.pending);state.pending-=amount;state.queue.push({amount,actor:state.actor,batch:social.randomBatch()});}
+    const entry=state.queue[0];if(!entry||entry.actor!==social.account){renderLikes(id);return;}
+    state.busy=true;
+    try{const result=await social.request('social_like',{clip:id,amount:entry.amount,batch:entry.batch},entry.actor,true);
+      if(state.queue[0]===entry&&social.account===entry.actor){state.queue.shift();state.total=Number(result.total)+state.pending+state.queue.reduce((n,e)=>n+e.amount,0);}
+    }catch{if(state.queue[0]===entry)state.timer=setTimeout(()=>saveLikes(id),5000);}
+    finally{state.busy=false;renderLikes(id);}
+    if(state.queue.length&&state.timer===null)saveLikes(id);
   }
-  function initLikes(ready) {
-    function restore(id, value) {
-      const state = likes.get(id);
-      if (!state) return;
-      state.total = validCount(value) + state.pending;
-      renderLikes(id);
-    }
-    function finish(db) {
-      likesDB = db;
-      for (const [id, state] of likes) {
-        if (state.pending && state.timer === null) saveLikes(id);
-      }
-      ready();
-    }
-    function fallback() {
-      for (const id of likes.keys()) {
-        try { restore(id, Number(localStorage.getItem('watita.likes.' + id))); }
-        catch { break; }
-      }
-      finish(null);
-    }
-    let request;
-    try { request = indexedDB.open('watita-local-likes', 1); }
-    catch { fallback(); return; }
-    request.onupgradeneeded = () => request.result.createObjectStore('likes');
-    request.onerror = fallback;
-    request.onsuccess = () => {
-      const db = request.result;
-      const tx = db.transaction('likes', 'readonly');
-      const store = tx.objectStore('likes');
-      for (const id of likes.keys()) {
-        const read = store.get(id);
-        read.onsuccess = () => restore(id, read.result);
-      }
-      tx.oncomplete = () => finish(db);
-      tx.onabort = fallback;
-    };
-  }
-  function discardLikes(id) {
-    const state = likes.get(id);
-    if (state) clearTimeout(state.timer);
-    likes.delete(id);
-    try { localStorage.removeItem('watita.likes.' + id); } catch {}
-    try {
-      if (likesDB) likesDB.transaction('likes','readwrite').objectStore('likes').delete(id);
-    } catch {}
-  }
-  function flushLikes() {
-    for (const [id, state] of likes) if (state.pending) saveLikes(id);
-  }
-  window.addEventListener('pagehide', flushLikes);
-  document.addEventListener('visibilitychange', () => { if (document.hidden) flushLikes(); });
-  const likesReady = new Promise(initLikes);
-
+  function discardLikes(id){const state=likes.get(id);if(state)clearTimeout(state.timer);likes.delete(id);}
+  function flushLikes(){for(const [id,state] of likes)if(state.pending||state.queue.length)saveLikes(id);}
+  window.addEventListener('pagehide',flushLikes);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)flushLikes();});
+  window.addEventListener('online',flushLikes);
+  const likesReady=Promise.resolve();
+  social.onChange(data=>{for(const [id,item] of likes){
+    if(item.actor&&item.actor!==social.account){clearTimeout(item.timer);item.timer=null;item.pending=0;item.queue=[];item.actor='';}
+    if(!item.busy&&!item.pending&&!item.queue.length){item.total=Number(data.likes?.[id])||0;renderLikes(id);}
+  }});
   function addLike(id, clientX, clientY, animateFeed = true) {
     const state = likes.get(id);
     if (!state || !profiles.like(id)) return false;
+    state.actor=social.account;
     state.total++;
     state.pending++;
     clearTimeout(state.timer);
@@ -687,16 +626,7 @@
     cue.textContent = '↓ Actualizando…';
     cue.dataset.state = 'ready';
     cue.hidden = false;
-    // Antes de recargar, dejar que IndexedDB confirme los Me gusta pendientes.
-    const saved = likesReady.then(() => {
-      flushLikes();
-      if (!likesDB) return;
-      return new Promise(resolve => {
-        const afterWrites = likesDB.transaction('likes', 'readonly');
-        afterWrites.oncomplete = afterWrites.onabort = resolve;
-        afterWrites.objectStore('likes').get(clips[current]);
-      });
-    });
+    const saved=Promise.all([...likes.keys()].map(id=>saveLikes(id)));
     const reload = () => window.location.reload();
     Promise.all([effect, Promise.race([saved, new Promise(resolve => setTimeout(resolve, 700))]).catch(() => {})]).then(reload, reload);
   }
@@ -835,11 +765,15 @@
     } catch {}
   }
   function appendRound() {
-    const batch = clips.slice();
+    const batch=clips.filter(clip=>!social.state.hidden?.includes(clip));
+    if(!batch.length)return;
     for (let i = batch.length-1; i>0; --i) {
       const j = Math.floor(Math.random()*(i+1));
       [batch[i],batch[j]] = [batch[j],batch[i]];
     }
+    const preferences=social.state.interests||{};
+    const scores=new Map(batch.map(clip=>[clip,Math.random()*5+Math.min(10,tagKeys(displayDetails(clip)?.description||'').reduce((n,t)=>n+Math.log2(1+(preferences[t]||0)),0))]));
+    batch.sort((a,b)=>scores.get(b)-scores.get(a));
     let last = order[order.length-1];
     if (!last) try { last = sessionStorage.getItem('watita.last'); } catch {}
     if (batch.length>1 && batch[0] === last) {
@@ -952,7 +886,7 @@
     current = clips.indexOf(request.clip);
     showDescription(request.clip);
     failed = 0;
-    try { sessionStorage.setItem('watita.last', request.clip); } catch {}
+    try {sessionStorage.setItem('watita.last',request.clip);if(!social.account)localStorage.setItem('watita.guest.last',request.clip);}catch{}
     clearWave();
     hearts.textContent = '';
     if (likePulse) likePulse.cancel();
@@ -961,7 +895,7 @@
     message.hidden = true;
     player.dispatchEvent(new Event('afterclip'));
     views.bind(document.getElementById('feedViews'), request.clip);
-    views.record(request.clip);
+    views.record(request.clip);social.seen(request.clip);
     preload();
     for (const neighbor of [order[position+1],order[position-1]]) if(neighbor) watitaFirstFrames.get(mediaUrl(neighbor));
     warmNext();
@@ -980,7 +914,9 @@
     feedSlide.cancel();
     position = index;
     repeatPending = false;
-    const clip = order[index];
+    let clip=order[index];
+    if(clip&&social.state.hidden?.includes(clip)){order=order.filter(id=>!social.state.hidden?.includes(id));if(!order.length)appendRound();position=Math.min(index,Math.max(0,order.length-1));clip=order[position];}
+    if(!clip){showMessage('No hay videos disponibles.');return;}
     if (sharedLoopClip && clip !== sharedLoopClip) exitSharedLoop();
     keepPicture();
     video.pause();
@@ -1102,7 +1038,9 @@
     unavailableShared = true;
     showMessage('Este video compartido ya no está disponible.');
     retry.textContent = 'Explorar videos';
-  } else load(0);
+  } else if(clips.includes(social.state.last))startAt(social.state.last);
+  else if(!social.account){let last='';try{last=localStorage.getItem('watita.guest.last')||'';}catch{}if(clips.includes(last))startAt(last);else load(0);}
+  else load(0);
 
   // La cámara mantiene el mismo video y la posición de lectura del reproductor.
   const cameraReady = import('./camara.js?v=18').then(({ setupCamera }) => {
@@ -1129,7 +1067,7 @@
           if (previous !== -1) clips.splice(previous, 1);
           clips.unshift(publishedClip);
           if (!likes.has(publishedClip)) {
-            likes.set(publishedClip, { total: 0, pending: 0, timer: null });
+            likes.set(publishedClip, {total:0,pending:0,timer:null,queue:[],busy:false});
           }
           failed = 0;
           resumeOnReturn = document.hidden;
