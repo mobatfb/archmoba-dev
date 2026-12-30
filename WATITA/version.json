@@ -3,9 +3,9 @@
   "repository": "mobatfb/archmoba-dev",
   "branch": "main",
   "prefix": "WATITA/",
-  "sha": "af306c9155b492f33eb599bd714953ce92845376",
-  "message": "WATITA: mostrar likes junto a vistas en miniaturas",
-  "timestamp": "2026-12-30T06:09:41Z",
+  "sha": "b10a39f80126a1084fc90f18d3dc70eaffe9f058",
+  "message": "WATITA: priorizar reproducción automática del visor y recuperar arranque",
+  "timestamp": "2026-12-30T06:15:49Z",
   "count": 33,
   "tree": [
     {
@@ -75,8 +75,8 @@
       "path": "WATITA/index.php",
       "mode": "100644",
       "type": "blob",
-      "sha": "f5b4bddd580c2e296146a76addd1b3d56db73db0",
-      "sha256": "142b5d531dff71fc4fb8d29b55ec94973587813da3f8b468580f83587833e37f"
+      "sha": "bf794c8887ce886dbb9ef29854a302d88e70f213",
+      "sha256": "28ef5b3a1d29e29ae1f2352a7939a445a83c07648c78e00fd1f69fad9dd47eff"
     },
     {
       "path": "WATITA/js/camara.js",
@@ -117,8 +117,8 @@
       "path": "WATITA/js/perfil.js",
       "mode": "100644",
       "type": "blob",
-      "sha": "a82990c9fba1aa5f4452fb3f1d4b62bfe9c489bf",
-      "sha256": "0e2e2ddfe589b44cd0cb3fd0faf5076b6b394f8ed5195407efcc3f1fe5ab8265"
+      "sha": "5defc2cc6a5ebc95c7df65e6dd95ed68e3be05dd",
+      "sha256": "aadee49a6e8a89d15565a7dc424126821f9f9dce6e5f71b384c74d03e88259c9"
     },
     {
       "path": "WATITA/js/recorte.js",
@@ -131,8 +131,8 @@
       "path": "WATITA/js/transiciones.js",
       "mode": "100644",
       "type": "blob",
-      "sha": "47292e4ce3d944a60ec69de691c74ceb3ded42cd",
-      "sha256": "c2e29ecf35616def040053d4fb7dc4522a063b475ed06e2833c7d5cb82192ff3"
+      "sha": "67d8b91072c8369aecdb23720c0ef2f51a0d6d11",
+      "sha256": "7bef225e7e5b0dceefa49a9d07536c8103a53d8cff448a0ee9513992a8b8f3de"
     },
     {
       "path": "WATITA/js/visualizaciones.js",
@@ -201,8 +201,8 @@
       "path": "WATITA/paneles/visor.php",
       "mode": "100644",
       "type": "blob",
-      "sha": "4f61e3bc22e01147a8a562229c8d402be8dda5e1",
-      "sha256": "629d84af59b9eba27d8138539b97c9ffe28c72a4ab7f997a854c2e8f1de36f45"
+      "sha": "d1ef1b7c8f0d65e4fa468b8368a1e0486d8a7b5b",
+      "sha256": "ed05de11942e3d36950cb4cf4a26461ee4758c4543e5ca9349375bac4c6db728"
     },
     {
       "path": "WATITA/php/auth.php",
