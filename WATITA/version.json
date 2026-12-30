@@ -3,9 +3,9 @@
   "repository": "mobatfb/archmoba-dev",
   "branch": "main",
   "prefix": "WATITA/",
-  "sha": "947bf3f1189657e65c09300797b3964ff3d82e8c",
-  "message": "WATITA: previsualización lateral al arrastrar y cámara ascendente grabando",
-  "timestamp": "2026-12-30T06:08:36Z",
+  "sha": "af306c9155b492f33eb599bd714953ce92845376",
+  "message": "WATITA: mostrar likes junto a vistas en miniaturas",
+  "timestamp": "2026-12-30T06:09:41Z",
   "count": 33,
   "tree": [
     {
@@ -40,8 +40,8 @@
       "path": "WATITA/assets/perfil.css",
       "mode": "100644",
       "type": "blob",
-      "sha": "45234ee3cbdb839c65fa83a040828e6d2288d259",
-      "sha256": "86808ac1e41438c021c7c67bec08fb3be8241bde642aa6053612eff1786060b0"
+      "sha": "52e72dde722155e9bb45d626f0167bebd91e7f83",
+      "sha256": "0dc35ba10a1a3ee4c0cf1127fc87ef967d243dc0deea4464630779a502dd3bd4"
     },
     {
       "path": "WATITA/assets/recorte.css",
@@ -75,8 +75,8 @@
       "path": "WATITA/index.php",
       "mode": "100644",
       "type": "blob",
-      "sha": "123dd3f28bc92fc22b9b3559689b37d71f02222e",
-      "sha256": "ad309d9d6da05785ceb9b7c682d7f84d97ac78eb80b1f7d8bd48031bab9a0306"
+      "sha": "f5b4bddd580c2e296146a76addd1b3d56db73db0",
+      "sha256": "142b5d531dff71fc4fb8d29b55ec94973587813da3f8b468580f83587833e37f"
     },
     {
       "path": "WATITA/js/camara.js",
@@ -117,8 +117,8 @@
       "path": "WATITA/js/perfil.js",
       "mode": "100644",
       "type": "blob",
-      "sha": "dd9557b2b3bb421590efab33c97d1a4a45aff4fc",
-      "sha256": "67c306050d55633d9781a8f93d13a902be0bb09b6480f8a347b067a8c22f0b5f"
+      "sha": "a82990c9fba1aa5f4452fb3f1d4b62bfe9c489bf",
+      "sha256": "0e2e2ddfe589b44cd0cb3fd0faf5076b6b394f8ed5195407efcc3f1fe5ab8265"
     },
     {
       "path": "WATITA/js/recorte.js",
