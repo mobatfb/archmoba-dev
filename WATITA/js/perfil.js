@@ -321,19 +321,19 @@ function setupProfiles(clips, feed) {
     } catch { /* El visor continúa si el navegador no permite capturar el fotograma. */ }
   }
   function updatePreviewLikes(clip, count, label) {
-    if (!viewer.open || previewContext !== 'search' || viewedClip !== clip) return;
+    if (!viewer.open || viewedClip !== clip) return;
     byId('previewLikeCount').textContent = label;
     byId('previewLike').title = count + ' Me gusta';
     byId('previewLike').setAttribute('aria-label','Dar Me gusta. Total: ' + count);
   }
   function updatePreviewComments(clip, count) {
-    if (!viewer.open || previewContext !== 'search' || viewedClip !== clip) return;
+    if (!viewer.open || viewedClip !== clip) return;
     byId('previewCommentCount').textContent = String(count);
     byId('previewComment').title = count + ' comentarios';
     byId('previewComment').setAttribute('aria-label','Comentar. Total: ' + count);
   }
   byId('previewLike').onclick = () => {
-    if (!viewer.open || previewContext !== 'search' || !viewedClip) return;
+    if (!viewer.open || !viewedClip) return;
     feed.likeClip(viewedClip);
     const heart = byId('previewLike').querySelector('.heart');
     if (heart.animate && !matchMedia('(prefers-reduced-motion: reduce)').matches)
@@ -342,14 +342,11 @@ function setupProfiles(clips, feed) {
   function displayClip(clip) {
     ++previewGeneration;
     viewedClip = clip;
-    const inSearch = previewContext === 'search';
     viewer.dataset.context = previewContext;
-    byId('previewLike').hidden = byId('previewComment').hidden = !inSearch;
-    if (inSearch) {
-      const {count,label} = feed.likeDisplay(clip);
-      updatePreviewLikes(clip,count,label);
-      updatePreviewComments(clip,feed.commentCount(clip));
-    }
+    byId('previewLike').hidden = byId('previewComment').hidden = false;
+    const {count,label} = feed.likeDisplay(clip);
+    updatePreviewLikes(clip,count,label);
+    updatePreviewComments(clip,feed.commentCount(clip));
     const own = !!current && historyFor(current).videos.includes(clip);
     byId('editClip').hidden = byId('deleteClip').hidden = !own;
     byId('clipTitle').textContent = previewContext === 'search' ? 'Resultados' : previewName ? 'Videos de ' + previewName : ['Videos de ', 'Favoritos de ', 'Actividad de '][viewedTab] + nameOf(current);
@@ -668,7 +665,7 @@ function setupProfiles(clips, feed) {
     } finally { if (generation === commentsGeneration) sendComment.disabled = false; }
   }
   byId('previewComment').onclick = () => {
-    if (!viewer.open || previewContext !== 'search' || commentsDialog.open || previewCommentActive) return;
+    if (!viewer.open || commentsDialog.open || previewCommentActive) return;
     previewCommentActive = true;
     previewCommentResume = !movie.paused;
     movie.pause();
