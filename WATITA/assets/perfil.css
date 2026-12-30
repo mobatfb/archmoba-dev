@@ -134,3 +134,7 @@
 #profile #photoCropDialog .cropActions button{flex:1}
 #profile #photoCropDialog #photoCropApply{background:#baff70;border:0;color:#102218}
 #profile #photoError{color:#ffb6b6;margin-top:10px}
+
+#account.signed{overflow:hidden}
+#account.signed span{display:grid;place-items:center;width:100%;height:100%;overflow:hidden;border-radius:50%}
+#account.signed span img{display:block;width:100%;height:100%;object-fit:cover}

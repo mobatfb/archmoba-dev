@@ -68,7 +68,7 @@ function manage(string $token): never {
     $action = $_POST['action'] ?? '';
     if (!is_string($clip) || !preg_match('~\\Auploads/([a-f0-9]{64})\\.(mp4|webm)\\z~', $clip, $m)
         || !is_string($key) || !preg_match('/\\A[a-f0-9]{64}\\z/', $key)
-        || !in_array($action, ['edit', 'delete'], true)) respond(400, ['error' => 'Solicitud inválida.']);
+        || !in_array($action, ['edit', 'delete', 'profile'], true)) respond(400, ['error' => 'Solicitud inválida.']);
     $index = MEDIA_DIR . '/index.html';
     $lock = is_link($index) ? false : @fopen($index, 'c');
     if (!$lock || !flock($lock, LOCK_EX)) respond(503, ['error' => 'El almacenamiento está ocupado.']);
@@ -85,11 +85,28 @@ function manage(string $token): never {
         @unlink($metaPath);
         respond(200, ['ok' => true]);
     }
-    $description = $_POST['description'] ?? '';
-    if (!is_string($description) || strlen($description) > 400 || !preg_match('//u', $description)
-        || preg_match_all('/./us', $description) > 100 || preg_match_all('/#[\\p{L}\\p{N}_]+/u', $description) > 5)
-        respond(400, ['error' => 'Usa hasta 100 caracteres y 5 hashtags.']);
-    $meta['description'] = trim($description) ?: DEFAULT_DESCRIPTION;
+    if ($action === 'profile') {
+        $name = $_POST['author_name'] ?? '';
+        $photo = $_POST['author_photo'] ?? '';
+        if (!is_string($name) || strlen($name) > 240 || !preg_match('//u', $name)
+            || !is_string($photo) || strlen($photo) > 30000)
+            respond(400, ['error' => 'No se pudo guardar el perfil.']);
+        if ($photo !== '') {
+            $prefix = 'data:image/jpeg;base64,';
+            $bytes = str_starts_with($photo, $prefix) ? base64_decode(substr($photo, strlen($prefix)), true) : false;
+            $image = $bytes !== false ? @getimagesizefromstring($bytes) : false;
+            if (!$image || $image[2] !== IMAGETYPE_JPEG || $image[0] > 128 || $image[1] > 128)
+                respond(400, ['error' => 'No se pudo guardar la foto.']);
+        }
+        $meta['name'] = trim($name) ?: 'Usuario';
+        $meta['photo'] = $photo;
+    } else {
+        $description = $_POST['description'] ?? '';
+        if (!is_string($description) || strlen($description) > 400 || !preg_match('//u', $description)
+            || preg_match_all('/./us', $description) > 100 || preg_match_all('/#[\\p{L}\\p{N}_]+/u', $description) > 5)
+            respond(400, ['error' => 'Usa hasta 100 caracteres y 5 hashtags.']);
+        $meta['description'] = trim($description) ?: DEFAULT_DESCRIPTION;
+    }
     $part = MEDIA_DIR . '/.' . bin2hex(random_bytes(16)) . '.part';
     $json = json_encode($meta, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     if ($json === false || @file_put_contents($part, $json, LOCK_EX) === false || !@chmod($part, 0644) || !@rename($part, $metaPath)) {

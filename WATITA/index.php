@@ -147,7 +147,7 @@ html,body{overscroll-behavior:none}
 #filterBadge b{font-size:20px;line-height:1}
 </style>
 <link rel="stylesheet" href="assets/camara.css?v=5">
-<link rel="stylesheet" href="assets/perfil.css?v=12">
+<link rel="stylesheet" href="assets/perfil.css?v=13">
 <link rel="stylesheet" href="assets/recorte.css?v=2">
 </head>
 <body>
@@ -288,7 +288,7 @@ html,body{overscroll-behavior:none}
   </section>
   <small id="storageWarning" hidden>Sin almacenamiento disponible. Este perfil solo durará hasta que recargues.</small>
 </dialog>
-<script src="js/perfil.js?v=12"></script>
+<script src="js/perfil.js?v=13"></script>
 <script>
 (() => {
   const logo = document.querySelector('.brand img');
@@ -513,8 +513,14 @@ html,body{overscroll-behavior:none}
     }
     description.append(document.createTextNode(value.slice(start)));
   }
+  function displayDetails(clip) {
+    const details = descriptions[clip];
+    if (!details) return null;
+    const local = profiles.publisherFor(clip);
+    return local ? { ...details, ...local } : details;
+  }
   function showDescription(clip) {
-    renderPublisher(document.getElementById('feedInfo'), descriptions[clip]);
+    renderPublisher(document.getElementById('feedInfo'), displayDetails(clip));
   }
   const players = [...document.querySelectorAll('.feedClip')];
   let [video, standby] = players;
@@ -539,6 +545,7 @@ html,body{overscroll-behavior:none}
     },
     token: <?= json_encode($publishToken, JSON_HEX_TAG) ?>,
     isMuted: () => muted,
+    refreshPublisher: () => showDescription(clips[current]),
     details: clip => descriptions[clip],
     updateClip(clip, details) {
       descriptions[clip] = details;
@@ -554,7 +561,7 @@ html,body{overscroll-behavior:none}
       current = Math.max(0, clips.indexOf(playing));
       startAt(clips[0]);
     },
-    showPublisher: (container, clip, onTag) => renderPublisher(container, descriptions[clip], onTag),
+    showPublisher: (container, clip, onTag) => renderPublisher(container, displayDetails(clip), onTag),
     filterTag,
     resume() {
       profileOpen = false;

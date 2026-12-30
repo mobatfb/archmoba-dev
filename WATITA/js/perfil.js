@@ -61,7 +61,15 @@ function setupProfiles(clips, feed) {
   function icon() {
     account.classList.toggle('signed', !!current);
     account.querySelector('span').hidden = !current;
-    account.querySelector('span').textContent = current ? people[current][2] : '';
+    const face = account.querySelector('span');
+    face.textContent = current ? people[current][2] : '';
+    const photo = current && historyFor(current).photo;
+    if (photo?.startsWith('data:image/jpeg;base64,')) {
+      const image = node('img');
+      image.alt = '';
+      image.src = photo;
+      face.replaceChildren(image);
+    }
     account.setAttribute('aria-label', current ? 'Mi perfil, ' + people[current][0] : 'Iniciar sesión');
   }
   function page(n, heading) {
@@ -357,6 +365,65 @@ function setupProfiles(clips, feed) {
     finally { managing = false; button.disabled = byId('cancelClipAction').disabled = false; }
   };
 
+  async function publicIdentity(id) {
+      if (!valid(id)) return { name: 'Usuario', photo: '' };
+      const name = nameOf(id), source = historyFor(id).photo;
+      if (!source?.startsWith('data:image/jpeg;base64,')) return { name, photo: '' };
+      try {
+        const image = new Image();
+        image.src = source;
+        await image.decode();
+        const canvas = document.createElement('canvas');
+        canvas.width = canvas.height = 64;
+        canvas.getContext('2d').drawImage(image, 0, 0, 64, 64);
+        return { name, photo: canvas.toDataURL('image/jpeg', .7) };
+      } catch { return { name, photo: '' }; }
+  }
+
+  const syncing = new Set();
+  async function syncProfile(id) {
+    if (syncing.has(id) || !valid(id)) return;
+    syncing.add(id);
+    try {
+      while (historyFor(id).profilePending) {
+        const h = historyFor(id), revision = h.profileRevision;
+        const keys = Object.entries(h.keys || {}).filter(([clip]) => h.videos.includes(clip));
+        const identity = await publicIdentity(id);
+        let failed = false;
+        for (const [clip, key] of keys) {
+          const body = new FormData();
+          body.append('action', 'profile');
+          body.append('clip', clip);
+          body.append('owner_key', key);
+          body.append('author_name', identity.name);
+          body.append('author_photo', identity.photo);
+          try {
+            const response = await fetch('index.php', { method:'POST', credentials:'same-origin',
+              headers:{ 'X-Watita-Token':feed.token, 'Accept':'application/json' }, body });
+            const result = await response.json();
+            if (!response.ok || !result.ok) { failed = true; continue; }
+            feed.updateClip(clip, result.details);
+          } catch { failed = true; }
+        }
+        if (historyFor(id).profileRevision !== revision) continue;
+        if (failed) break;
+        h.profilePending = false;
+        save();
+      }
+    } finally { syncing.delete(id); }
+  }
+  function changedProfile(id) {
+    const h = historyFor(id);
+    h.profileRevision = (Number(h.profileRevision) || 0) + 1;
+    h.profilePending = true;
+    save();
+    icon();
+    feed.refreshPublisher();
+    syncProfile(id);
+  }
+  window.addEventListener('online', () => {
+    for (const id of Object.keys(data)) if (data[id]?.profilePending) syncProfile(id);
+  });
   function identity() {
     const h = historyFor(current);
     h.following ||= [];
@@ -397,7 +464,7 @@ function setupProfiles(clips, feed) {
     const h = historyFor(current);
     h.name = byId('displayName').value.trim() || people[current][0];
     h.username = byId('userName').value.trim();
-    save(); identity(); sheet.close();
+    changedProfile(current); identity(); sheet.close();
   };
   function updateEditAvatar() {
     const target = byId('changeProfilePhoto').querySelector('.editAvatar');
@@ -455,7 +522,7 @@ function setupProfiles(clips, feed) {
   byId('photoCropApply').onclick = () => {
     if (!cropPicture || !cropOwner) return;
     historyFor(cropOwner).photo = cropCanvas.toDataURL('image/jpeg', .86);
-    save();
+    changedProfile(cropOwner);
     if (cropOwner === current) { identity(); updateEditAvatar(); }
     cropDialog.close();
   };
@@ -541,6 +608,9 @@ function setupProfiles(clips, feed) {
     if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) close();
   };
   icon();
+  queueMicrotask(() => {
+    for (const id of Object.keys(data)) if (data[id]?.profilePending) syncProfile(id);
+  });
   return {
     isOpen: () => dialog.open,
     view(clip) {
@@ -551,19 +621,10 @@ function setupProfiles(clips, feed) {
       record(id, clip, 'post');
       if (key) { (historyFor(id).keys ||= {})[clip] = key; save(); }
     },
-    async publicIdentity(id) {
-      if (!valid(id)) return { name: 'Usuario', photo: '' };
-      const name = nameOf(id), source = historyFor(id).photo;
-      if (!source?.startsWith('data:image/jpeg;base64,')) return { name, photo: '' };
-      try {
-        const image = new Image();
-        image.src = source;
-        await image.decode();
-        const canvas = document.createElement('canvas');
-        canvas.width = canvas.height = 64;
-        canvas.getContext('2d').drawImage(image, 0, 0, 64, 64);
-        return { name, photo: canvas.toDataURL('image/jpeg', .7) };
-      } catch { return { name, photo: '' }; }
+    publicIdentity,
+    publisherFor(clip) {
+      const owner = Object.keys(data).find(id => data[id]?.videos?.includes(clip));
+      return owner ? { name: nameOf(owner), photo: historyFor(owner).photo || '' } : null;
     },
     author(take) {
       if (current) return current;
