@@ -138,7 +138,7 @@ function setupProfiles(clips, feed) {
       const controller = new AbortController();
       active.add(controller);
       thumbnailModule ||= import('./miniatura.js?v=1');
-      thumbnailModule.then(({ makeThumbnail }) => makeThumbnail(clip, controller.signal)).then(blob => {
+      thumbnailModule.then(({ makeThumbnail }) => makeThumbnail(feed.mediaUrl(clip), controller.signal)).then(blob => {
         if (controller.signal.aborted) return;
         const url = URL.createObjectURL(blob);
         const old = covers.get(clip);
@@ -165,7 +165,8 @@ function setupProfiles(clips, feed) {
         image.src = covers.get(clip) || 'assets/watita.webp';
         if (!covers.has(clip)) { jobs.push({ image, clip }); pump(); }
       };
-      image.src = cover;
+      const version = feed.details(clip)?.version;
+      image.src = /^[a-f0-9]{16}$/.test(version || '') ? cover + '?v=' + version : cover;
     } else {
       image.src = covers.get(clip) || 'assets/watita.webp';
       if (!covers.has(clip)) { jobs.push({ image, clip }); pump(); }
@@ -236,7 +237,7 @@ function setupProfiles(clips, feed) {
   const actionDialog = byId('clipActionDialog'), actionForm = byId('clipActionForm');
   const actionTitle = byId('clipActionTitle'), actionMessage = byId('clipActionMessage');
   const clipDescription = byId('editClipDescription'), shareLink = byId('shareClipLink');
-  let actionMode = '', managing = false;
+  let actionMode = '', managing = false, editedVideo = null;
   actionDialog.addEventListener('cancel', event => { if (managing) event.preventDefault(); });
   const audio = byId('sound').cloneNode(true);
   audio.id = 'clipSound';
@@ -289,7 +290,7 @@ function setupProfiles(clips, feed) {
       close();
       feed.filterTag(tag);
     }, () => openAuthor(clip));
-    movie.src = clip;
+    movie.src = feed.mediaUrl(clip);
     playClip();
   }
   function movePreview(step) {
@@ -347,12 +348,16 @@ function setupProfiles(clips, feed) {
 
   function showAction(mode) {
     actionMode = mode;
+    actionDialog.dataset.mode = mode;
+    editedVideo = null;
     const key = historyFor(current).keys?.[viewedClip];
-    actionTitle.textContent = mode === 'edit' ? 'Editar descripción' : 'Eliminar video';
+    actionTitle.textContent = mode === 'edit' ? 'Editar descripción' : '¿Eliminar este video?';
     actionMessage.textContent = key
-      ? (mode === 'edit' ? 'Hasta 100 caracteres y 5 hashtags.' : '¿Deseas eliminar este video del hosting?')
+      ? (mode === 'edit' ? 'Hasta 100 caracteres y 5 hashtags.' : '')
       : 'Este video se publicó antes de activar la gestión segura y no tiene una clave en este dispositivo.';
     clipDescription.hidden = mode !== 'edit' || !key;
+    byId('trimExisting').hidden = mode !== 'edit' || !key;
+    byId('trimExisting').textContent = 'Recortar video';
     shareLink.hidden = true;
     clipDescription.value = feed.details(viewedClip)?.description || '';
     byId('confirmClipAction').hidden = !key;
@@ -360,6 +365,65 @@ function setupProfiles(clips, feed) {
     byId('cancelClipAction').textContent = key ? 'Cancelar' : 'Cerrar';
     actionDialog.showModal();
   }
+  const profileTrim = byId('profileTrimDialog');
+  let profileTrimReady = false;
+  profileTrim.addEventListener('cancel', event => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (profileTrimReady) byId('trimClose').click();
+  });
+  byId('trimExisting').onclick = async () => {
+    if (managing || !viewedClip) return;
+    managing = true;
+    const editButton = byId('trimExisting'), cancelButton = byId('cancelClipAction');
+    editButton.disabled = cancelButton.disabled = byId('confirmClipAction').disabled = true;
+    actionMessage.textContent = 'Abriendo video…';
+    const target = viewedClip;
+    try {
+      const response = await fetch(feed.mediaUrl(target), { credentials:'same-origin', cache:'no-store' });
+      if (!response.ok) throw Error('No se pudo descargar el video.');
+      const blob = await response.blob();
+      if (blob.size > 16 * 1024 * 1024 || !blob.size) throw Error('No se pudo abrir el video.');
+      const panel = byId('trimPanel'), parent = panel.parentNode, next = panel.nextSibling;
+      const resume = !movie.paused;
+      movie.pause();
+      actionDialog.close();
+      profileTrim.append(panel);
+      profileTrim.showModal();
+      let finished = false;
+      function finish(result) {
+        if (finished) return;
+        finished = true;
+        profileTrimReady = false;
+        if (profileTrim.open) profileTrim.close();
+        parent.insertBefore(panel, next);
+        if (result) {
+          editedVideo = result;
+          editButton.textContent = 'Recorte listo · Cambiar';
+          actionMessage.textContent = 'El recorte se aplicará al guardar.';
+        } else actionMessage.textContent = 'Hasta 100 caracteres y 5 hashtags.';
+        if (viewer.open) {
+          actionDialog.showModal();
+          if (resume) playClip();
+        }
+      }
+      try {
+        profileTrimReady = await feed.editExisting(target, blob, finish);
+        if (!profileTrimReady) {
+          finish(null);
+          actionMessage.textContent = 'No se pudo abrir el editor de recorte.';
+        }
+      } catch {
+        finish(null);
+        actionMessage.textContent = 'No se pudo abrir el editor de recorte.';
+      }
+    } catch (error) {
+      actionMessage.textContent = error.message || 'No se pudo abrir el video.';
+    } finally {
+      managing = false;
+      editButton.disabled = cancelButton.disabled = byId('confirmClipAction').disabled = false;
+    }
+  };
   byId('editClip').onclick = () => showAction('edit');
   byId('deleteClip').onclick = () => showAction('delete');
   byId('cancelClipAction').onclick = () => actionDialog.close();
@@ -373,11 +437,13 @@ function setupProfiles(clips, feed) {
       if (navigator.clipboard?.writeText) { await navigator.clipboard.writeText(url.href); notice.textContent = 'Enlace copiado'; return; }
     } catch (error) { if (error.name === 'AbortError') return; }
     actionMode = 'share';
+    actionDialog.dataset.mode = 'share';
     actionTitle.textContent = 'Compartir video';
     actionMessage.textContent = 'Copia este enlace para compartirlo.';
     shareLink.hidden = false;
     shareLink.value = url.href;
     clipDescription.hidden = true;
+    byId('trimExisting').hidden = true;
     byId('confirmClipAction').hidden = true;
     byId('cancelClipAction').textContent = 'Cerrar';
     actionDialog.showModal();
@@ -400,7 +466,17 @@ function setupProfiles(clips, feed) {
     body.append('action', actionMode);
     body.append('clip', viewedClip);
     body.append('owner_key', key);
-    if (actionMode === 'edit') body.append('description', clipDescription.value);
+    if (actionMode === 'edit') {
+      body.append('description', clipDescription.value);
+      if (editedVideo) {
+        body.append('video', editedVideo, viewedClip.endsWith('.mp4') ? 'video.mp4' : 'video.webm');
+        try {
+          const { makeThumbnail } = await import('./miniatura.js?v=1');
+          const thumbnail = await makeThumbnail(editedVideo);
+          body.append('thumbnail', thumbnail, 'miniatura.jpg');
+        } catch { /* Se vuelve a crear la miniatura al abrir la lista. */ }
+      }
+    }
     try {
       const response = await fetch('index.php', { method: 'POST', credentials: 'same-origin',
         headers: { 'X-Watita-Token': feed.token, 'Accept': 'application/json' }, body });
@@ -409,6 +485,15 @@ function setupProfiles(clips, feed) {
       if (actionMode === 'edit') {
         feed.updateClip(viewedClip, result.details);
         feed.showPublisher(byId('previewInfo'), viewedClip, tag => { leaveClip(); close(); feed.filterTag(tag); });
+        if (editedVideo) {
+          const oldCover = covers.get(viewedClip);
+          if (oldCover) URL.revokeObjectURL(oldCover);
+          covers.delete(viewedClip);
+          movie.src = feed.mediaUrl(viewedClip);
+          playClip();
+          editedVideo = null;
+          render(viewedTab);
+        }
         actionDialog.close();
       } else {
         const removed = viewedClip;

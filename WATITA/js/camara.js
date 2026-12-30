@@ -13,7 +13,7 @@ export function setupCamera({ profiles, onOpen, onClose, token: publishToken }) 
   let phase = 'feed', session = 0, stream = null, recorder = null;
   let pointer = null, holdTimer = null, limitTimer = null, frame = null;
   let pressReady = false, previewURL = null, started = 0;
-  let handsFree = false, editor = null, choosingFile = false;
+  let handsFree = false, editor = null, choosingFile = false, managedEdit = null;
   const pickerButton = get('pickVideo'), picker = get('localVideo');
 
   description.addEventListener('input', () => {
@@ -426,9 +426,10 @@ export function setupCamera({ profiles, onOpen, onClose, token: publishToken }) 
   picker.addEventListener('change', () => { choosingFile = false; }, true);
   picker.addEventListener('cancel', () => { choosingFile = false; });
   shutter.hidden = false;
-  import('./recorte.js').then(({ setupTrim }) => {
+  const editorReady = import('./recorte.js?v=2').then(({ setupTrim }) => {
     editor = setupTrim({
       open() {
+        if (managedEdit) return true;
         if (phase === 'ready' || phase === 'error') {
           ++session;
           clearPress();
@@ -437,12 +438,34 @@ export function setupCamera({ profiles, onOpen, onClose, token: publishToken }) 
         setPhase('editing');
         return true;
       },
-      cancel: () => closeCamera(),
+      cancel() {
+        if (!managedEdit) return closeCamera();
+        const done = managedEdit;
+        managedEdit = null;
+        editor.reset();
+        done(null);
+      },
       accept(blob) {
-        if (phase === 'editing') showTake([blob], blob.type);
+        if (managedEdit) {
+          const done = managedEdit;
+          managedEdit = null;
+          editor.reset();
+          done(blob);
+        } else if (phase === 'editing') showTake([blob], blob.type);
       }
     });
     pickerButton.hidden = phase !== 'ready' && phase !== 'error';
-  }).catch(error => console.error('Error al abrir el editor', error));
-  return { recordFromSwipe };
+    return editor;
+  }).catch(error => { console.error('Error al abrir el editor', error); return null; });
+  return {
+    recordFromSwipe,
+    async editExisting(clip, blob, done) {
+      const instance = await editorReady;
+      if (!instance || phase !== 'feed' || managedEdit) return false;
+      managedEdit = done;
+      const opened = instance.load(blob, { requiredFormat: clip.endsWith('.mp4') ? 'mp4' : 'webm', disableChange:true });
+      if (!opened) managedEdit = null;
+      return opened;
+    }
+  };
 }

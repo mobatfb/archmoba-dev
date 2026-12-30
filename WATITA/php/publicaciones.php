@@ -31,14 +31,14 @@ function listing(): array {
 }
 
 function detailsFor(string $clip): array {
-    $details = ['description' => DEFAULT_DESCRIPTION, 'name' => 'Usuario', 'photo' => '', 'thumbnail' => '', 'authorId' => ''];
+    $details = ['description' => DEFAULT_DESCRIPTION, 'name' => 'Usuario', 'photo' => '', 'thumbnail' => '', 'authorId' => '', 'version' => ''];
     $name = basename($clip);
     if (!preg_match('/\\A([a-f0-9]{64})\\.(?:mp4|webm)\\z/', $name, $matches)) return $details;
     $path = MEDIA_DIR . '/.' . $matches[1] . '.json';
     if (!is_link($path) && is_file($path)) {
         $meta = json_decode((string) @file_get_contents($path), true);
         if (is_array($meta)) {
-            foreach (['description', 'name', 'photo', 'authorId'] as $key)
+            foreach (['description', 'name', 'photo', 'authorId', 'version'] as $key)
                 if (is_string($meta[$key] ?? null)) $details[$key] = $meta[$key];
         }
     }
@@ -194,12 +194,60 @@ function manage(string $token): never {
             respond(400, ['error' => 'Usa hasta 100 caracteres y 5 hashtags.']);
         $meta['description'] = trim($description) ?: DEFAULT_DESCRIPTION;
     }
+    $replacementPart = null;
+    $backup = null;
+    $newThumbnail = null;
+    if ($action === 'edit' && isset($_FILES['video'])) {
+        $video = $_FILES['video'];
+        if (!is_array($video) || ($video['error'] ?? null) !== UPLOAD_ERR_OK
+            || !is_string($video['tmp_name'] ?? null) || !is_uploaded_file($video['tmp_name']))
+            respond(400, ['error' => 'No se recibió el recorte.']);
+        $size = @filesize($video['tmp_name']);
+        if (!$size || $size > CLIP_LIMIT) respond(413, ['error' => 'El video supera los 16 MB.']);
+        if (videoFormat($video['tmp_name']) !== $m[2])
+            respond(415, ['error' => 'El recorte no tiene el formato del video original.']);
+        $used = 0;
+        foreach (listing() as $relative) $used += (int) @filesize(MEDIA_DIR . '/' . basename($relative));
+        if ($used - (int) @filesize($path) + $size > STORAGE_LIMIT)
+            respond(507, ['error' => 'No hay suficiente espacio para guardar el recorte.']);
+        $newThumbnail = uploadedThumbnail();
+        $replacementPart = MEDIA_DIR . '/.' . bin2hex(random_bytes(16)) . '.part';
+        $backup = MEDIA_DIR . '/.' . bin2hex(random_bytes(16)) . '.part';
+        if (!@move_uploaded_file($video['tmp_name'], $replacementPart) || !@chmod($replacementPart, 0644)
+            || !@copy($path, $backup)) {
+            @unlink($replacementPart);
+            @unlink($backup);
+            respond(503, ['error' => 'No se pudo preparar el recorte.']);
+        }
+        $meta['version'] = bin2hex(random_bytes(8));
+    }
     if ($action === 'edit') markHashtagsDirty();
     $part = MEDIA_DIR . '/.' . bin2hex(random_bytes(16)) . '.part';
     $json = json_encode($meta, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-    if ($json === false || @file_put_contents($part, $json, LOCK_EX) === false || !@chmod($part, 0644) || !@rename($part, $metaPath)) {
+    if ($json === false || @file_put_contents($part, $json, LOCK_EX) === false || !@chmod($part, 0644)) {
         @unlink($part);
+        if ($replacementPart) @unlink($replacementPart);
+        if ($backup) @unlink($backup);
         respond(503, ['error' => 'No se pudo guardar la descripción.']);
+    }
+    if ($replacementPart && !@rename($replacementPart, $path)) {
+        @unlink($part);
+        @unlink($replacementPart);
+        @unlink($backup);
+        respond(503, ['error' => 'No se pudo guardar el recorte.']);
+    }
+    if (!@rename($part, $metaPath)) {
+        @unlink($part);
+        if ($backup) @rename($backup, $path);
+        respond(503, ['error' => 'No se pudo guardar la descripción.']);
+    }
+    if ($backup) {
+        @unlink($backup);
+        $cover = MEDIA_DIR . '/' . $m[1] . '.jpg';
+        if (!is_link($cover)) {
+            @unlink($cover);
+            storeThumbnail($m[1], $newThumbnail);
+        }
     }
     if ($action === 'edit') rebuildHashtagIndex();
     respond(200, ['ok' => true, 'details' => detailsFor($clip)]);
@@ -277,6 +325,14 @@ function publish(string $token): never {
     if (!$lock || !flock($lock, LOCK_EX)) respond(503, ['error' => 'El almacenamiento está ocupado. Reintenta.']);
     // Repetir una petición tras perder la conexión no duplica el clip.
     if (is_link($dest)) respond(409, ['error' => 'No se pudo guardar la toma.']);
+    if (is_file($dest) && hash_file('sha256', $dest) !== $digest) {
+        do {
+            $digest = bin2hex(random_bytes(32));
+            $name = $digest . '.' . $ext;
+            $dest = MEDIA_DIR . '/' . $name;
+            $url = 'uploads/' . $name;
+        } while (file_exists($dest) || is_link($dest));
+    }
     if (is_file($dest)) {
         $existing = MEDIA_DIR . '/.' . $digest . '.json';
         $metadata = !is_link($existing) && is_file($existing) ? json_decode((string) @file_get_contents($existing), true) : null;

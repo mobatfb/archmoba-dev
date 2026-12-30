@@ -5,7 +5,7 @@ export function setupTrim({open, cancel, accept}) {
   const tools = get('trimTools'), play = get('trimPlay'), change = get('trimChange');
   const track = get('trimTrack'), region = get('trimRegion'), cursor = get('trimCursor');
   const controls = tools.querySelectorAll('button,input');
-  let file, url, job, total = 0, frame, timeout, dragging = null;
+  let file, url, job, total = 0, frame, timeout, dragging = null, requiredFormat = '';
   const from = () => Number(start.value) / 10;
   const seconds = () => Number(length.value) / 10;
   const time = value => Math.floor(value/60) + ':' + (value%60).toFixed(1).padStart(4,'0').replace('.',',');
@@ -76,6 +76,8 @@ export function setupTrim({open, cancel, accept}) {
       url = null;
     }
     picker.value = '';
+    requiredFormat = '';
+    change.hidden = false;
     enable(false);
   }
   function update() {
@@ -98,9 +100,11 @@ export function setupTrim({open, cancel, accept}) {
     tools.hidden = false;
     update();
   }
-  function load(selected) {
-    if (!open()) return;
+  function load(selected, options = {}) {
+    if (!open()) return false;
     reset();
+    requiredFormat = options.requiredFormat || '';
+    change.hidden = options.disableChange === true;
     file = selected;
     panel.hidden = false;
     tools.hidden = true;
@@ -133,6 +137,7 @@ export function setupTrim({open, cancel, accept}) {
     };
     timeout = setTimeout(bad, 20000);
     video.src = url;
+    return true;
   }
   picker.onchange = () => {
     const selected = picker.files[0];
@@ -194,11 +199,11 @@ export function setupTrim({open, cancel, accept}) {
     enable(false);
     say('Preparando recorte…');
     try {
-      const { recortar } = await import('./convertir.js');
+      const { recortar } = await import('./convertir.js?v=2');
       if (signal.aborted) return;
       const blob = await recortar(file, a, n, signal, ratio => {
         if (!signal.aborted) say('Recortando · ' + Math.floor(ratio * 100) + ' %');
-      });
+      }, requiredFormat);
       if (signal.aborted) return;
       if (!blob.size || blob.size > 16 * 1024 * 1024) throw Error('size');
       panel.hidden = true;
@@ -214,5 +219,5 @@ export function setupTrim({open, cancel, accept}) {
       if (job === controller) { job = null; enable(true); }
     }
   };
-  return {reset, edit, get active() { return !!file; }};
+  return {reset, edit, load, get active() { return !!file; }};
 }

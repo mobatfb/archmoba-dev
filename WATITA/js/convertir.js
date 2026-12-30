@@ -24,20 +24,20 @@ function duration(blob, signal) {
   });
 }
 
-export async function recortar(file, start, length, signal, progress) {
-  const blob = await encode(file, start, length, signal, progress, 0);
+export async function recortar(file, start, length, signal, progress, requiredFormat = '') {
+  const blob = await encode(file, start, length, signal, progress, 0, requiredFormat);
   const n = await duration(blob, signal);
   if (n >= 5 && n <= 10 && Math.abs(length - n) < .12) return blob;
   // Algunos codificadores agregan un paquete de audio al final.
   if (n > 10 && n <= 10.15) {
-    const fixed = await encode(file, start, length, signal, progress, n - 10 + .025);
+    const fixed = await encode(file, start, length, signal, progress, n - 10 + .025, requiredFormat);
     const actual = await duration(fixed, signal);
     if (actual >= 5 && actual <= 10 && Math.abs(length - actual) < .18) return fixed;
   }
   throw Error('duration');
 }
 
-async function encode(file, start, length, signal, progress, margin) {
+async function encode(file, start, length, signal, progress, margin, requiredFormat) {
   if (length < 5 || length > 10 || start < 0) throw Error('intervalo');
   const input = new Input({formats: ALL_FORMATS, source: new BlobSource(file)});
   try {
@@ -46,7 +46,7 @@ async function encode(file, start, length, signal, progress, margin) {
     if (!video) throw Error('video');
     const scale = Math.min(1, 1280 / Math.max(video.displayWidth, video.displayHeight));
     const even = x => Math.max(2, 2 * Math.round(x * scale / 2));
-    for (const mp4 of [true, false]) {
+    for (const mp4 of requiredFormat === 'mp4' ? [true] : requiredFormat === 'webm' ? [false] : [true, false]) {
       signal.throwIfAborted();
       const target = new BufferTarget();
       const output = new Output({target, format: mp4 ? new Mp4OutputFormat() : new WebMOutputFormat()});

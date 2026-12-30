@@ -165,3 +165,16 @@
 #clipPreview #previewStill{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none}
 #clipPreview #previewInfo .publisherText{text-align:left}
 #clipPreview #previewInfo .publisherName{display:block;text-align:left;justify-self:start;place-items:unset}
+
+#clipPreview #clipActionDialog[data-mode="delete"]{width:min(84vw,300px);padding:18px}
+#clipPreview #clipActionDialog[data-mode="delete"] #clipActionForm{gap:16px}
+#clipPreview #clipActionDialog[data-mode="delete"] #clipActionTitle{text-align:center;font-size:17px;white-space:normal}
+#clipPreview #clipActionDialog[data-mode="delete"] #clipActionMessage{text-align:center}
+#clipPreview #clipActionDialog[data-mode="delete"] #clipActionMessage:empty{display:none}
+#clipPreview #clipActionDialog[data-mode="delete"] #clipActionForm div{justify-content:center}
+
+#clipPreview #profileTrimDialog{position:fixed;inset:0;margin:0;padding:0;width:100%;height:100%;height:100dvh;max-width:none;max-height:none;border:0;background:#090f12;color:white}
+#clipPreview #profileTrimDialog::backdrop{background:#000}
+#clipPreview #trimExisting{width:100%;height:44px;border:1px solid #ffffff45;border-radius:12px;background:#1d2826;color:#d9ff9c;font:700 14px system-ui}
+
+#clipPreview #trimPanel header{position:static;inset:auto;background:none;pointer-events:auto}

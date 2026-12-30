@@ -147,8 +147,8 @@ html,body{overscroll-behavior:none}
 #filterBadge b{font-size:20px;line-height:1}
 </style>
 <link rel="stylesheet" href="assets/camara.css?v=5">
-<link rel="stylesheet" href="assets/perfil.css?v=16">
-<link rel="stylesheet" href="assets/recorte.css?v=2">
+<link rel="stylesheet" href="assets/perfil.css?v=17">
+<link rel="stylesheet" href="assets/recorte.css?v=3">
 </head>
 <body>
 <main class="player starting" aria-label="Videos de WATITA">
@@ -231,9 +231,11 @@ html,body{overscroll-behavior:none}
     <button id="editClip" type="button" aria-label="Editar video" title="Editar"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4z"/></svg></button>
     <button id="deleteClip" type="button" aria-label="Eliminar video" title="Eliminar"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5"/></svg></button>
   </div>
+  <dialog id="profileTrimDialog" aria-label="Recortar video publicado"></dialog>
   <dialog id="clipActionDialog">
     <form id="clipActionForm">
       <strong id="clipActionTitle"></strong><p id="clipActionMessage"></p>
+      <button type="button" id="trimExisting" hidden>Recortar video</button>
       <textarea id="editClipDescription" maxlength="100" rows="3" aria-label="Descripción del video" hidden></textarea>
       <input id="shareClipLink" readonly aria-label="Enlace del video" hidden>
       <div><button id="cancelClipAction" type="button">Cancelar</button><button id="confirmClipAction" type="submit">Guardar</button></div>
@@ -294,7 +296,7 @@ html,body{overscroll-behavior:none}
   </section>
   <small id="storageWarning" hidden>Sin almacenamiento disponible. Este perfil solo durará hasta que recargues.</small>
 </dialog>
-<script src="js/perfil.js?v=16"></script>
+<script src="js/perfil.js?v=17"></script>
 <script>
 (() => {
   const logo = document.querySelector('.brand img');
@@ -547,6 +549,10 @@ html,body{overscroll-behavior:none}
     }
     description.append(document.createTextNode(value.slice(start)));
   }
+  function mediaUrl(clip) {
+    const version = descriptions[clip]?.version;
+    return /^[a-f0-9]{16}$/.test(version || '') ? clip + '?v=' + version : clip;
+  }
   function displayDetails(clip) {
     const details = descriptions[clip];
     if (!details) return null;
@@ -579,6 +585,8 @@ html,body{overscroll-behavior:none}
     },
     token: <?= json_encode($publishToken, JSON_HEX_TAG) ?>,
     isMuted: () => muted,
+    mediaUrl,
+    editExisting: (clip, blob, done) => cameraReady.then(camera => camera.editExisting(clip, blob, done)),
     refreshPublisher: () => showDescription(clips[current]),
     details: clip => descriptions[clip],
     publicDetails: clip => displayDetails(clip),
@@ -590,8 +598,10 @@ html,body{overscroll-behavior:none}
     },
     updateClip(clip, details) {
       const oldTags = tagKeys(descriptions[clip]?.description || '').sort().join('|');
+      const wasVersion = descriptions[clip]?.version || '';
       descriptions[clip] = details;
       reindexClip(clip, details);
+      if ((details.version || '') !== wasVersion && clips[current] === clip) startAt(clip);
       if (clips[current] === clip) showDescription(clip);
       if (activeTag && oldTags !== tagKeys(details.description || '').sort().join('|')) {
         const matches = matchingClips();
@@ -1046,7 +1056,7 @@ html,body{overscroll-behavior:none}
     if (pendingClip || !('serviceWorker' in navigator) || document.hidden || cameraActive || profileOpen ||
         !navigator.serviceWorker.controller) return;
     const next = [...new Set(order.slice(position+1,position+11))]
-      .filter(id=>id!==clips[current]).slice(0,10);
+      .filter(id=>id!==clips[current] && !descriptions[id]?.version).slice(0,10);
     navigator.serviceWorker.controller.postMessage({type:'watita-next', now:clips[current], next});
   }
   if ('serviceWorker' in navigator && window.isSecureContext) {
@@ -1070,13 +1080,14 @@ html,body{overscroll-behavior:none}
   }
   function prepare(media, clip, priority) {
     media.preload = priority;
-    if (media.getAttribute('src') === clip && !media.error && !media.ended) {
+    const source = mediaUrl(clip);
+    if (media.getAttribute('src') === source && !media.error && !media.ended) {
       if (priority === 'auto' && media.currentTime > 0) media.currentTime = 0;
       return;
     }
     media.pause();
     media.muted = true;
-    media.src = clip;
+    media.src = source;
     media.load();
   }
   function warmNext() {
@@ -1210,7 +1221,7 @@ html,body{overscroll-behavior:none}
   else load(0);
 
   // La cámara mantiene el mismo video y la posición de lectura del reproductor.
-  const cameraReady = import('./js/camara.js?v=13').then(({ setupCamera }) => {
+  const cameraReady = import('./js/camara.js?v=14').then(({ setupCamera }) => {
     const status = document.getElementById('publishStatus');
     let wasPlaying = false, toastTimer;
     return setupCamera({
