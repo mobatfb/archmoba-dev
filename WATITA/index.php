@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__ . '/php/publicaciones.php';
-[$publishToken, $published, $descriptions, $hashtags, $commentCounts, $demoAccount] = Watita\prepareFeed();
+[$publishToken, $published, $descriptions, $hashtags, $commentCounts, $demoAccount, $viewCounts] = Watita\prepareFeed();
 define('WATITA_VIEW', true);
 ?>
 <!doctype html>
@@ -14,7 +14,7 @@ define('WATITA_VIEW', true);
 <link rel="icon" type="image/webp" href="assets/watita.webp">
 <link rel="stylesheet" href="assets/inicio.css?v=1">
 <link rel="stylesheet" href="assets/camara.css?v=5">
-<link rel="stylesheet" href="assets/perfil.css?v=27">
+<link rel="stylesheet" href="assets/perfil.css?v=28">
 <link rel="stylesheet" href="assets/recorte.css?v=3">
 </head>
 <body>
@@ -27,7 +27,8 @@ require __DIR__ . '/paneles/comentarios.php';
 require __DIR__ . '/paneles/perfil.php';
 require __DIR__ . '/paneles/datos.php';
 ?>
-<script src="js/perfil.js?v=27"></script>
-<script src="js/inicio.js?v=1"></script>
+<script src="js/visualizaciones.js?v=1"></script>
+<script src="js/perfil.js?v=28"></script>
+<script src="js/inicio.js?v=2"></script>
 </body>
 </html>

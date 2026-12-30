@@ -139,9 +139,11 @@ function setupProfiles(clips, feed) {
     if (cls) el.className = cls;
     return el;
   }
-  function views(clip) {
-    try { return Number(localStorage.getItem('watita.views.' + clip)) || 0; }
-    catch { return 0; }
+  function viewBadge(clip) {
+    const badge = node('span', '', 'tileViews'), label = node('span');
+    badge.append(node('span', '▶'), label);
+    feed.bindViews(label, clip);
+    return badge;
   }
   // La cuadrícula no monta reproductores. Dos lectores fuera del DOM extraen
   // fotogramas y liberan sus recursos al cerrar el perfil o cambiar de pestaña.
@@ -254,7 +256,7 @@ function setupProfiles(clips, feed) {
           button.append(node('b', post ? '▶︎' : '♥︎', post ? 'posted' : 'liked'), copy, node('span','›'));
         } else {
           button.setAttribute('aria-label', 'Reproducir video ' + (offset + 1));
-          button.append(thumbnail(clip));
+          button.append(thumbnail(clip), viewBadge(clip));
         }
         items.append(button);
       }
@@ -272,6 +274,7 @@ function setupProfiles(clips, feed) {
   const notice = viewer.querySelector(':scope > p');
   let viewedClip = '', viewedTab = 0, previewList = [], previewIndex = 0, previewName = '', previewContext = '', previewGeneration = 0;
   const previewStill = byId('previewStill');
+  let previewViewPending = false;
   const previewHearts = byId('previewHearts'), previewWaves = byId('previewWaves');
   const holdDelay = 250, tapTolerance = 14;
   let swipeStart = null, heldPointer = null, previewReturn = false, likeLoginPending = false;
@@ -374,6 +377,8 @@ function setupProfiles(clips, feed) {
     previewHearts.replaceChildren();
     ++previewGeneration;
     viewedClip = clip;
+    previewViewPending = true;
+    feed.bindViews(byId('previewViews'), clip);
     viewer.dataset.context = previewContext;
     byId('previewLike').hidden = byId('previewComment').hidden = false;
     const {count,label} = feed.likeDisplay(clip);
@@ -399,11 +404,20 @@ function setupProfiles(clips, feed) {
     notice.textContent = '';
     const generation = previewGeneration;
     const reveal = () => {
-      if (generation === previewGeneration && viewer.open && !movie.paused && movie.readyState >= 2) previewStill.hidden = true;
+      if (generation === previewGeneration && viewer.open && !movie.paused && movie.readyState >= 2) {
+        previewStill.hidden = true;
+        if (previewViewPending) { previewViewPending = false; feed.recordView(viewedClip); }
+      }
     };
     if (movie.requestVideoFrameCallback) movie.requestVideoFrameCallback(reveal);
     else requestAnimationFrame(() => requestAnimationFrame(reveal));
     setTimeout(reveal, 500);
+  };
+  movie.onended = () => {
+    if (!viewer.open || !movie.ended) return;
+    previewViewPending = true;
+    movie.currentTime = 0;
+    if (!previewBlocked()) playClip();
   };
   movie.onerror = () => { if (viewer.open) notice.textContent = 'No se pudo reproducir este video.'; };
   function cancelPreviewPress() {
@@ -930,7 +944,7 @@ function setupProfiles(clips, feed) {
       const button = node('button');
       button.type = 'button';
       button.setAttribute('aria-label', 'Ver video de ' + name);
-      button.append(thumbnail(item));
+      button.append(thumbnail(item), viewBadge(item));
       button.onclick = () => showClip(item, 0, name, list, index);
       grid.append(button);
     }
@@ -981,7 +995,7 @@ function setupProfiles(clips, feed) {
       const details = feed.publicDetails(clip);
       const caption = details?.description || details?.name || '';
       button.setAttribute('aria-label', caption ? 'Ver video: ' + caption : 'Reproducir video');
-      button.append(thumbnail(clip));
+      button.append(thumbnail(clip), viewBadge(clip));
       if (caption) button.append(node('span', caption, 'searchCaption'));
       button.onclick = () => {
         searchInput.blur();
@@ -1310,9 +1324,6 @@ function setupProfiles(clips, feed) {
     updatePreviewComments,
     canManage,
     openFeedAction,
-    view(clip) {
-      try { localStorage.setItem('watita.views.' + clip, String(views(clip) + 1)); } catch {}
-    },
     like(clip) {
       if (!current) { requestLikeLogin(); return false; }
       record(current, clip, 'like');

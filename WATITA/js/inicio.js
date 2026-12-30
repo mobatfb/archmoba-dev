@@ -312,7 +312,10 @@
   let current = 0, failed = 0, cameraActive = false;
   let heldBy = null, resumeOnReturn = false;
   let profileOpen = false, resumeFeed = false;
+  const views = setupViews(initial.viewCounts, initial.token);
   const profiles = setupProfiles(clips, {
+    bindViews: views.bind,
+    recordView: views.record,
     initialAccount: initial.account,
     refreshActions: () => refreshFeedActions(clips[current]),
     updateCommentCount(clip, count) {
@@ -791,7 +794,7 @@
   });
 
   // El catálogo es estable. El historial guarda la ruta real de cada gesto.
-  let order = [], position = 0, sharedLoopClip = '', unavailableShared = false;
+  let order = [], position = 0, sharedLoopClip = '', unavailableShared = false, repeatPending = false;
   function exitSharedLoop() {
     if (!sharedLoopClip) return;
     sharedLoopClip = '';
@@ -927,7 +930,8 @@
     progress.style.width = '0%';
     message.hidden = true;
     player.dispatchEvent(new Event('afterclip'));
-    profiles.view(request.clip);
+    views.bind(document.getElementById('feedViews'), request.clip);
+    views.record(request.clip);
     preload();
     warmNext();
   }
@@ -942,13 +946,14 @@
     clearTimeout(warmTimer);
     cancelPending();
     position = index;
+    repeatPending = false;
     const clip = order[index];
     if (sharedLoopClip && clip !== sharedLoopClip) exitSharedLoop();
     keepPicture();
     video.pause();
     message.hidden = true;
     prepare(standby, clip, 'auto');
-    standby.loop = !!sharedLoopClip && clip === sharedLoopClip;
+    standby.loop = false; // Cada vuelta se reinicia explícitamente para contarla.
     pendingClip = { media: standby, clip };
     if (document.hidden) resumeOnReturn = true;
     play();
@@ -957,6 +962,7 @@
     media.addEventListener('playing', () => {
       if (media.paused) return;
       if (media === video && !pendingClip) {
+        if (repeatPending) { repeatPending = false; views.record(clips[current]); }
         message.hidden = true;
         warmNext();
         return;
@@ -975,6 +981,7 @@
       if (!media.ended) return;
       if (media === video && !pendingClip) {
         if (sharedLoopClip && clips[current] === sharedLoopClip) {
+          repeatPending = true;
           media.currentTime = 0;
           play();
         } else load(position + 1);

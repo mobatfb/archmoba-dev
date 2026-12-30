@@ -250,3 +250,8 @@
 #previewWaves{position:absolute;inset:0;overflow:hidden;pointer-events:none}
 #previewWaves i{position:absolute;width:var(--wave-size);height:var(--wave-size);border:2px solid #e4ffb9;border-radius:50%;box-shadow:0 0 12px #b6ff72aa,inset 0 0 12px #b6ff7270;transform:translate(-50%,-50%) scale(.03);animation:preview-wave .72s ease-out forwards}
 @keyframes preview-wave{0%{opacity:.95;transform:translate(-50%,-50%) scale(.03)}100%{opacity:0;transform:translate(-50%,-50%) scale(1)}}
+
+.watchCount{display:flex;flex-direction:column;align-items:center;gap:3px;padding:3px 0;color:white;filter:drop-shadow(0 1px 3px #000);font:700 12px/1.1 system-ui;pointer-events:none;max-width:66px;overflow-wrap:anywhere;text-align:center}
+#clipPreview #clipActions{align-items:center}
+#authorVideos button{position:relative}
+.tileViews{position:absolute;z-index:1;top:5px;left:5px;display:flex;gap:4px;align-items:center;background:#000a;color:white;font:600 11px/1.15 system-ui;padding:4px 5px;border-radius:5px;pointer-events:none}

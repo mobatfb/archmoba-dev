@@ -1,6 +1,6 @@
 <?php defined('WATITA_VIEW') || exit; ?>
 <dialog id="clipPreview" aria-labelledby="clipTitle">
-  <video playsinline loop muted disablepictureinpicture poster="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"></video>
+  <video playsinline muted disablepictureinpicture poster="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"></video>
   <canvas id="previewStill" hidden aria-hidden="true"></canvas>
   <div id="previewWaves" aria-hidden="true"></div>
   <div id="previewHearts" aria-hidden="true"></div>
@@ -9,6 +9,7 @@
     <strong id="clipTitle"></strong>
   </header>
   <div id="clipActions">
+    <div class="watchCount"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg><span id="previewViews">0</span></div>
     <button id="previewLike" type="button" aria-label="Dar Me gusta" hidden><span class="heart" aria-hidden="true">&#x2764;&#xFE0E;</span><span id="previewLikeCount">0</span></button>
     <button id="previewComment" type="button" aria-label="Comentar" hidden><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11.5a8 8 0 0 1-8 8H4l1.8-4.6A8 8 0 1 1 20 11.5Z"/><path d="M8 11h8M8 14h5"/></svg><span id="previewCommentCount">0</span></button>
     <button id="shareClip" type="button" aria-label="Compartir video" title="Compartir"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 10.5 6.8-4m-6.8 7 6.8 4"/></svg></button>

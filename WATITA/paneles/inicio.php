@@ -9,6 +9,7 @@
 <div id="hearts" aria-hidden="true"></div>
 <div id="feedInfo" hidden><button type="button" class="publisherAvatar"></button><div class="publisherText"><button type="button" class="publisherName"></button><span></span></div></div>
 <div id="feedActions" aria-label="Acciones del video" hidden>
+  <div class="watchCount"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg><span id="feedViews">0</span></div>
     <button id="likeButton" type="button" aria-label="Dar Me gusta">
       <span id="likeCount">0</span><span class="heart" aria-hidden="true">&#x2764;&#xFE0E;</span>
     </button>

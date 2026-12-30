@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Watita;
 
 require_once __DIR__ . '/auth.php';
+require_once __DIR__ . '/visualizaciones.php';
 
 // Esta carpeta de datos queda fuera del código administrado por update.php.
 const MEDIA_DIR = __DIR__ . '/../uploads';
@@ -180,6 +181,8 @@ function manage(string $token): never {
         @unlink($metaPath);
         $commentsPath = commentPath($clip);
         if (!is_link($commentsPath)) @unlink($commentsPath);
+        $viewsPath = viewPath($clip);
+        if (!is_link($viewsPath)) @unlink($viewsPath);
         $cover = MEDIA_DIR . '/' . $m[1] . '.jpg';
         if (!is_link($cover)) @unlink($cover);
         rebuildHashtagIndex();
@@ -484,6 +487,7 @@ function prepareFeed(): array {
     if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
         if (!$token) respond(503, ['error' => 'No se pudo abrir la sesión de publicación en el hosting.']);
         if (in_array($_POST['action'] ?? '', ['otp_send','otp_verify','otp_logout'], true)) otpRequest($token, $_POST['action']);
+        if (($_POST['action'] ?? '') === 'view') registerView($token);
         if (($_POST['action'] ?? '') === 'comments') comments($token, false);
         if (($_POST['action'] ?? '') === 'comment') {
             if (!demoAccount()) respond(401, ['error' => 'Ingresa con tu correo y código.']);
@@ -503,6 +507,8 @@ function prepareFeed(): array {
     $descriptions = [];
     foreach ($clips as $clip) $descriptions[$clip] = detailsFor($clip);
     $hashtags = $locked ? readHashtagIndex($clips) : buildHashtagIndex($clips);
+    $viewCounts = [];
+    foreach (array_merge($clips, DEMO_CLIPS) as $clip) $viewCounts[$clip] = readViewCount($clip);
     $commentCounts = [];
     if (!is_link(MEDIA_DIR) && is_dir(MEDIA_DIR)) {
         foreach (array_merge($clips, DEMO_CLIPS) as $clip) {
@@ -514,5 +520,5 @@ function prepareFeed(): array {
     }
     if ($locked) flock($lock, LOCK_UN);
     if ($lock) fclose($lock);
-    return [$token, $clips, $descriptions, $hashtags, $commentCounts, $account];
+    return [$token, $clips, $descriptions, $hashtags, $commentCounts, $account, $viewCounts];
 }
