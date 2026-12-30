@@ -3,9 +3,9 @@
   "repository": "mobatfb/archmoba-dev",
   "branch": "main",
   "prefix": "WATITA/",
-  "sha": "bd4dde559bccba8d1de9099e6ad10a21f3c10f57",
-  "message": "WATITA: navegación circular de vídeos en perfiles y búsqueda",
-  "timestamp": "2026-12-30T06:21:20Z",
+  "sha": "ff8c368bf838fe85b59421b357fb841c21835223",
+  "message": "WATITA: grabación de cámara mínima de tres segundos",
+  "timestamp": "2026-12-30T06:27:35Z",
   "count": 33,
   "tree": [
     {
@@ -75,15 +75,15 @@
       "path": "WATITA/index.php",
       "mode": "100644",
       "type": "blob",
-      "sha": "fe36654bc4b71519cc6f989a9011d4b6f498e841",
-      "sha256": "446371e7a04e9c7ad94841acf8ba4e116165cf687ccea88dbb166dede4669c11"
+      "sha": "461a49f9da2d63fc675542e9bd3ed3c10ee4c3c9",
+      "sha256": "2d9454f226826e43b2517dd5b5ac16265098d08cea6296a6f4216e8ff87ba52c"
     },
     {
       "path": "WATITA/js/camara.js",
       "mode": "100644",
       "type": "blob",
-      "sha": "45588aa0969c3db1578728bc54d5226f9a5582de",
-      "sha256": "66c2a644905ea82def88569fa1f4f6a81836ea0419ea905e944ed50891073a14"
+      "sha": "b34cc037e2c267cdb65139213b699eb5a495fd61",
+      "sha256": "d0e5c5be6e801a256f23bd5e48277dc6005224b8eddd7094a0b9b11bb9f07d63"
     },
     {
       "path": "WATITA/js/convertir.js",
@@ -96,8 +96,8 @@
       "path": "WATITA/js/inicio.js",
       "mode": "100644",
       "type": "blob",
-      "sha": "107c4628dab9ec7d7f394ec8e71be323d395de08",
-      "sha256": "9721cf152158ef26ae9880254b430ed73e80b4991394259d58275679e41e3b59"
+      "sha": "088f9668bbd6226a9be548bcf1e2665fc922e299",
+      "sha256": "5b1988b2cc3e59a32790a64f828061d43361281f331f4178fe18906f03dff891"
     },
     {
       "path": "WATITA/js/mediabunny-1.27.0.js",
