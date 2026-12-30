@@ -1105,7 +1105,7 @@
   } else load(0);
 
   // La cámara mantiene el mismo video y la posición de lectura del reproductor.
-  const cameraReady = import('./camara.js?v=17').then(({ setupCamera }) => {
+  const cameraReady = import('./camara.js?v=18').then(({ setupCamera }) => {
     const status = document.getElementById('publishStatus');
     let wasPlaying = false, toastTimer;
     return setupCamera({

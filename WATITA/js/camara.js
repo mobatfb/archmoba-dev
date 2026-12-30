@@ -7,11 +7,11 @@ export function setupCamera({ profiles, onOpen, onClose, token: publishToken }) 
   const notice = get('cameraNotice'), clock = get('recordTime');
   const actions = get('takeActions'), save = get('saveTake'), retake = get('newTake');
   const publish = get('publishTake'), countdown = get('lastSeconds'), description = get('takeDescription'), descriptionCount = get('descriptionCount');
-  const LAP = 5000, LIMIT = LAP * 2;
+  const MINIMUM = 3000, LAP = 5000, LIMIT = LAP * 2;
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   let take = null, takeKey = '', thumbnailTask = null, thumbnailAbort = null, sending = false, numberPulse = null;
   let phase = 'feed', session = 0, stream = null, recorder = null;
-  let pointer = null, holdTimer = null, limitTimer = null, frame = null;
+  let pointer = null, holdTimer = null, limitTimer = null, stopTimer = null, frame = null;
   let pressReady = false, previewURL = null, started = 0;
   let handsFree = false, editor = null, choosingFile = false, managedEdit = null;
   const pickerButton = get('pickVideo'), picker = get('localVideo');
@@ -75,6 +75,8 @@ export function setupCamera({ profiles, onOpen, onClose, token: publishToken }) 
   function stopClock() {
     cancelAnimationFrame(frame);
     clearTimeout(limitTimer);
+    clearTimeout(stopTimer);
+    stopTimer = null;
   }
   function stopStream() {
     if (stream) stream.getTracks().forEach(track => track.stop());
@@ -148,7 +150,7 @@ export function setupCamera({ profiles, onOpen, onClose, token: publishToken }) 
       stream = source;
       source.getVideoTracks()[0].addEventListener('ended', () => {
         if (token !== session) return;
-        if (phase === 'recording') finish();
+        if (phase === 'recording') interruptRecording();
         else if (phase === 'ready' || phase === 'opening') fail('Se interrumpió la cámara.');
       });
       live.srcObject = source;
@@ -158,7 +160,7 @@ export function setupCamera({ profiles, onOpen, onClose, token: publishToken }) 
         fail('Este navegador no permite grabar video. Prueba con otro navegador.');
         return;
       }
-      setPhase('ready', handsFree ? '' : 'Mantén pulsado para grabar · Máx. 10 s');
+      setPhase('ready', handsFree ? '' : 'Mantén pulsado para grabar · 3–10 s');
       if (handsFree || (pointer !== null && pressReady)) start();
     } catch (e) {
       if (token !== session) return;
@@ -315,6 +317,24 @@ export function setupCamera({ profiles, onOpen, onClose, token: publishToken }) 
     setPhase('finishing');
     if (recorder && recorder.state !== 'inactive') recorder.stop();
   }
+  function requestStop() {
+    if (phase !== 'recording') return;
+    const remaining = MINIMUM - (performance.now() - started);
+    if (remaining <= 0) { finish(); return; }
+    if (stopTimer !== null) return;
+    say('Terminando a los 3 s…');
+    stopTimer = setTimeout(() => {
+      stopTimer = null;
+      requestStop();
+    }, Math.ceil(remaining));
+  }
+  function interruptRecording() {
+    clearPress();
+    if (phase !== 'recording') return;
+    if (performance.now() - started < MINIMUM) {
+      fail('La grabación se interrumpió antes de los 3 s.');
+    } else finish();
+  }
   function start() {
     if (phase !== 'ready' || !stream || (!handsFree && pointer === null) || document.hidden) return;
     const parts = [];
@@ -337,7 +357,12 @@ export function setupCamera({ profiles, onOpen, onClose, token: publishToken }) 
         if (rec === recorder) fail('La grabación se interrumpió. Inténtalo nuevamente.');
       };
       rec.onstop = () => {
-        if (rec === recorder) showTake(parts, rec.mimeType);
+        if (rec !== recorder) return;
+        if (phase === 'recording' && performance.now() - started < MINIMUM) {
+          fail('La grabación se interrumpió antes de los 3 s.');
+          return;
+        }
+        showTake(parts, rec.mimeType);
       };
       rec.start();
       started = performance.now();
@@ -355,7 +380,7 @@ export function setupCamera({ profiles, onOpen, onClose, token: publishToken }) 
 
   function press(id) {
     if (handsFree) {
-      if (phase === 'recording') finish();
+      if (phase === 'recording') requestStop();
       return;
     }
     if (pointer !== null || !['feed', 'opening', 'ready'].includes(phase)) return;
@@ -374,7 +399,7 @@ export function setupCamera({ profiles, onOpen, onClose, token: publishToken }) 
   }
   function release() {
     clearPress();
-    finish();
+    requestStop();
   }
   shutter.addEventListener('pointerdown', event => {
     if (!event.isPrimary || event.button !== 0 || pointer !== null) return;
@@ -402,7 +427,7 @@ export function setupCamera({ profiles, onOpen, onClose, token: publishToken }) 
   shutter.addEventListener('click', event => {
     if (event.detail !== 0) return;
     if (phase === 'feed') openCamera();
-    else if (handsFree && phase === 'recording') finish();
+    else if (handsFree && phase === 'recording') requestStop();
   });
   retry.addEventListener('click', openCamera);
   retake.addEventListener('click', () => {
@@ -420,10 +445,10 @@ export function setupCamera({ profiles, onOpen, onClose, token: publishToken }) 
   document.addEventListener('keydown', event => {
     if (event.key === 'Escape' && !event.repeat && !profiles.isOpen()) exitCamera();
   });
-  window.addEventListener('blur', release);
+  window.addEventListener('blur', interruptRecording);
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden || choosingFile) return;
-    if (phase === 'recording') release();
+    if (phase === 'recording') interruptRecording();
     if (phase === 'finishing') stopStream();
     else if (phase === 'opening' || phase === 'ready') closeCamera();
   });

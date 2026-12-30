@@ -30,6 +30,6 @@ require __DIR__ . '/paneles/datos.php';
 <script src="js/visualizaciones.js?v=1"></script>
 <script src="js/transiciones.js?v=3"></script>
 <script src="js/perfil.js?v=33"></script>
-<script src="js/inicio.js?v=4"></script>
+<script src="js/inicio.js?v=5"></script>
 </body>
 </html>
