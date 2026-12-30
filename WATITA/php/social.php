@@ -9,7 +9,7 @@ function socialStore(callable $fn,bool $write=false): mixed {
     try{
         $s=is_file($path)?json_decode((string)file_get_contents($path),true):[];
         if(!is_array($s))respond(503,['error'=>'Datos sociales no disponibles.']);
-        $s+=['profiles'=>[],'follow'=>[],'likes'=>[],'notices'=>[],'reports'=>[],'hidden'=>[],'batches'=>[],'interests'=>[],'last'=>[]];
+        $s+=['profiles'=>[],'follow'=>[],'likes'=>[],'notices'=>[],'reports'=>[],'hidden'=>[],'private'=>[],'batches'=>[],'interests'=>[],'last'=>[]];
         $result=$fn($s);if($write)writeOtpState($path,$s);return $result;
     }finally{flock($lock,LOCK_UN);fclose($lock);}
 }
@@ -17,7 +17,34 @@ function socialId($id):bool{return is_string($id)&&preg_match('/\A[a-f0-9]{32}\z
 function socialClip($clip):bool{
     return is_string($clip)&&(in_array($clip,DEMO_CLIPS,true)||preg_match('~\Auploads/[a-f0-9]{64}\.(mp4|webm)\z~',$clip))&&!is_link(dirname(__DIR__).'/'.$clip)&&is_file(dirname(__DIR__).'/'.$clip);
 }
-function socialPermits(array $s,string $clip,string $actor):bool{return !isset($s['hidden'][$clip]);}
+function socialPermits(array $s,string $clip,string $actor):bool{
+    if(isset($s['hidden'][$clip]))return false;
+    if($actor!==''&&isset($s['reports'][hash('sha256',$actor.'|'.$clip)]))return false;
+    return true;
+}
+function socialQuarantineDirectory():string{
+    $directory=otpDirectory().'/quarantine';
+    if(is_link($directory)||(!is_dir($directory)&&!@mkdir($directory,0700)&&!is_dir($directory))||realpath($directory)!==$directory)respond(503,['error'=>'Cuarentena no disponible.']);
+    return $directory;
+}
+function socialQuarantine(string $clip):void{
+    $directory=socialQuarantineDirectory();$base=basename($clip);
+    $file=MEDIA_DIR.'/'.$base;$private=$directory.'/'.$base;
+    $cover=substr($base,0,64).'.jpg';$from=MEDIA_DIR.'/'.$cover;$to=$directory.'/'.$cover;
+    if(is_link($file)||is_link($private)||is_link($from)||is_link($to)||!is_file($file)||is_file($private)||is_file($to))respond(503,['error'=>'No se pudo proteger el video.']);
+    if(is_file($from)&&!@rename($from,$to))respond(503,['error'=>'No se pudo proteger la miniatura.']);
+    if(!@rename($file,$private)){if(is_file($to))@rename($to,$from);respond(503,['error'=>'No se pudo proteger el video.']);}
+}
+function socialPrivateDetails(array $s,string $actor):array{
+    $result=[];if(!socialId($actor))return $result;
+    foreach($s['private'] as $clip=>$owner){
+        if($owner!==$actor||!isset($s['hidden'][$clip])||!preg_match('~\Auploads/[a-f0-9]{64}\.(mp4|webm)\z~',$clip))continue;
+        $d=detailsFor($clip);$d['private']=true;
+        $cover=otpDirectory().'/quarantine/'.substr(basename($clip),0,64).'.jpg';
+        $d['thumbnail']=is_file($cover)&&!is_link($cover)?'private.php?clip='.rawurlencode($clip).'&cover=1':'';
+        $result[$clip]=$d;
+    }return $result;
+}
 function socialNotify(array &$s,string $target,string $actor,string $kind,string $clip='',int $count=1):void{
     if(!socialId($target)||$target===$actor)return;
     $n=&$s['notices'][$target];if(!is_array($n))$n=[];
@@ -30,8 +57,9 @@ function socialCommentNotice(string $clip,string $actor,string $replyOwner):void
 }
 function socialSnapshot(array $s,string $actor):array{
     $profiles=$s['profiles'];$hidden=array_keys($s['hidden']);
+    if($actor!=='')foreach($s['reports'] as $report)if($report['by']===$actor)$hidden[]=$report['clip'];
     foreach(listing() as $clip){$d=detailsFor($clip);$id=$d['authorId'];
-        if(isset($s['hidden'][$clip])){$hidden[]=$clip;continue;}
+        if(!socialPermits($s,$clip,$actor)){$hidden[]=$clip;continue;}
         if(socialId($id)&&!isset($profiles[$id]))$profiles[$id]=['name'=>$d['name'],'username'=>'','photo'=>$d['photo']];
     }
     $followers=[];foreach($s['follow'] as $id=>$list)if(isset($list[$actor]))$followers[]=(string)$id;
@@ -39,7 +67,7 @@ function socialSnapshot(array $s,string $actor):array{
         $n=0;foreach($s['follow'] as $list)if(isset($list[$id]))++$n;$counts[$id]=['following'=>count($s['follow'][$id]??[]),'followers'=>$n];}
     $likes=[];$favorites=[];foreach($s['likes'] as $clip=>$list){$likes[$clip]=array_sum($list);if(($list[$actor]??0)>0&&!in_array($clip,$hidden,true))$favorites[]=$clip;}
     $notices=array_values(array_filter($s['notices'][$actor]??[],static fn($n)=>!in_array($n['clip'],$hidden,true)));
-    return ['profiles'=>(object)$profiles,'counts'=>(object)$counts,'following'=>array_keys($s['follow'][$actor]??[]),'followers'=>$followers,'hidden'=>array_values(array_unique($hidden)),'likes'=>(object)$likes,'favorites'=>$favorites,'notifications'=>$notices,'interests'=>(object)($s['interests'][$actor]??[]),'last'=>$s['last'][$actor]??''];
+    return ['profiles'=>(object)$profiles,'counts'=>(object)$counts,'following'=>array_keys($s['follow'][$actor]??[]),'followers'=>$followers,'hidden'=>array_values(array_unique($hidden)),'privateClips'=>(object)socialPrivateDetails($s,$actor),'likes'=>(object)$likes,'favorites'=>$favorites,'notifications'=>$notices,'interests'=>(object)($s['interests'][$actor]??[]),'last'=>$s['last'][$actor]??''];
 }
 function socialRequest(string $token,string $action):never{
     if(!$token||!hash_equals($token,$_SERVER['HTTP_X_WATITA_TOKEN']??''))respond(403,['error'=>'Actualiza la página.']);
@@ -47,6 +75,12 @@ function socialRequest(string $token,string $action):never{
     if($action==='social_snapshot')respond(200,['ok'=>true,'state'=>socialStore(static fn(&$s)=>socialSnapshot($s,$actor))]);
     if(!$account)respond(401,['error'=>'Inicia sesión para continuar.']);
     if(($_POST['actor']??'')!==$actor)respond(409,['error'=>'La cuenta cambió.']);
+    // El mismo orden de bloqueos que publicación y moderación evita carreras.
+    $mediaLock=null;
+    if($action==='social_report'){
+        $path=MEDIA_DIR.'/index.html';$mediaLock=!is_link($path)&&is_dir(MEDIA_DIR)?@fopen($path,'c'):false;
+        if(!$mediaLock||!flock($mediaLock,LOCK_EX))respond(503,['error'=>'Almacenamiento ocupado.']);
+    }
     $result=socialStore(static function(&$s)use($actor,$account,$action){
         $s['profiles'][$actor]??=['name'=>$account['name'],'username'=>$account['username'],'photo'=>''];
         $clip=$_POST['clip']??'';$target=$_POST['target']??'';
@@ -78,9 +112,17 @@ function socialRequest(string $token,string $action):never{
                 if(!str_starts_with($clip,'uploads/')||$d['authorId']===$actor)respond(400,['error'=>'Solo puedes denunciar publicaciones de otras cuentas.']);
                 $reason=$_POST['reason']??'';if(!in_array($reason,['violencia','acoso','sexual','spam','otro'],true))respond(400,['error'=>'Selecciona un motivo.']);
                 $id=hash('sha256',$actor.'|'.$clip);$s['reports'][$id]??=['clip'=>$clip,'reason'=>$reason,'by'=>$actor,'time'=>time(),'status'=>'pending'];
+                $unique=[];
+                foreach($s['reports'] as $report)if($report['clip']===$clip&&$report['status']==='pending')$unique[$report['by']]=true;
+                if(count($unique)>=2){
+                    socialQuarantine($clip);$s['hidden'][$clip]=time();$s['private'][$clip]=$d['authorId'];
+                    markHashtagsDirty();rebuildHashtagIndex();
+                    // La denuncia no borra ni modifica el video original.
+                }
             }
         }else respond(400,['error'=>'Acción inválida.']);
         return ['state'=>socialSnapshot($s,$actor)];
     },true);
+    if($mediaLock){flock($mediaLock,LOCK_UN);fclose($mediaLock);}
     session_write_close();respond(200,['ok'=>true]+$result);
 }
