@@ -147,7 +147,7 @@ html,body{overscroll-behavior:none}
 #filterBadge b{font-size:20px;line-height:1}
 </style>
 <link rel="stylesheet" href="assets/camara.css?v=5">
-<link rel="stylesheet" href="assets/perfil.css?v=24">
+<link rel="stylesheet" href="assets/perfil.css?v=25">
 <link rel="stylesheet" href="assets/recorte.css?v=3">
 </head>
 <body>
@@ -248,6 +248,8 @@ html,body{overscroll-behavior:none}
     <strong id="clipTitle"></strong>
   </header>
   <div id="clipActions">
+    <button id="previewLike" type="button" aria-label="Dar Me gusta" hidden><span class="heart" aria-hidden="true">&#x2764;&#xFE0E;</span><span id="previewLikeCount">0</span></button>
+    <button id="previewComment" type="button" aria-label="Comentar" hidden><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11.5a8 8 0 0 1-8 8H4l1.8-4.6A8 8 0 1 1 20 11.5Z"/><path d="M8 11h8M8 14h5"/></svg><span id="previewCommentCount">0</span></button>
     <button id="shareClip" type="button" aria-label="Compartir video" title="Compartir"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 10.5 6.8-4m-6.8 7 6.8 4"/></svg></button>
     <button id="editClip" type="button" aria-label="Editar video" title="Editar"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4z"/></svg></button>
     <button id="deleteClip" type="button" aria-label="Eliminar video" title="Eliminar"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5"/></svg></button>
@@ -345,7 +347,7 @@ html,body{overscroll-behavior:none}
   </section>
   <small id="storageWarning" hidden>Sin almacenamiento disponible. Este perfil solo durará hasta que recargues.</small>
 </dialog>
-<script src="js/perfil.js?v=23"></script>
+<script src="js/perfil.js?v=24"></script>
 <script>
 (() => {
   const logo = document.querySelector('.brand img');
@@ -666,7 +668,15 @@ html,body{overscroll-behavior:none}
     updateCommentCount(clip, count) {
       commentCounts[clip] = count;
       if (clips[current] === clip) renderCommentCount(clip);
+      profiles.updatePreviewComments(clip, count);
     },
+    commentCount: clip => Number(commentCounts[clip]) || 0,
+    likeDisplay: clip => {
+      const state = likes.get(clip);
+      const count = state?.total || 0;
+      return {count, label:state?.timer != null ? String(count) : compactLikes(count)};
+    },
+    likeClip: clip => addLike(clip, 0, 0, false),
     toast(text) {
       const status = document.getElementById('publishStatus');
       status.textContent = text;
@@ -855,14 +865,16 @@ html,body{overscroll-behavior:none}
     const unit = n >= 1000000 ? 1000000 : 1000;
     return String(Math.floor(n * 10 / unit) / 10) + (unit === 1000 ? 'k' : 'M');
   }
-  function renderLikes() {
-    const state = likes.get(clips[current]);
+  function renderLikes(id = clips[current]) {
+    const state = likes.get(id);
     if (!state) return;
-    const n = state.total;
-    // Mostrar cada incremento durante una ráfaga y luego abreviar los miles.
-    likeCount.textContent = state.timer !== null ? String(n) : compactLikes(n);
-    likeButton.title = n + ' Me gusta';
-    likeButton.setAttribute('aria-label', 'Dar Me gusta. Total: ' + n);
+    const n = state.total, label = state.timer !== null ? String(n) : compactLikes(n);
+    if (id === clips[current]) {
+      likeCount.textContent = label;
+      likeButton.title = n + ' Me gusta';
+      likeButton.setAttribute('aria-label', 'Dar Me gusta. Total: ' + n);
+    }
+    profiles.updatePreviewLikes(id, n, label);
   }
   function validCount(value) {
     return Number.isSafeInteger(value) && value >= 0 ? value : 0;
@@ -871,7 +883,7 @@ html,body{overscroll-behavior:none}
     const state = likes.get(id);
     clearTimeout(state.timer);
     state.timer = null;
-    if (id === clips[current]) renderLikes();
+    renderLikes(id);
     if (!state.pending || likesDB === undefined) return;
     const amount = state.pending;
     if (!likesDB) {
@@ -896,7 +908,7 @@ html,body{overscroll-behavior:none}
     };
     tx.oncomplete = () => {
       state.total = Math.max(state.total, saved + state.pending);
-      if (id === clips[current]) renderLikes();
+      renderLikes(id);
     };
     tx.onabort = () => { state.pending += amount; };
   }
@@ -904,7 +916,7 @@ html,body{overscroll-behavior:none}
     function restore(id, value) {
       const state = likes.get(id);
       state.total = validCount(value) + state.pending;
-      if (id === clips[current]) renderLikes();
+      renderLikes(id);
     }
     function finish(db) {
       likesDB = db;
@@ -944,15 +956,16 @@ html,body{overscroll-behavior:none}
   document.addEventListener('visibilitychange', () => { if (document.hidden) flushLikes(); });
   const likesReady = new Promise(initLikes);
 
-  function addLike(id, clientX, clientY) {
+  function addLike(id, clientX, clientY, animateFeed = true) {
     const state = likes.get(id);
+    if (!state) return;
     profiles.like(id);
     state.total++;
     state.pending++;
     clearTimeout(state.timer);
     state.timer = setTimeout(() => saveLikes(id), saveDelay);
-    if (id !== clips[current]) return;
-    renderLikes();
+    renderLikes(id);
+    if (!animateFeed || id !== clips[current]) return;
     const box = hearts.getBoundingClientRect();
     const x = clientX - box.left, y = clientY - box.top;
     const heart = heartIcon.cloneNode(true);
@@ -1372,6 +1385,31 @@ html,body{overscroll-behavior:none}
     sound.title = label;
   }
   sound.addEventListener('click', () => setMuted(!muted));
+  const modalStack = [];
+  function updateModalStack(records) {
+    for (const record of records) {
+      const dialog = record.target;
+      if (!(dialog instanceof HTMLDialogElement)) continue;
+      const old = modalStack.indexOf(dialog);
+      if (old !== -1) modalStack.splice(old,1);
+      if (dialog.open) modalStack.push(dialog);
+    }
+  }
+  const modalObserver = new MutationObserver(updateModalStack);
+  modalObserver.observe(document.body,{subtree:true,attributes:true,attributeFilter:['open']});
+  window.watitaBack = () => {
+    // Leer también las aperturas que todavía no llegaron al observador.
+    updateModalStack(modalObserver.takeRecords());
+    const top = modalStack.slice().reverse().find(dialog => dialog.open);
+    if (top) {
+      if (top.dispatchEvent(new Event('cancel',{cancelable:true})) && top.open) top.close();
+      return true;
+    }
+    const trim = document.getElementById('trimPanel');
+    if (!trim.hidden) { document.getElementById('trimClose').click(); return true; }
+    if (cameraActive) { document.getElementById('exitCamera').click(); return true; }
+    return false;
+  };
   const sharedClip = new URLSearchParams(location.search).get('clip');
   if (sharedClip && clips.includes(sharedClip)) {
     sharedLoopClip = sharedClip;

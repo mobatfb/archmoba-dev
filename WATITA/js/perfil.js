@@ -320,9 +320,36 @@ function setupProfiles(clips, feed) {
       previewStill.hidden = false;
     } catch { /* El visor continúa si el navegador no permite capturar el fotograma. */ }
   }
+  function updatePreviewLikes(clip, count, label) {
+    if (!viewer.open || previewContext !== 'search' || viewedClip !== clip) return;
+    byId('previewLikeCount').textContent = label;
+    byId('previewLike').title = count + ' Me gusta';
+    byId('previewLike').setAttribute('aria-label','Dar Me gusta. Total: ' + count);
+  }
+  function updatePreviewComments(clip, count) {
+    if (!viewer.open || previewContext !== 'search' || viewedClip !== clip) return;
+    byId('previewCommentCount').textContent = String(count);
+    byId('previewComment').title = count + ' comentarios';
+    byId('previewComment').setAttribute('aria-label','Comentar. Total: ' + count);
+  }
+  byId('previewLike').onclick = () => {
+    if (!viewer.open || previewContext !== 'search' || !viewedClip) return;
+    feed.likeClip(viewedClip);
+    const heart = byId('previewLike').querySelector('.heart');
+    if (heart.animate && !matchMedia('(prefers-reduced-motion: reduce)').matches)
+      heart.animate([{transform:'scale(1)'},{transform:'scale(1.35)'},{transform:'scale(1)'}],{duration:230});
+  };
   function displayClip(clip) {
     ++previewGeneration;
     viewedClip = clip;
+    const inSearch = previewContext === 'search';
+    viewer.dataset.context = previewContext;
+    byId('previewLike').hidden = byId('previewComment').hidden = !inSearch;
+    if (inSearch) {
+      const {count,label} = feed.likeDisplay(clip);
+      updatePreviewLikes(clip,count,label);
+      updatePreviewComments(clip,feed.commentCount(clip));
+    }
     const own = !!current && historyFor(current).videos.includes(clip);
     byId('editClip').hidden = byId('deleteClip').hidden = !own;
     byId('clipTitle').textContent = previewContext === 'search' ? 'Resultados' : previewName ? 'Videos de ' + previewName : ['Videos de ', 'Favoritos de ', 'Actividad de '][viewedTab] + nameOf(current);
@@ -332,7 +359,8 @@ function setupProfiles(clips, feed) {
     playClip();
   }
   function movePreview(step) {
-    const next = previewIndex + step;
+    let next = previewIndex + step;
+    while (next >= 0 && next < previewList.length && !clips.includes(previewList[next])) next += step;
     if (next < 0 || next >= previewList.length) return;
     holdPreviewFrame();
     previewIndex = next;
@@ -563,7 +591,15 @@ function setupProfiles(clips, feed) {
   const commentsDialog = byId('feedComments'), commentsList = byId('commentList');
   const commentForm = byId('commentForm'), commentText = byId('commentText'), commentStatus = byId('commentStatus');
   const commentLogin = byId('commentLogin'), sendComment = byId('sendComment');
-  let commentsGeneration = 0;
+  let commentsGeneration = 0, previewCommentActive = false, previewCommentResume = false;
+  function endCommentAction() {
+    if (commentsDialog.open || commentsLoginPending) return;
+    if (previewCommentActive) {
+      const resume = previewCommentResume;
+      previewCommentActive = previewCommentResume = false;
+      if (resume && viewer.open) playClip();
+    } else endFeedAction();
+  }
   function endFeedAction() {
     if (!feedActionActive || managing || commentsLoginPending || actionDialog.open || profileTrim.open || commentsDialog.open) return;
     feedActionActive = false;
@@ -631,9 +667,16 @@ function setupProfiles(clips, feed) {
       }
     } finally { if (generation === commentsGeneration) sendComment.disabled = false; }
   }
+  byId('previewComment').onclick = () => {
+    if (!viewer.open || previewContext !== 'search' || commentsDialog.open || previewCommentActive) return;
+    previewCommentActive = true;
+    previewCommentResume = !movie.paused;
+    movie.pause();
+    openComments();
+  };
   byId('closeComments').onclick = () => commentsDialog.close();
   commentsDialog.addEventListener('close', () => {
-    if (!commentsDialog.open) { ++commentsGeneration; endFeedAction(); }
+    if (!commentsDialog.open) { ++commentsGeneration; endCommentAction(); }
   });
   commentLogin.onclick = () => {
     commentsLoginPending = true;
@@ -643,7 +686,7 @@ function setupProfiles(clips, feed) {
     pending = id => {
       commentsLoginPending = false;
       if (id) openComments();
-      else endFeedAction();
+      else endCommentAction();
     };
     enter();
     byId('loginReason').textContent = 'Ingresa con tu correo para comentar.';
@@ -1156,6 +1199,8 @@ function setupProfiles(clips, feed) {
   return {
     isOpen: () => dialog.open || authorProfile.open || viewer.open || searchView.open || feedActionActive,
     openSearch,
+    updatePreviewLikes,
+    updatePreviewComments,
     canManage,
     openFeedAction,
     view(clip) {

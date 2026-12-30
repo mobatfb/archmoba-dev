@@ -28,6 +28,7 @@ public final class MainActivity extends Activity {
     private ValueCallback<Uri[]> picker;
     private String requestedUrl = HOME;
     private long lastShareAt = -10000;
+    private boolean backPending;
 
     private boolean trustedPage(String url) {
         if (url == null) return false;
@@ -198,6 +199,21 @@ public final class MainActivity extends Activity {
                 .setPositiveButton("Reintentar", (dialog, choice) -> web.loadUrl(requestedUrl))
                 .setNegativeButton("Salir", (dialog, choice) -> finish())
                 .setCancelable(false).show();
+    }
+
+    @Override public void onBackPressed() {
+        if (backPending) return;
+        if (web == null || !trustedPage(web.getUrl())) {
+            super.onBackPressed();
+            return;
+        }
+        backPending = true;
+        web.evaluateJavascript("(function(){return typeof window.watitaBack==='function' && window.watitaBack();})()", result -> {
+            backPending = false;
+            if (isFinishing() || isDestroyed() || "true".equals(result)) return;
+            if (web.canGoBack()) web.goBack();
+            else super.onBackPressed();
+        });
     }
 
     @Override protected void onPause() {

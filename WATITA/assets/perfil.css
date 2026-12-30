@@ -238,3 +238,7 @@
 #searchGrid .searchCaption{position:absolute;inset:auto 0 0;display:block;padding:24px 7px 7px;background:linear-gradient(transparent,#000b);font:600 11px/1.25 system-ui;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
 #searchGrid .searchEmpty{grid-column:1/-1;color:#aab8b4;padding:40px 20px;text-align:center}
 #searchMore{display:block;margin:16px auto;width:auto;height:auto;min-height:42px;padding:9px 22px;border:1px solid #ffffff35;background:#182420;color:#baff70;border-radius:22px;font:700 14px system-ui}
+
+#clipPreview #clipActions #previewLike,#clipPreview #clipActions #previewComment{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;height:auto;min-height:56px;padding:7px 0;border-radius:24px;font:700 12px/1 system-ui;font-variant-numeric:tabular-nums}
+#clipPreview #clipActions #previewLike .heart{font-size:24px}
+@media(max-height:520px){#clipPreview #clipActions{gap:5px;bottom:calc(12px + env(safe-area-inset-bottom,0px))}#clipPreview #clipActions button{width:37px;height:37px}#clipPreview #clipActions #previewLike,#clipPreview #clipActions #previewComment{min-height:44px;padding:4px 0}}
