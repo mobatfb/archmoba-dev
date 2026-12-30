@@ -3,10 +3,10 @@
   "repository": "mobatfb/archmoba-dev",
   "branch": "main",
   "prefix": "WATITA/",
-  "sha": "ff8c368bf838fe85b59421b357fb841c21835223",
-  "message": "WATITA: grabación de cámara mínima de tres segundos",
-  "timestamp": "2026-12-30T06:27:35Z",
-  "count": 33,
+  "sha": "ec46eddd15e9caff20a76633aada341e452d5921",
+  "message": "WATITA: base persistente para interacciones sociales y respuestas",
+  "timestamp": "2026-12-30T07:07:50Z",
+  "count": 34,
   "tree": [
     {
       "path": "WATITA/assets/camara.css",
@@ -75,8 +75,8 @@
       "path": "WATITA/index.php",
       "mode": "100644",
       "type": "blob",
-      "sha": "461a49f9da2d63fc675542e9bd3ed3c10ee4c3c9",
-      "sha256": "2d9454f226826e43b2517dd5b5ac16265098d08cea6296a6f4216e8ff87ba52c"
+      "sha": "789246c10006a77893e4854117f2ba22864a0dbc",
+      "sha256": "1d86b34c69aeed7dc2a6708a6afde190534139b5dc42be28f5087fbcae705369"
     },
     {
       "path": "WATITA/js/camara.js",
@@ -173,8 +173,8 @@
       "path": "WATITA/paneles/datos.php",
       "mode": "100644",
       "type": "blob",
-      "sha": "49a7c0ba703454ce73990050527284e840fb3bc6",
-      "sha256": "53844322800359bd2d615606b18ed8e32e86e5ce6c1a6fa99ecc03921aca0a9b"
+      "sha": "0b457007c29c5e5653f928a79cc41056ba0de275",
+      "sha256": "83358d411a0f325ce29e49504065d0912a4969382888a53dba549370f16f2484"
     },
     {
       "path": "WATITA/paneles/inicio.php",
@@ -215,8 +215,15 @@
       "path": "WATITA/php/publicaciones.php",
       "mode": "100644",
       "type": "blob",
-      "sha": "1dd61c0f6d61f27e580021e6d36a05c6396892f3",
-      "sha256": "8cfd2341071de9d6623b7dbcf7d1e1e193a120a96ff845bd170d41ee2ff84984"
+      "sha": "3c305541f9629d5b0d5651b494a6e89465f29d86",
+      "sha256": "ec22ee4c47f095e896b12aec6b4343aedc0179870a457d7a755d59ee240c476d"
+    },
+    {
+      "path": "WATITA/php/social.php",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "e4706f8247f292748886fef0bf3e8679bf15db3d",
+      "sha256": "dd79cee227bfa29109e0f70846b64236562f16aa29e175fc445b588761dece75"
     },
     {
       "path": "WATITA/php/visualizaciones.php",
