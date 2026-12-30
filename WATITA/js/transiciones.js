@@ -64,6 +64,7 @@ const watitaFirstFrames = (() => {
         job.resolve(frame);
         pump();
       };
+      job.cancel = () => finish(null);
       const timer = setTimeout(() => finish(null),7000);
       media.onloadeddata = () => {
         if (media.currentTime > .04) { try { media.currentTime = 0; } catch { finish(null); } }
@@ -88,7 +89,14 @@ const watitaFirstFrames = (() => {
     pump();
     return promise;
   }
-  return {get,snapshot};
+  function cancelPending() {
+    while (queue.length) {
+      const job = queue.pop();
+      jobs.delete(job.url); job.resolve(null);
+    }
+    for (const job of [...jobs.values()]) job.cancel?.();
+  }
+  return {get,snapshot,cancelPending};
 })();
 function watitaDragPreview(host, anchor, centered=false) {
   let layer, oldPanel, newPanel, oldCanvas, newCanvas, target = '', frame = null, distance = 0, generation = 0, painted = null;

@@ -1,6 +1,6 @@
 <?php defined('WATITA_VIEW') || exit; ?>
 <dialog id="clipPreview" aria-labelledby="clipTitle">
-  <video playsinline muted disablepictureinpicture poster="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"></video>
+  <video playsinline muted preload="auto" autoplay disablepictureinpicture poster="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"></video>
   <canvas id="previewStill" hidden aria-hidden="true"></canvas>
   <div id="previewWaves" aria-hidden="true"></div>
   <div id="previewHearts" aria-hidden="true"></div>

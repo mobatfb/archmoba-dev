@@ -28,8 +28,8 @@ require __DIR__ . '/paneles/perfil.php';
 require __DIR__ . '/paneles/datos.php';
 ?>
 <script src="js/visualizaciones.js?v=1"></script>
-<script src="js/transiciones.js?v=2"></script>
-<script src="js/perfil.js?v=31"></script>
+<script src="js/transiciones.js?v=3"></script>
+<script src="js/perfil.js?v=32"></script>
 <script src="js/inicio.js?v=4"></script>
 </body>
 </html>

@@ -182,10 +182,12 @@ function setupProfiles(clips, feed) {
     } catch { /* Se conserva la miniatura local mientras no haya conexión. */ }
   }
   function pump() {
+    if (viewer.open) return; // El reproductor tiene prioridad sobre los lectores de miniaturas.
     while (active.size < 2 && jobs.length) {
       const { image, clip } = jobs.shift();
       const controller = new AbortController();
       active.set(controller, image);
+      image.dataset.thumbnailClip = clip;
       thumbnailModule ||= import('./miniatura.js?v=1');
       thumbnailModule.then(({ makeThumbnail }) => makeThumbnail(feed.mediaUrl(clip), controller.signal)).then(blob => {
         if (controller.signal.aborted) return;
@@ -201,6 +203,13 @@ function setupProfiles(clips, feed) {
         }
         saveLegacyThumbnail(clip, blob);
       }).catch(() => {}).finally(() => { active.delete(controller); pump(); });
+    }
+  }
+  function suspendThumbnails() {
+    for (const [controller,image] of active) {
+      const clip = image.dataset.thumbnailClip;
+      if (!controller.signal.aborted && image.isConnected && clip && !covers.has(clip)) jobs.unshift({image,clip});
+      controller.abort();
     }
   }
   function thumbnail(clip) {
@@ -287,7 +296,7 @@ function setupProfiles(clips, feed) {
   const dragFrames = watitaDragPreview(viewer, previewStill);
   let previewDragFraction = 0;
   let previewSlideDirection = '';
-  let previewViewPending = false;
+  let previewViewPending = false, previewStartTimer = null, neighborTimer = null, previewStartAttempts = 0;
   const previewHearts = byId('previewHearts'), previewWaves = byId('previewWaves');
   const holdDelay = 250, tapTolerance = 14;
   let swipeStart = null, heldPointer = null, previewReturn = false, likeLoginPending = false;
@@ -310,12 +319,39 @@ function setupProfiles(clips, feed) {
   }
   audio.onclick = () => soundOff(!movie.muted);
   async function playClip() {
+    const generation = previewGeneration;
+    if (!viewer.open || !movie.getAttribute('src') || movie.error) return;
     try { await movie.play(); }
     catch (error) {
-      if (!viewer.open || error.name === 'AbortError') return;
-      notice.textContent = error.name === 'NotAllowedError'
-        ? 'Toca para reproducir' : 'No se pudo reproducir este video.';
+      if (!viewer.open || generation !== previewGeneration || error.name === 'AbortError') return;
+      if (error.name === 'NotAllowedError' && !movie.muted) {
+        // En WebView el inicio con sonido puede ser rechazado; arrancar en silencio.
+        soundOff(true);
+        try { await movie.play(); return; } catch (fallback) { error = fallback; }
+        if (!viewer.open || generation !== previewGeneration || error.name === 'AbortError') return;
+      }
+      if (error.name === 'NotAllowedError') notice.textContent = 'Toca para reproducir';
+      else if (movie.error) notice.textContent = 'No se pudo reproducir este video.';
     }
+  }
+  function clearPreviewTimers() {
+    clearTimeout(previewStartTimer);
+    clearTimeout(neighborTimer);
+    previewStartTimer = neighborTimer = null;
+  }
+  function recoverPreviewStart() {
+    if (!previewViewPending || previewBlocked() || heldPointer !== null || swipeStart?.dragPaused || movie.error) return;
+    playClip();
+  }
+  function retryPreviewStart(generation) {
+    clearTimeout(previewStartTimer);
+    if (generation !== previewGeneration || !viewer.open || !previewViewPending || previewStartAttempts >= 8) return;
+    previewStartTimer = setTimeout(() => {
+      if (generation !== previewGeneration || !viewer.open || !previewViewPending) return;
+      previewStartAttempts++;
+      recoverPreviewStart();
+      retryPreviewStart(generation);
+    }, previewStartAttempts < 2 ? 450 : 1000);
   }
   function showClip(clip, tab, publicName = '', sequence = [clip], index = 0, context = '') {
     viewedTab = tab;
@@ -328,6 +364,7 @@ function setupProfiles(clips, feed) {
     previewStill.hidden = true;
     soundOff(feed.isMuted());
     if (!viewer.open) viewer.showModal();
+    suspendThumbnails();
     displayClip(clip);
   }
   function holdPreviewFrame() {
@@ -391,6 +428,9 @@ function setupProfiles(clips, feed) {
     byId('loginReason').textContent = 'Inicia sesión para dar Me gusta.';
   }
   function displayClip(clip, direction = '', fraction = 0) {
+    clearPreviewTimers();
+    watitaFirstFrames.cancelPending();
+    previewStartAttempts = 0;
     previewSlideDirection = direction;
     previewDragFraction = fraction;
     if (!fraction) dragFrames.reset();
@@ -413,9 +453,12 @@ function setupProfiles(clips, feed) {
     byId('clipTitle').textContent = previewContext === 'search' ? 'Resultados' : previewName ? 'Videos de ' + previewName : ['Videos de ', 'Favoritos de ', 'Actividad de '][viewedTab] + nameOf(current);
     notice.textContent = 'Cargando…';
     feed.showPublisher(byId('previewInfo'), clip, tag => openSearch(tag), () => openAuthor(clip));
+    movie.preload = 'auto';
+    movie.autoplay = true;
     movie.src = feed.mediaUrl(clip);
-    for (const neighbor of [previewList[previewIndex+1],previewList[previewIndex-1]]) if(neighbor) watitaFirstFrames.get(feed.mediaUrl(neighbor));
+    movie.load();
     playClip();
+    retryPreviewStart(previewGeneration);
   }
   function movePreview(step, fraction = 0) {
     let next = previewIndex + step;
@@ -426,7 +469,11 @@ function setupProfiles(clips, feed) {
     previewIndex = next;
     displayClip(previewList[next], step > 0 ? 'left' : 'right', fraction);
   }
+  movie.addEventListener('loadeddata', recoverPreviewStart);
+  movie.addEventListener('canplay', recoverPreviewStart);
   movie.onplaying = () => {
+    clearTimeout(previewStartTimer);
+    movie.autoplay = false;
     notice.textContent = '';
     const generation = previewGeneration;
     let revealed = false;
@@ -441,7 +488,16 @@ function setupProfiles(clips, feed) {
             previewSlide.start(movie, previewStill, direction, false, previewDragFraction);
           } else if (!previewSlide.active()) previewStill.hidden = true;
         }
-        if (previewViewPending) { previewViewPending = false; feed.recordView(viewedClip); }
+        if (previewViewPending) {
+          previewViewPending = false;
+          feed.recordView(viewedClip);
+          clearTimeout(neighborTimer);
+          neighborTimer = setTimeout(() => {
+            if (generation !== previewGeneration || !viewer.open || movie.paused) return;
+            for (const neighbor of [previewList[previewIndex+1],previewList[previewIndex-1]])
+              if (neighbor) watitaFirstFrames.get(feed.mediaUrl(neighbor));
+          }, 350);
+        }
       }
     };
     if (movie.requestVideoFrameCallback) movie.requestVideoFrameCallback(reveal);
@@ -451,10 +507,11 @@ function setupProfiles(clips, feed) {
   movie.onended = () => {
     if (!viewer.open || !movie.ended) return;
     previewViewPending = true;
+    previewStartAttempts = 0;
     movie.currentTime = 0;
-    if (!previewBlocked()) playClip();
+    if (!previewBlocked()) { playClip(); retryPreviewStart(previewGeneration); }
   };
-  movie.onerror = () => { dragFrames.reset(); if (viewer.open) notice.textContent = 'No se pudo reproducir este video.'; };
+  movie.onerror = () => { clearPreviewTimers(); dragFrames.reset(); if (viewer.open) notice.textContent = 'No se pudo reproducir este video.'; };
   function cancelPreviewPress() {
     if (swipeStart) clearTimeout(swipeStart.timer);
     swipeStart = null;
@@ -555,6 +612,10 @@ function setupProfiles(clips, feed) {
     }
   });
   function leaveClip() {
+    clearPreviewTimers();
+    watitaFirstFrames.cancelPending();
+    movie.autoplay = false;
+    previewViewPending = false;
     dragFrames.reset();
     previewSlide.cancel();
     previewSlideDirection = '';
@@ -570,6 +631,7 @@ function setupProfiles(clips, feed) {
     movie.removeAttribute('src');
     movie.load();
     viewer.close();
+    pump();
   }
   byId('backToProfile').onclick = leaveClip;
   viewer.oncancel = e => { e.preventDefault(); leaveClip(); };
