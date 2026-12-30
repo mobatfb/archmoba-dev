@@ -147,7 +147,7 @@ html,body{overscroll-behavior:none}
 #filterBadge b{font-size:20px;line-height:1}
 </style>
 <link rel="stylesheet" href="assets/camara.css?v=5">
-<link rel="stylesheet" href="assets/perfil.css?v=23">
+<link rel="stylesheet" href="assets/perfil.css?v=24">
 <link rel="stylesheet" href="assets/recorte.css?v=3">
 </head>
 <body>
@@ -174,6 +174,7 @@ html,body{overscroll-behavior:none}
 <div class="top">
   <span class="brand"><img src="assets/watita.webp" alt="WATITA" width="288" height="288" fetchpriority="high" draggable="false"></span>
   <div class="buttons">
+    <button id="searchButton" type="button" aria-label="Buscar videos" title="Buscar" aria-haspopup="dialog" aria-controls="searchView"><svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/></svg></button>
     <button id="account" aria-label="Iniciar sesión" aria-haspopup="dialog" aria-controls="profile"><svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 6 0 0 1 16 0v2"/></svg><span hidden></span></button>
 
   </div>
@@ -221,6 +222,19 @@ html,body{overscroll-behavior:none}
 <div id="publishStatus" role="status" hidden></div>
 <button id="shutter" type="button" aria-label="Abrir cámara" aria-controls="cameraPanel" aria-expanded="false" hidden></button>
 </main>
+<dialog id="searchView" aria-label="Buscar videos">
+  <header>
+    <button id="closeSearch" type="button" aria-label="Volver"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m11 5-7 7 7 7M4 12h16"/></svg></button>
+    <form id="searchForm" role="search">
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+      <input id="searchInput" type="search" autocomplete="off" maxlength="100" placeholder="Buscar videos o #hashtags" aria-label="Buscar videos o hashtags">
+      <button id="clearSearch" type="button" aria-label="Limpiar búsqueda" hidden>×</button>
+    </form>
+  </header>
+  <div id="searchTags" aria-label="Hashtags relacionados" hidden></div>
+  <div id="searchGrid" aria-live="polite"></div>
+  <button id="searchMore" type="button" hidden>Ver más</button>
+</dialog>
 <dialog id="authorProfile" aria-labelledby="authorName">
   <header><button type="button" id="closeAuthorProfile" aria-label="Volver"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m11 5-7 7 7 7M4 12h16"/></svg></button><strong>Perfil</strong></header>
   <div class="authorIdentity"><div id="authorAvatar"></div><div><h2 id="authorName"></h2><span id="authorCount"></span></div></div>
@@ -331,7 +345,7 @@ html,body{overscroll-behavior:none}
   </section>
   <small id="storageWarning" hidden>Sin almacenamiento disponible. Este perfil solo durará hasta que recargues.</small>
 </dialog>
-<script src="js/perfil.js?v=22"></script>
+<script src="js/perfil.js?v=23"></script>
 <script>
 (() => {
   const logo = document.querySelector('.brand img');
@@ -550,6 +564,44 @@ html,body{overscroll-behavior:none}
     }
   }
   reindexClip('assets/velero.mp4', descriptions['assets/velero.mp4']);
+  function normalizeSearch(value) {
+    return String(value || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim();
+  }
+  function searchTags(query) {
+    const term = normalizeSearch(query).replace(/^#/, '');
+    return [...hashtagGuide.entries()].map(([tag, ids]) => {
+      const key = normalizeSearch(tag).slice(1);
+      const score = !term ? 1 : key === term ? 3 : key.startsWith(term) ? 2 : key.includes(term) ? 1 : 0;
+      return { tag, count: ids.size, score };
+    }).filter(item => item.score && item.count).sort((a,b) => b.score - a.score || b.count - a.count || a.tag.localeCompare(b.tag)).slice(0,6);
+  }
+  function searchClips(query) {
+    const term = normalizeSearch(query), items = [...new Set(clips)];
+    if (!term) {
+      for (let i = items.length-1; i > 0; --i) {
+        const j = Math.floor(Math.random() * (i+1));
+        [items[i],items[j]] = [items[j],items[i]];
+      }
+      return items;
+    }
+    const tagTerm = term.replace(/^#/, ''), explicitTag = term.startsWith('#');
+    if (!tagTerm) return items;
+    const tagScores = new Map();
+    for (const [tag, ids] of hashtagGuide) {
+      const key = normalizeSearch(tag).slice(1);
+      const score = key === tagTerm ? 300 : key.startsWith(tagTerm) ? 200 : key.includes(tagTerm) ? 100 : 0;
+      if (score) for (const clip of ids) tagScores.set(clip, Math.max(score, tagScores.get(clip) || 0));
+    }
+    return items.map(clip => {
+      const details = displayDetails(clip);
+      let score = tagScores.get(clip) || 0;
+      if (!explicitTag) {
+        if (normalizeSearch(details?.description).includes(term)) score += 30;
+        if (normalizeSearch(details?.name).includes(term)) score += 20;
+      }
+      return {clip, score};
+    }).filter(item => item.score).sort((a,b) => b.score-a.score).map(item => item.clip);
+  }
   function renderPublisher(container, details, onTag = filterTag, onAuthor) {
     container.hidden = !details;
     if (!details) return;
@@ -596,7 +648,7 @@ html,body{overscroll-behavior:none}
     return local ? { ...details, ...local } : details;
   }
   function showDescription(clip) {
-    renderPublisher(document.getElementById('feedInfo'), displayDetails(clip), undefined, () => profiles.openAuthor(clip));
+    renderPublisher(document.getElementById('feedInfo'), displayDetails(clip), tag => profiles.openSearch(tag), () => profiles.openAuthor(clip));
     refreshFeedActions(clip);
   }
   const players = [...document.querySelectorAll('.feedClip')];
@@ -626,6 +678,7 @@ html,body{overscroll-behavior:none}
       return ids.reduce((sum, id) => sum + (likes.get(id)?.total || 0), 0);
     },
     pause() {
+      if (profileOpen) return;
       profileOpen = true;
       resumeFeed = !!pendingClip || !video.paused || heldBy !== null || resumeOnReturn;
       releaseHold();
@@ -639,6 +692,8 @@ html,body{overscroll-behavior:none}
     refreshPublisher: () => showDescription(clips[current]),
     details: clip => descriptions[clip],
     publicDetails: clip => displayDetails(clip),
+    searchClips,
+    searchTags,
     authorClips(clip) {
       const details = displayDetails(clip), local = profiles.localClipsFor(clip);
       const authorId = details?.authorId;
@@ -670,7 +725,7 @@ html,body{overscroll-behavior:none}
       current = Math.max(0, clips.indexOf(playing));
       startAt(clips[0]);
     },
-    showPublisher: (container, clip, onTag, onAuthor) => renderPublisher(container, displayDetails(clip), onTag, onAuthor || (() => profiles.openAuthor(clip))),
+    showPublisher: (container, clip, onTag, onAuthor) => renderPublisher(container, displayDetails(clip), onTag || (tag => profiles.openSearch(tag)), onAuthor || (() => profiles.openAuthor(clip))),
     filterTag,
     resume() {
       profileOpen = false;

@@ -125,7 +125,7 @@ function setupProfiles(clips, feed) {
       if (resumePreview) preview.play().catch(() => {});
       preview = null;
       done(author || '');
-    } else feed.resume();
+    } else if (!searchView.open && !authorProfile.open && !viewer.open) feed.resume();
   }
   function enter() {
     byId('loginReason').textContent = pending ? 'Ingresa con tu correo para continuar.' :
@@ -145,11 +145,14 @@ function setupProfiles(clips, feed) {
   }
   // La cuadrícula no monta reproductores. Dos lectores fuera del DOM extraen
   // fotogramas y liberan sus recursos al cerrar el perfil o cambiar de pestaña.
-  const covers = new Map(), jobs = [], active = new Set();
+  const covers = new Map(), jobs = [], active = new Map();
   let thumbnailModule;
+  function cancelThumbnails(root) {
+    for (let i = jobs.length - 1; i >= 0; --i) if (root.contains(jobs[i].image)) jobs.splice(i, 1);
+    for (const [controller, image] of active) if (root.contains(image)) controller.abort();
+  }
   function clearTiles() {
-    jobs.length = 0;
-    for (const controller of active) controller.abort();
+    cancelThumbnails(items);
     items.replaceChildren();
   }
   async function saveLegacyThumbnail(clip, blob) {
@@ -171,7 +174,7 @@ function setupProfiles(clips, feed) {
     while (active.size < 2 && jobs.length) {
       const { image, clip } = jobs.shift();
       const controller = new AbortController();
-      active.add(controller);
+      active.set(controller, image);
       thumbnailModule ||= import('./miniatura.js?v=1');
       thumbnailModule.then(({ makeThumbnail }) => makeThumbnail(feed.mediaUrl(clip), controller.signal)).then(blob => {
         if (controller.signal.aborted) return;
@@ -193,12 +196,13 @@ function setupProfiles(clips, feed) {
     const image = node('img');
     image.alt = '';
     image.draggable = false;
+    image.loading = 'lazy';
     const cover = feed.details(clip)?.thumbnail;
     if (typeof cover === 'string' && /^uploads\/[a-f0-9]{64}\.jpg$/.test(cover)) {
       image.onerror = () => {
         image.onerror = null;
         image.src = covers.get(clip) || 'assets/watita.webp';
-        if (!covers.has(clip)) { jobs.push({ image, clip }); pump(); }
+        if (image.isConnected && !covers.has(clip)) { jobs.push({ image, clip }); pump(); }
       };
       const version = feed.details(clip)?.version;
       image.src = /^[a-f0-9]{16}$/.test(version || '') ? cover + '?v=' + version : cover;
@@ -266,7 +270,7 @@ function setupProfiles(clips, feed) {
   const nameOf = id => data[id]?.name || people[id]?.[0] || 'Usuario';
   const viewer = byId('clipPreview'), movie = viewer.querySelector('video');
   const notice = viewer.querySelector(':scope > p');
-  let viewedClip = '', viewedTab = 0, previewList = [], previewIndex = 0, previewName = '', previewGeneration = 0;
+  let viewedClip = '', viewedTab = 0, previewList = [], previewIndex = 0, previewName = '', previewContext = '', previewGeneration = 0;
   const previewStill = byId('previewStill');
   let swipeStart = null, ignoreMovieClick = false;
   const actionDialog = byId('clipActionDialog'), actionForm = byId('clipActionForm');
@@ -295,9 +299,10 @@ function setupProfiles(clips, feed) {
         ? 'Toca para reproducir' : 'No se pudo reproducir este video.';
     }
   }
-  function showClip(clip, tab, publicName = '', sequence = [clip], index = 0) {
+  function showClip(clip, tab, publicName = '', sequence = [clip], index = 0, context = '') {
     viewedTab = tab;
     previewName = publicName;
+    previewContext = context;
     previewList = sequence.slice();
     previewIndex = index;
     previewStill.hidden = true;
@@ -320,14 +325,9 @@ function setupProfiles(clips, feed) {
     viewedClip = clip;
     const own = !!current && historyFor(current).videos.includes(clip);
     byId('editClip').hidden = byId('deleteClip').hidden = !own;
-    byId('clipTitle').textContent = previewName ? 'Videos de ' + previewName : ['Videos de ', 'Favoritos de ', 'Actividad de '][viewedTab] + nameOf(current);
+    byId('clipTitle').textContent = previewContext === 'search' ? 'Resultados' : previewName ? 'Videos de ' + previewName : ['Videos de ', 'Favoritos de ', 'Actividad de '][viewedTab] + nameOf(current);
     notice.textContent = 'Cargando…';
-    feed.showPublisher(byId('previewInfo'), clip, tag => {
-      leaveClip();
-      if (byId('authorProfile').open) byId('authorProfile').close();
-      close();
-      feed.filterTag(tag);
-    }, () => openAuthor(clip));
+    feed.showPublisher(byId('previewInfo'), clip, tag => openSearch(tag), () => openAuthor(clip));
     movie.src = feed.mediaUrl(clip);
     playClip();
   }
@@ -527,7 +527,7 @@ function setupProfiles(clips, feed) {
       if (!response.ok || !result.ok) { actionMessage.textContent = result.error || 'No se pudo completar la acción.'; return; }
       if (actionMode === 'edit') {
         feed.updateClip(viewedClip, result.details);
-        if (!feedActionActive) feed.showPublisher(byId('previewInfo'), viewedClip, tag => { leaveClip(); close(); feed.filterTag(tag); });
+        if (!feedActionActive) feed.showPublisher(byId('previewInfo'), viewedClip, tag => openSearch(tag));
         if (editedVideo) {
           const oldCover = covers.get(viewedClip);
           if (oldCover) URL.revokeObjectURL(oldCover);
@@ -535,10 +535,11 @@ function setupProfiles(clips, feed) {
           if (!feedActionActive) {
             movie.src = feed.mediaUrl(viewedClip);
             playClip();
-            render(viewedTab);
+            if (dialog.open) render(viewedTab);
           }
           editedVideo = null;
         }
+        if (searchView.open) renderSearch();
         actionDialog.close();
       } else {
         const removed = viewedClip;
@@ -552,7 +553,8 @@ function setupProfiles(clips, feed) {
         actionDialog.close();
         if (!feedActionActive) leaveClip();
         feed.removeClip(removed);
-        if (!feedActionActive) render(viewedTab);
+        if (searchView.open) renderSearch();
+        else if (!feedActionActive && dialog.open) render(viewedTab);
       }
     } catch { actionMessage.textContent = 'No se pudo conectar. Inténtalo de nuevo.'; }
     finally { managing = false; button.disabled = byId('cancelClipAction').disabled = false; endFeedAction(); }
@@ -760,7 +762,7 @@ function setupProfiles(clips, feed) {
       showProfile();
       return;
     }
-    if (!dialog.open && !authorProfile.open) feed.pause();
+    if (!dialog.open && !authorProfile.open && !searchView.open) feed.pause();
     const name = details.name || 'Usuario';
     const avatar = byId('authorAvatar');
     avatar.textContent = name.trim().charAt(0).toUpperCase() || 'U';
@@ -785,7 +787,93 @@ function setupProfiles(clips, feed) {
     if (!authorProfile.open) authorProfile.showModal();
   }
   byId('closeAuthorProfile').onclick = () => authorProfile.close();
-  authorProfile.addEventListener('close', () => { if (!dialog.open) feed.resume(); });
+  authorProfile.addEventListener('close', () => {
+    cancelThumbnails(byId('authorVideos'));
+    if (!dialog.open && !searchView.open && !viewer.open) feed.resume();
+  });
+
+  const searchView = byId('searchView'), searchInput = byId('searchInput'), searchGrid = byId('searchGrid');
+  const searchTags = byId('searchTags'), searchMore = byId('searchMore'), clearSearch = byId('clearSearch');
+  let searchList = [], searchOffset = 0, searchTimer;
+  function renderSearch() {
+    clearTimeout(searchTimer);
+    if (!searchView.open) return;
+    cancelThumbnails(searchGrid);
+    searchGrid.replaceChildren();
+    searchTags.replaceChildren();
+    const query = searchInput.value.trim();
+    clearSearch.hidden = !query;
+    searchList = feed.searchClips(query);
+    searchOffset = 0;
+    for (const match of feed.searchTags(query)) {
+      const chip = node('button', match.tag);
+      chip.type = 'button';
+      chip.onclick = () => {
+        searchInput.value = match.tag;
+        searchInput.blur();
+        renderSearch();
+      };
+      searchTags.append(chip);
+    }
+    searchTags.hidden = !searchTags.childElementCount;
+    if (!searchList.length) {
+      searchGrid.append(node('p', 'No se encontraron videos.', 'searchEmpty'));
+      searchMore.hidden = true;
+    } else moreSearch();
+    searchView.scrollTop = 0;
+  }
+  function moreSearch() {
+    const end = Math.min(searchOffset + 12, searchList.length);
+    for (; searchOffset < end; ++searchOffset) {
+      const clip = searchList[searchOffset], index = searchOffset;
+      const button = node('button', '', 'searchTile');
+      button.type = 'button';
+      const details = feed.publicDetails(clip);
+      const caption = details?.description || details?.name || '';
+      button.setAttribute('aria-label', caption ? 'Ver video: ' + caption : 'Reproducir video');
+      button.append(thumbnail(clip));
+      if (caption) button.append(node('span', caption, 'searchCaption'));
+      button.onclick = () => {
+        searchInput.blur();
+        showClip(clip, 0, '', searchList, index, 'search');
+      };
+      searchGrid.append(button);
+    }
+    searchMore.hidden = searchOffset >= searchList.length;
+  }
+  function openSearch(query = '') {
+    if (viewer.open) leaveClip();
+    if (!searchView.open) {
+      feed.pause();
+      searchView.showModal();
+    }
+    // Conservar la pausa del feed al pasar del perfil o su visor a la búsqueda.
+    if (authorProfile.open) authorProfile.close();
+    if (dialog.open) close();
+    searchInput.value = query;
+    searchInput.blur();
+    renderSearch();
+  }
+  byId('searchButton').onclick = () => openSearch();
+  byId('closeSearch').onclick = () => searchView.close();
+  searchView.addEventListener('close', () => {
+    clearTimeout(searchTimer);
+    cancelThumbnails(searchGrid);
+    searchGrid.replaceChildren();
+    if (!dialog.open && !authorProfile.open && !viewer.open) feed.resume();
+  });
+  searchInput.oninput = () => {
+    clearTimeout(searchTimer);
+    clearSearch.hidden = !searchInput.value.trim();
+    searchTimer = setTimeout(renderSearch, 120);
+  };
+  byId('searchForm').onsubmit = event => {
+    event.preventDefault();
+    searchInput.blur();
+    renderSearch();
+  };
+  clearSearch.onclick = () => { searchInput.value = ''; renderSearch(); searchInput.focus(); };
+  searchMore.onclick = moreSearch;
 
   function identity() {
     const h = historyFor(current);
@@ -1066,7 +1154,8 @@ function setupProfiles(clips, feed) {
     for (const id of Object.keys(data)) if (data[id]?.profilePending) syncProfile(id);
   });
   return {
-    isOpen: () => dialog.open || authorProfile.open || viewer.open || feedActionActive,
+    isOpen: () => dialog.open || authorProfile.open || viewer.open || searchView.open || feedActionActive,
+    openSearch,
     canManage,
     openFeedAction,
     view(clip) {
