@@ -147,7 +147,7 @@ html,body{overscroll-behavior:none}
 #filterBadge b{font-size:20px;line-height:1}
 </style>
 <link rel="stylesheet" href="assets/camara.css?v=5">
-<link rel="stylesheet" href="assets/perfil.css?v=11">
+<link rel="stylesheet" href="assets/perfil.css?v=12">
 <link rel="stylesheet" href="assets/recorte.css?v=2">
 </head>
 <body>
@@ -273,13 +273,22 @@ html,body{overscroll-behavior:none}
         <label>Nombre de usuario<input id="userName" maxlength="30" pattern="[A-Za-z0-9._]+" required autocomplete="off"></label>
         <small>Letras, números, puntos y guiones bajos.</small><button>Guardar</button>
       </form>
+      <dialog id="photoCropDialog" aria-labelledby="photoCropTitle">
+        <h2 id="photoCropTitle">Ajustar foto</h2>
+        <p>Arrastra la imagen y ajusta el zoom.</p>
+        <div id="photoCropFrame"><canvas id="photoCropCanvas" width="240" height="240" aria-label="Vista previa de la foto"></canvas></div>
+        <label for="photoCropZoom">Zoom</label>
+        <input id="photoCropZoom" type="range" min="1" max="4" step="0.01" value="1">
+        <div class="cropActions"><button type="button" id="photoCropCancel">Cancelar</button><button type="button" id="photoCropApply">Usar foto</button></div>
+      </dialog>
+      <small id="photoError" role="status" hidden></small>
       <div id="contactList" hidden></div>
       <button id="findPeople">Buscar personas</button>
     </dialog>
   </section>
   <small id="storageWarning" hidden>Sin almacenamiento disponible. Este perfil solo durará hasta que recargues.</small>
 </dialog>
-<script src="js/perfil.js?v=11"></script>
+<script src="js/perfil.js?v=12"></script>
 <script>
 (() => {
   const logo = document.querySelector('.brand img');

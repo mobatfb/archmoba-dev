@@ -412,20 +412,76 @@ function setupProfiles(clips, feed) {
   }
   byId('profilePhoto').onclick = () => byId('profileName').click();
   byId('changeProfilePhoto').onclick = () => byId('selectPhoto').click();
+  const cropDialog = byId('photoCropDialog'), cropCanvas = byId('photoCropCanvas');
+  const cropZoom = byId('photoCropZoom'), cropContext = cropCanvas.getContext('2d');
+  let cropPicture = null, cropOwner = '', cropX = 0, cropY = 0, cropDrag = null, cropGeneration = 0;
+  function releasePicture() {
+    cropGeneration++;
+    cropPicture?.close?.();
+    cropPicture = null;
+    cropDrag = null;
+  }
+  function drawCrop() {
+    if (!cropPicture) return;
+    const size = cropCanvas.width;
+    const scale = Math.max(size / cropPicture.width, size / cropPicture.height) * Number(cropZoom.value);
+    const width = cropPicture.width * scale, height = cropPicture.height * scale;
+    cropX = Math.max((size - width) / 2, Math.min((width - size) / 2, cropX));
+    cropY = Math.max((size - height) / 2, Math.min((height - size) / 2, cropY));
+    cropContext.clearRect(0, 0, size, size);
+    cropContext.drawImage(cropPicture, (size - width) / 2 + cropX, (size - height) / 2 + cropY, width, height);
+  }
+  cropCanvas.addEventListener('pointerdown', event => {
+    if (!cropPicture || !event.isPrimary || event.button !== 0) return;
+    cropDrag = { id: event.pointerId, x: event.clientX, y: event.clientY, offsetX: cropX, offsetY: cropY };
+    cropCanvas.setPointerCapture(event.pointerId);
+    event.preventDefault();
+  });
+  cropCanvas.addEventListener('pointermove', event => {
+    if (!cropDrag || cropDrag.id !== event.pointerId) return;
+    const rect = cropCanvas.getBoundingClientRect();
+    cropX = cropDrag.offsetX + (event.clientX - cropDrag.x) * cropCanvas.width / rect.width;
+    cropY = cropDrag.offsetY + (event.clientY - cropDrag.y) * cropCanvas.height / rect.height;
+    drawCrop();
+  });
+  for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+    cropCanvas.addEventListener(name, event => {
+      if (cropDrag?.id === event.pointerId) cropDrag = null;
+    });
+  }
+  cropZoom.addEventListener('input', drawCrop);
+  byId('photoCropCancel').onclick = () => cropDialog.close();
+  cropDialog.addEventListener('close', releasePicture);
+  byId('photoCropApply').onclick = () => {
+    if (!cropPicture || !cropOwner) return;
+    historyFor(cropOwner).photo = cropCanvas.toDataURL('image/jpeg', .86);
+    save();
+    if (cropOwner === current) { identity(); updateEditAvatar(); }
+    cropDialog.close();
+  };
   byId('selectPhoto').onchange = async event => {
     const file = event.target.files[0], owner = current;
     if (!file) return;
     event.target.value = '';
+    byId('photoError').hidden = true;
+    releasePicture();
+    const generation = cropGeneration;
     try {
       const picture = await createImageBitmap(file);
-      const canvas = document.createElement('canvas'), side = Math.min(picture.width,picture.height);
-      canvas.width = canvas.height = 240;
-      canvas.getContext('2d').drawImage(picture,(picture.width-side)/2,(picture.height-side)/2,side,side,0,0,240,240);
-      picture.close();
-      historyFor(owner).photo = canvas.toDataURL('image/jpeg',.86);
-      save();
-      if (owner === current) { identity(); updateEditAvatar(); }
-    } catch { section('contactList','No se pudo abrir la foto'); byId('contactList').replaceChildren(); }
+      if (generation !== cropGeneration || !sheet.open || owner !== current) {
+        picture.close();
+        return;
+      }
+      cropPicture = picture;
+      cropOwner = owner;
+      cropX = cropY = 0;
+      cropZoom.value = '1';
+      drawCrop();
+      cropDialog.showModal();
+    } catch {
+      byId('photoError').textContent = 'No se pudo abrir la foto. Elige otra imagen.';
+      byId('photoError').hidden = false;
+    }
   };
   function contacts(mode) {
     const list = byId('contactList'), h = historyFor(current);
