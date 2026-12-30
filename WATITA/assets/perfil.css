@@ -52,11 +52,11 @@
   padding:0;border:0;background:none;min-height:0;text-align:left
 }
 #profile #profileName{font-size:clamp(21px,6vw,30px);letter-spacing:-.035em;display:block;font-weight:850;overflow-wrap:anywhere;max-width:100%}
-#handle{display:block;color:#aab3b6;margin-top:2px;font-weight:550}
+#handle{display:block;overflow-wrap:anywhere;color:#aab3b6;margin-top:2px;font-weight:550}
 #profile #profilePhoto{position:relative;flex:none;border-radius:50%;margin-right:3px}
-#profile .identity .avatar{width:clamp(74px,23vw,108px);height:auto;aspect-ratio:1;overflow:hidden;font-size:29px;letter-spacing:-.05em;box-shadow:0 0 0 3px #090c0e,0 0 0 5px #baff70}
+#profile .identity .avatar{width:128px;height:128px;overflow:hidden;font-size:38px;letter-spacing:-.05em;box-shadow:0 0 0 3px #090c0e,0 0 0 5px #baff70}
 #profilePhoto img{width:100%;height:100%;object-fit:cover}
-#profile .profileStats{display:flex;gap:clamp(8px,3.5vw,30px);align-items:start;margin-top:18px}
+#profile .profileStats{display:flex;flex-wrap:wrap;gap:clamp(7px,calc(10vw - 28px),30px);align-items:start;margin-top:18px}
 #profile .profileStats>*{font:400 clamp(11px,3.1vw,14px)/1.4 system-ui;color:#aab3b6}
 #profile .profileStats b{display:block;font-size:18px;color:white;font-weight:720}
 #profileSheet{width:min(94vw,405px);max-height:85dvh;border:1px solid #ffffff24;border-radius:22px;color:white;padding:20px;background:#0d151b}
@@ -67,7 +67,14 @@
 #profileSheet form button,#profile #findPeople{width:100%;margin:8px 0;color:#baff70}
 #contactList div{display:flex;align-items:center;justify-content:space-between;padding:8px 0;gap:5px;overflow-wrap:anywhere}
 #contactList button{flex:none}
-@media(max-width:355px){#profile .profileStats{gap:7px}#profile .identity{padding-inline:10px}#profile .identity .avatar{width:68px}}
+@media(max-width:359px){
+  #profile .identity{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:1fr 1fr auto;gap:0 12px;padding-inline:12px}
+  #profile .details{display:contents}
+  #profile #profileName{align-self:end}
+  #profile #handle{align-self:start}
+  #profile #profilePhoto{grid-column:2;grid-row:1/3}
+  #profile .profileStats{grid-column:1/-1;justify-content:space-around}
+}
 #profile nav{position:sticky;top:var(--bar);z-index:2;gap:0;background:#090c0e;border-bottom:1px solid #ffffff20}
 #profile nav button{
   flex:1;display:grid;place-items:center;gap:4px;border:none;border-radius:0;
@@ -146,7 +153,8 @@
 #authorProfile header button{display:grid;place-items:center;flex:none;padding:0;width:44px;height:44px;border:0;background:transparent;color:#fff}
 #authorProfile header strong{font-size:17px}
 #authorProfile .authorIdentity{display:flex;align-items:center;gap:18px;padding:24px 18px}
-#authorAvatar{display:grid;place-items:center;flex:none;width:82px;height:82px;overflow:hidden;border-radius:50%;background:#baff70;color:#102218;font-size:30px;font-weight:800}
+#authorProfile .authorIdentity>div:last-child{min-width:0;overflow-wrap:anywhere}
+#authorAvatar{display:grid;place-items:center;flex:none;width:128px;height:128px;overflow:hidden;border-radius:50%;background:#baff70;color:#102218;font-size:38px;font-weight:800}
 #authorAvatar img{width:100%;height:100%;object-fit:cover}
 #authorName{margin:0;font-size:24px;overflow-wrap:anywhere}
 #authorCount{color:#aab3b6}

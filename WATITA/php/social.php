@@ -125,15 +125,15 @@ function socialSnapshot(array $s, string $actor, array &$details = []): array {
     ];
 }
 
-// La foto grande se solicita al abrir un perfil, sin repetirla en cada video o comentario.
+// La foto del perfil se guarda a 128 px con calidad alta, separada de la copia ligera.
 function storeProfilePortrait(string $actor, array $file): string {
     $tmp = $file['tmp_name'] ?? null;
     if (!socialId($actor) || ($file['error'] ?? null) !== UPLOAD_ERR_OK || !is_string($tmp)
-        || !is_uploaded_file($tmp) || filesize($tmp) > 512 * 1024)
+        || !is_uploaded_file($tmp) || filesize($tmp) > 96 * 1024)
         respond(400, ['error'=>'No se pudo recibir la foto de perfil.']);
     $size = @getimagesize($tmp);
-    if (!$size || $size[2] !== IMAGETYPE_JPEG || $size[0] !== 512 || $size[1] !== 512)
-        respond(400, ['error'=>'Foto de perfil inválida.']);
+    if (!$size || $size[2] !== IMAGETYPE_JPEG || $size[0] !== 128 || $size[1] !== 128)
+        respond(400, ['error'=>'La foto de perfil debe medir 128 × 128 píxeles. Actualiza la página e inténtalo de nuevo.']);
 
     if (is_link(MEDIA_DIR) || (!is_dir(MEDIA_DIR) && !@mkdir(MEDIA_DIR, 0755) && !is_dir(MEDIA_DIR))
         || !protectMediaMetadata())

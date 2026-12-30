@@ -1066,12 +1066,16 @@ function setupProfiles(clips, feed) {
     }
     return h.publicId;
   }
-  function photoThumbnail(source) {
+  // Mantener la vista de recorte a alta resolución y reducir una sola vez al guardar.
+  function profilePhotoCanvas(source) {
     const canvas = document.createElement('canvas');
     canvas.width = canvas.height = 128;
     const context = canvas.getContext('2d');
     context.imageSmoothingQuality = 'high';
-    context.drawImage(source, 0, 0, 128, 128);
+    context.drawImage(source, 0, 0, canvas.width, canvas.height);
+    return canvas;
+  }
+  function photoThumbnail(canvas) {
     const jpeg = canvas.toDataURL('image/jpeg', .88);
     return jpeg.length <= 30000 ? jpeg : canvas.toDataURL('image/jpeg', .72);
   }
@@ -1104,7 +1108,7 @@ function setupProfiles(clips, feed) {
       const image = new Image();
       image.src = source;
       await image.decode();
-      return { name, photo:photoThumbnail(image), authorId };
+      return { name, photo:photoThumbnail(profilePhotoCanvas(image)), authorId };
     } catch { return { name, photo: '', authorId }; }
   }
 
@@ -1374,8 +1378,9 @@ function setupProfiles(clips, feed) {
     cropApply.disabled = cropZoom.disabled = true;
     cropApply.textContent = 'Guardando…';
     try {
-      const photo = photoThumbnail(cropCanvas);
-      const portrait = await new Promise(resolve => cropCanvas.toBlob(resolve, 'image/jpeg', .92));
+      const canvas = profilePhotoCanvas(cropCanvas);
+      const photo = photoThumbnail(canvas);
+      const portrait = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', .95));
       if (!portrait) throw Error('No se pudo preparar la foto.');
       if (generation !== cropGeneration || current !== owner || !cropDialog.open) return;
       await registerSocialProfile({photo, portrait});
