@@ -1,33 +1,65 @@
 // Simulador de WATITA. Los perfiles y su historial pertenecen a este navegador.
 function setupProfiles(clips, feed) {
   const byId = id => document.getElementById(id);
-  const people = {
+  // Los nombres antiguos solo se conservan para recuperar datos locales de la demo anterior.
+  const legacyPeople = {
     bryan: ['Bryan Paredes','bryan.paredes','BP','gmail.com'],
     sol: ['Sol Andrade','sol.andrade','SA','example.com'],
     nico: ['Nico Rivera','nico.rivera','NR','example.com'],
     ana: ['Ana Vega','ana.vega','AV','example.com']
   };
+  const people = { ...legacyPeople };
   const dialog = byId('profile'), account = byId('account'), title = byId('profileTitle');
   const pages = [byId('signIn'), byId('accounts'), byId('myProfile')];
   const items = byId('profileItems'), tabs = [...dialog.querySelectorAll('nav button')];
   const key = 'watita.demo.profiles.v1';
-  let current = '', data = {}, timer, pending, preview, resumePreview;
+  let current = '', legacyCurrent = '', data = {}, timer, pending, preview, resumePreview;
   const valid = id => Object.prototype.hasOwnProperty.call(people, id);
+  const accountId = id => typeof id === 'string' && /^[a-f0-9]{32}$/.test(id);
   try {
     const saved = JSON.parse(localStorage.getItem(key));
-    if (saved && valid(saved.current)) current = saved.current;
-    for (const id of Object.keys(people)) {
-      const record = saved?.data?.[id];
-      if (Array.isArray(record?.videos) && Array.isArray(record?.favorites) && Array.isArray(record?.events)) data[id] = record;
+    for (const [id, profile] of Object.entries(saved?.people || {})) {
+      if (accountId(id) && Array.isArray(profile) && profile.length === 4 && profile.every(value => typeof value === 'string')) people[id] = profile;
+    }
+    if (Object.prototype.hasOwnProperty.call(legacyPeople, saved?.legacyCurrent || saved?.current))
+      legacyCurrent = saved.legacyCurrent || saved.current;
+    for (const [id, record] of Object.entries(saved?.data || {})) {
+      if ((valid(id) || accountId(id)) && Array.isArray(record?.videos) && Array.isArray(record?.favorites) && Array.isArray(record?.events)) data[id] = record;
     }
   } catch { byId('storageWarning').hidden = false; }
+  function registerAccount(account) {
+    if (!account || !accountId(account.id) || typeof account.email !== 'string' || typeof account.username !== 'string') return false;
+    const id = account.id, name = account.name || account.username || 'Usuario';
+    const initials = name.trim().split(/\s+/).map(part => part.charAt(0)).join('').slice(0,2).toUpperCase() || 'U';
+    people[id] = [name, account.username, initials, account.email.split('@')[1] || ''];
+    // Transferir el perfil anterior de este navegador una sola vez.
+    const matching = Object.keys(legacyPeople).find(old => {
+      const [, alias, , domain] = legacyPeople[old];
+      return alias + '@' + domain === account.email && data[old];
+    });
+    const previous = matching || legacyCurrent;
+    if (!data[id] && previous && data[previous]) {
+      data[id] = data[previous];
+      data[id].name ||= legacyPeople[previous][0];
+      delete data[previous];
+      for (const record of Object.values(data)) {
+        for (const event of record.events) if (event.actor === previous) event.actor = id;
+        if (Array.isArray(record.following)) record.following = record.following.map(value => value === previous ? id : value);
+      }
+    }
+    legacyCurrent = '';
+    current = id;
+    save();
+    return true;
+  }
+  registerAccount(feed.initialAccount);
   function historyFor(id) {
     return data[id] ||= { videos: [], favorites: [], events: [] };
   }
   function save() {
     clearTimeout(timer);
     timer = null;
-    try { localStorage.setItem(key, JSON.stringify({ current, data })); }
+    try { localStorage.setItem(key, JSON.stringify({ current, legacyCurrent, people, data })); }
     catch { byId('storageWarning').hidden = false; }
   }
   function flush() { if (timer) save(); }
@@ -85,6 +117,7 @@ function setupProfiles(clips, feed) {
   function close(author) {
     if (!dialog.open) return;
     dialog.close();
+    ++otpGeneration;
     clearTiles();
     if (pending) {
       const done = pending;
@@ -95,9 +128,10 @@ function setupProfiles(clips, feed) {
     } else feed.resume();
   }
   function enter() {
-    byId('loginReason').textContent = pending ? 'Elige un perfil para publicar esta toma.' :
-      'Guarda tus videos, favoritos y actividad en este dispositivo.';
-    page(0, 'Tu universo te espera');
+    byId('loginReason').textContent = pending ? 'Ingresa con tu correo para continuar.' :
+      'Accede con tu correo electrónico y un código.';
+    resetOtp();
+    page(0, 'Iniciar sesión');
   }
   function node(tag, label, cls) {
     const el = document.createElement(tag);
@@ -229,7 +263,7 @@ function setupProfiles(clips, feed) {
     more();
   }
   const sheet = byId('profileSheet');
-  const nameOf = id => data[id]?.name || people[id][0];
+  const nameOf = id => data[id]?.name || people[id]?.[0] || 'Usuario';
   const viewer = byId('clipPreview'), movie = viewer.querySelector('video');
   const notice = viewer.querySelector(':scope > p');
   let viewedClip = '', viewedTab = 0, previewList = [], previewIndex = 0, previewName = '', previewGeneration = 0;
@@ -610,7 +644,7 @@ function setupProfiles(clips, feed) {
       else endFeedAction();
     };
     enter();
-    byId('loginReason').textContent = 'Elige un perfil para comentar.';
+    byId('loginReason').textContent = 'Ingresa con tu correo para comentar.';
   };
   commentForm.onsubmit = async event => {
     event.preventDefault();
@@ -902,19 +936,99 @@ function setupProfiles(clips, feed) {
   byId('following').onclick = () => contacts('Siguiendo');
   byId('followers').onclick = () => contacts('Seguidores');
   byId('findPeople').onclick = () => contacts('Personas de prueba');
-  for (const [id, [name, alias, initials, domain]] of Object.entries(people)) {
-    const button = node('button'), label = node('span', name);
-    label.append(node('small', alias + '@' + domain));
-    button.append(node('b', initials, 'avatar'), label, node('span','›'));
-    button.onclick = () => {
-      current = id;
-      save();
-      icon();
-      if (pending) close(id);
-      else showProfile();
-    };
-    pages[1].append(button);
+  const otpEmailForm = byId('otpEmailForm'), otpCodeForm = byId('otpCodeForm');
+  const otpEmail = byId('otpEmail'), otpCode = byId('otpCode'), otpStatus = byId('otpStatus');
+  let otpAddress = '', otpExpires = 0, otpResendAt = 0, otpBusy = false, otpGeneration = 0;
+  function otpMessage(message) {
+    otpStatus.textContent = message;
+    otpStatus.hidden = !message;
   }
+  function updateOtpClock() {
+    const now = Math.floor(Date.now() / 1000);
+    const remaining = Math.max(0, otpExpires - now), resend = Math.max(0, otpResendAt - now);
+    byId('otpRemaining').textContent = otpExpires ? (remaining ? 'Vence en ' + Math.floor(remaining / 60) + ':' + String(remaining % 60).padStart(2,'0') : 'Código vencido') : '';
+    byId('otpResend').textContent = resend ? 'Nuevo código (' + resend + ' s)' : 'Nuevo código';
+    byId('otpResend').disabled = otpBusy || resend > 0;
+    byId('otpVerify').disabled = otpBusy || remaining === 0;
+    byId('otpSend').disabled = otpBusy;
+    byId('otpChangeEmail').disabled = otpBusy;
+  }
+  function resetOtp() {
+    ++otpGeneration;
+    otpAddress = '';
+    otpExpires = otpResendAt = 0;
+    otpEmailForm.hidden = false;
+    otpCodeForm.hidden = true;
+    otpCode.value = '';
+    byId('otpDemoCode').textContent = '';
+    otpMessage('');
+    updateOtpClock();
+  }
+  async function authRequest(action, options = {}) {
+    const body = new FormData();
+    for (const [key, value] of Object.entries({ action, ...options })) body.append(key,value);
+    const response = await fetch('index.php', { method:'POST', credentials:'same-origin',
+      headers:{ 'X-Watita-Token':feed.token, 'Accept':'application/json' }, body });
+    const result = await response.json();
+    if (!response.ok || !result.ok) {
+      const error = Error(result.error || 'No se pudo completar el acceso.');
+      error.details = result;
+      throw error;
+    }
+    return result;
+  }
+  function showOtpError(error) {
+    let message = error.message || 'No se pudo conectar.';
+    if (error.details?.locked_until) message += ' Hasta ' + new Date(error.details.locked_until * 1000).toLocaleTimeString('es-EC', {hour:'2-digit',minute:'2-digit'}) + '.';
+    if (error.details?.resend_at) otpResendAt = error.details.resend_at;
+    otpMessage(message);
+  }
+  async function sendOtp(email) {
+    if (otpBusy) return;
+    const generation = otpGeneration;
+    otpBusy = true;
+    updateOtpClock();
+    otpMessage('');
+    try {
+      const result = await authRequest('otp_send', {email});
+      if (generation !== otpGeneration || !dialog.open) return;
+      otpAddress = email;
+      otpExpires = result.expires_at;
+      otpResendAt = result.resend_at;
+      byId('otpAddress').textContent = email;
+      byId('otpDemoCode').textContent = result.demo_code;
+      otpEmailForm.hidden = true;
+      otpCodeForm.hidden = false;
+      otpCode.value = '';
+      otpCode.focus();
+    } catch (error) { if (generation === otpGeneration) showOtpError(error); }
+    finally { otpBusy = false; updateOtpClock(); }
+  }
+  otpEmailForm.onsubmit = event => {
+    event.preventDefault();
+    sendOtp(otpEmail.value.trim().toLowerCase());
+  };
+  byId('otpResend').onclick = () => sendOtp(otpAddress);
+  byId('otpChangeEmail').onclick = () => { resetOtp(); otpEmail.focus(); };
+  otpCodeForm.onsubmit = async event => {
+    event.preventDefault();
+    if (otpBusy || !/^[0-9]{6}$/.test(otpCode.value)) return;
+    const generation = otpGeneration;
+    otpBusy = true;
+    updateOtpClock();
+    otpMessage('');
+    try {
+      const result = await authRequest('otp_verify', {email:otpAddress, code:otpCode.value});
+      if (!registerAccount(result.account)) throw Error('No se pudo recuperar el perfil.');
+      icon();
+      feed.refreshPublisher();
+      if (generation === otpGeneration && dialog.open) {
+        if (pending) close(current); else showProfile();
+      }
+    } catch (error) { if (generation === otpGeneration) showOtpError(error); }
+    finally { otpBusy = false; updateOtpClock(); }
+  };
+  setInterval(() => { if (dialog.open && !otpCodeForm.hidden) updateOtpClock(); }, 1000);
   tabs.forEach((btn, i) => btn.onclick = () => {
     const position = Math.max(0, tabs[0].parentElement.getBoundingClientRect().top -
       dialog.querySelector('header').getBoundingClientRect().bottom);
@@ -927,8 +1041,19 @@ function setupProfiles(clips, feed) {
     if (current) showProfile();
     else enter();
   };
-  byId('chooseAccount').onclick = () => page(1, pending && !commentsLoginPending ? 'Publicar como…' : 'Elige una cuenta');
-  byId('logout').onclick = () => { current = ''; save(); icon(); close(); };
+  byId('logout').onclick = async () => {
+    const button = byId('logout');
+    if (button.disabled) return;
+    button.disabled = true;
+    try {
+      await authRequest('otp_logout');
+      current = '';
+      save();
+      icon();
+      close();
+    } catch (error) { feed.toast(error.message || 'No se pudo cerrar sesión.'); }
+    finally { button.disabled = false; }
+  };
   byId('closeProfile').onclick = () => close();
   dialog.addEventListener('cancel', e => { e.preventDefault(); close(); });
   dialog.onclick = e => {

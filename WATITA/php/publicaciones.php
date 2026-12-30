@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace Watita;
 
+require_once __DIR__ . '/auth.php';
+
 // Esta carpeta de datos queda fuera del código administrado por update.php.
 const MEDIA_DIR = __DIR__ . '/../uploads';
 const CLIP_LIMIT = 16 * 1024 * 1024;
@@ -456,11 +458,17 @@ function prepareFeed(): array {
     }
     if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
         if (!$token) respond(503, ['error' => 'No se pudo abrir la sesión de publicación en el hosting.']);
+        if (in_array($_POST['action'] ?? '', ['otp_send','otp_verify','otp_logout'], true)) otpRequest($token, $_POST['action']);
         if (($_POST['action'] ?? '') === 'comments') comments($token, false);
-        if (($_POST['action'] ?? '') === 'comment') comments($token, true);
+        if (($_POST['action'] ?? '') === 'comment') {
+            if (!demoAccount()) respond(401, ['error' => 'Ingresa con tu correo y código.']);
+            comments($token, true);
+        }
         if (isset($_POST['action'])) manage($token);
+        if (!demoAccount()) respond(401, ['error' => 'Ingresa con tu correo y código.']);
         publish($token);
     }
+    $account = $token ? demoAccount() : null;
     if ($token) session_write_close();
     $lockPath = MEDIA_DIR . '/index.html';
     $lock = is_dir(MEDIA_DIR) && !is_link(MEDIA_DIR) && !is_link($lockPath) ? @fopen($lockPath, 'c') : false;
@@ -480,5 +488,5 @@ function prepareFeed(): array {
     }
     if ($locked) flock($lock, LOCK_UN);
     if ($lock) fclose($lock);
-    return [$token, $clips, $descriptions, $hashtags, $commentCounts];
+    return [$token, $clips, $descriptions, $hashtags, $commentCounts, $account];
 }

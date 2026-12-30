@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__ . '/php/publicaciones.php';
-[$publishToken, $published, $descriptions, $hashtags, $commentCounts] = Watita\prepareFeed();
+[$publishToken, $published, $descriptions, $hashtags, $commentCounts, $demoAccount] = Watita\prepareFeed();
 ?>
 <!doctype html>
 <html lang="es">
@@ -147,7 +147,7 @@ html,body{overscroll-behavior:none}
 #filterBadge b{font-size:20px;line-height:1}
 </style>
 <link rel="stylesheet" href="assets/camara.css?v=5">
-<link rel="stylesheet" href="assets/perfil.css?v=22">
+<link rel="stylesheet" href="assets/perfil.css?v=23">
 <link rel="stylesheet" href="assets/recorte.css?v=3">
 </head>
 <body>
@@ -270,8 +270,24 @@ html,body{overscroll-behavior:none}
   <section id="signIn" hidden>
     <img src="assets/watita.webp" alt="" width="90" height="90">
     <p id="loginReason"></p>
-    <button id="chooseAccount"><img src="assets/google.png" width="21" height="21" alt="">Continuar con Google</button>
-    <p class="sub">Acceso simulado con cuentas de prueba.<br>No se utiliza tu cuenta real de Google.</p>
+    <form id="otpEmailForm">
+      <label for="otpEmail">Correo electrónico</label>
+      <input id="otpEmail" type="email" autocomplete="email" placeholder="tu@correo.com" maxlength="254" required>
+      <button type="submit" id="otpSend">Generar código</button>
+    </form>
+    <form id="otpCodeForm" hidden>
+      <span id="otpAddress"></span>
+      <div id="otpDemoCode" aria-live="polite"></div>
+      <small>Código de demostración</small>
+      <label for="otpCode">Código de 6 dígitos</label>
+      <input id="otpCode" type="text" autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="000000" required>
+      <small id="otpRemaining"></small>
+      <button type="submit" id="otpVerify">Ingresar</button>
+      <button type="button" id="otpResend">Nuevo código</button>
+      <button type="button" id="otpChangeEmail">Cambiar correo</button>
+    </form>
+    <p id="otpStatus" role="status" hidden></p>
+    <p class="sub">Modo demo: el código se muestra aquí, no se envía por correo.</p>
   </section>
   <section id="accounts" hidden></section>
   <section id="myProfile" hidden>
@@ -315,7 +331,7 @@ html,body{overscroll-behavior:none}
   </section>
   <small id="storageWarning" hidden>Sin almacenamiento disponible. Este perfil solo durará hasta que recargues.</small>
 </dialog>
-<script src="js/perfil.js?v=21"></script>
+<script src="js/perfil.js?v=22"></script>
 <script>
 (() => {
   const logo = document.querySelector('.brand img');
@@ -592,7 +608,8 @@ html,body{overscroll-behavior:none}
   let current = 0, failed = 0, cameraActive = false;
   let heldBy = null, resumeOnReturn = false;
   let profileOpen = false, resumeFeed = false;
-  const profiles = setupProfiles(clips, { 
+  const profiles = setupProfiles(clips, {
+    initialAccount: <?= json_encode($demoAccount, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
     refreshActions: () => refreshFeedActions(clips[current]),
     updateCommentCount(clip, count) {
       commentCounts[clip] = count;
