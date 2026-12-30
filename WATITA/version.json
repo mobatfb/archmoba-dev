@@ -3,9 +3,9 @@
   "repository": "mobatfb/archmoba-dev",
   "branch": "main",
   "prefix": "WATITA/",
-  "sha": "b10a39f80126a1084fc90f18d3dc70eaffe9f058",
-  "message": "WATITA: priorizar reproducción automática del visor y recuperar arranque",
-  "timestamp": "2026-12-30T06:15:49Z",
+  "sha": "bd4dde559bccba8d1de9099e6ad10a21f3c10f57",
+  "message": "WATITA: navegación circular de vídeos en perfiles y búsqueda",
+  "timestamp": "2026-12-30T06:21:20Z",
   "count": 33,
   "tree": [
     {
@@ -75,8 +75,8 @@
       "path": "WATITA/index.php",
       "mode": "100644",
       "type": "blob",
-      "sha": "bf794c8887ce886dbb9ef29854a302d88e70f213",
-      "sha256": "28ef5b3a1d29e29ae1f2352a7939a445a83c07648c78e00fd1f69fad9dd47eff"
+      "sha": "fe36654bc4b71519cc6f989a9011d4b6f498e841",
+      "sha256": "446371e7a04e9c7ad94841acf8ba4e116165cf687ccea88dbb166dede4669c11"
     },
     {
       "path": "WATITA/js/camara.js",
@@ -117,8 +117,8 @@
       "path": "WATITA/js/perfil.js",
       "mode": "100644",
       "type": "blob",
-      "sha": "5defc2cc6a5ebc95c7df65e6dd95ed68e3be05dd",
-      "sha256": "aadee49a6e8a89d15565a7dc424126821f9f9dce6e5f71b384c74d03e88259c9"
+      "sha": "bcac7c3492fc6cb53260a26c6c6d4b12a5c4be8d",
+      "sha256": "2293288242f38b3e6b783d802740f374081f4ddbe1626e7c560a57e8948f75a8"
     },
     {
       "path": "WATITA/js/recorte.js",
