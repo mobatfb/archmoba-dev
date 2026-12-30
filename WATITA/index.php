@@ -199,7 +199,7 @@ html,body{overscroll-behavior:none}
   <span id="lastSeconds" aria-hidden="true" hidden></span>
   <div id="cameraNotice" role="status" hidden></div>
   <button id="cameraRetry" type="button" hidden>Reintentar</button>
-  <textarea id="takeDescription" maxlength="100" rows="2" aria-label="Descripción opcional" aria-describedby="descriptionCount" placeholder="Añade una descripción (máx. 100 caracteres)"></textarea>
+  <textarea id="takeDescription" maxlength="100" rows="2" aria-label="Descripción opcional" aria-describedby="descriptionCount" placeholder="Añade descripción"></textarea>
   <span id="descriptionCount" aria-label="Caracteres usados" hidden>0/100</span>
   <div id="takeActions" hidden>
     <button id="newTake" type="button">Repetir</button>
