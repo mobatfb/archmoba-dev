@@ -6,7 +6,6 @@ Red social experimental de videos breves. La APK Android abre el cliente web pub
 - Publicaciones: descripción de hasta 100 caracteres y cinco hashtags, miniatura, metadatos y comentarios en hosting.
 - Descubrimiento: inicio único automático que pondera hashtags de los likes y conserva aleatoriedad; búsqueda de videos, usuarios y hashtags populares; recuperación del último video.
 - Interacciones: seguidores, respuestas a comentarios, favoritos, notificaciones dentro de la aplicación, likes acumulativos guardados en el servidor. Los contadores locales históricos no se importan.
-- Bloqueos: filtran perfiles y publicaciones dentro de WATITA; un bloqueo no revoca enlaces directos de archivos públicos.
 - Moderación: denuncias y cuarentena reversible de publicaciones mediante admin.php, separado del acceso demo. Configurar WATITA_ADMIN_PASSWORD_HASH en el entorno privado de PHP con un hash de password_hash de una contraseña administrativa robusta. Sin ese valor, el panel está deshabilitado. No guardar credenciales en GitHub.
 - Autenticación OTP de demostración: no verifica la propiedad del correo. No usar esta demo en producción. Las claves de gestión de publicaciones antiguas se conservan en el navegador; al sincronizar el perfil se vincula el identificador público con la cuenta.
 - Los datos sociales se guardan en un JSON privado protegido por bloqueo y escritura atómica. Es una solución para etapa de pruebas; para crecimiento conviene una base de datos indexada y notificaciones push.

@@ -9,7 +9,7 @@ function socialStore(callable $fn,bool $write=false): mixed {
     try{
         $s=is_file($path)?json_decode((string)file_get_contents($path),true):[];
         if(!is_array($s))respond(503,['error'=>'Datos sociales no disponibles.']);
-        $s+=['profiles'=>[],'follow'=>[],'blocks'=>[],'likes'=>[],'notices'=>[],'reports'=>[],'hidden'=>[],'batches'=>[],'interests'=>[],'last'=>[]];
+        $s+=['profiles'=>[],'follow'=>[],'likes'=>[],'notices'=>[],'reports'=>[],'hidden'=>[],'batches'=>[],'interests'=>[],'last'=>[]];
         $result=$fn($s);if($write)writeOtpState($path,$s);return $result;
     }finally{flock($lock,LOCK_UN);fclose($lock);}
 }
@@ -17,10 +17,9 @@ function socialId($id):bool{return is_string($id)&&preg_match('/\A[a-f0-9]{32}\z
 function socialClip($clip):bool{
     return is_string($clip)&&(in_array($clip,DEMO_CLIPS,true)||preg_match('~\Auploads/[a-f0-9]{64}\.(mp4|webm)\z~',$clip))&&!is_link(dirname(__DIR__).'/'.$clip)&&is_file(dirname(__DIR__).'/'.$clip);
 }
-function socialBlocked(array $s,string $a,string $b):bool{return $a!==''&&$b!==''&&(isset($s['blocks'][$a][$b])||isset($s['blocks'][$b][$a]));}
-function socialPermits(array $s,string $clip,string $actor):bool{return !isset($s['hidden'][$clip])&&!socialBlocked($s,$actor,detailsFor($clip)['authorId']??'');}
+function socialPermits(array $s,string $clip,string $actor):bool{return !isset($s['hidden'][$clip]);}
 function socialNotify(array &$s,string $target,string $actor,string $kind,string $clip='',int $count=1):void{
-    if(!socialId($target)||$target===$actor||socialBlocked($s,$actor,$target))return;
+    if(!socialId($target)||$target===$actor)return;
     $n=&$s['notices'][$target];if(!is_array($n))$n=[];
     if($kind==='like'&&isset($n[0])&&!$n[0]['read']&&$n[0]['actor']===$actor&&$n[0]['clip']===$clip&&$n[0]['kind']===$kind){$n[0]['count']+=$count;$n[0]['time']=time();}
     else array_unshift($n,['id'=>bin2hex(random_bytes(12)),'actor'=>$actor,'kind'=>$kind,'clip'=>$clip,'count'=>$count,'time'=>time(),'read'=>false]);
@@ -32,15 +31,15 @@ function socialCommentNotice(string $clip,string $actor,string $replyOwner):void
 function socialSnapshot(array $s,string $actor):array{
     $profiles=$s['profiles'];$hidden=array_keys($s['hidden']);
     foreach(listing() as $clip){$d=detailsFor($clip);$id=$d['authorId'];
-        if(isset($s['hidden'][$clip])||socialBlocked($s,$actor,$id)){$hidden[]=$clip;continue;}
+        if(isset($s['hidden'][$clip])){$hidden[]=$clip;continue;}
         if(socialId($id)&&!isset($profiles[$id]))$profiles[$id]=['name'=>$d['name'],'username'=>'','photo'=>$d['photo']];
     }
     $followers=[];foreach($s['follow'] as $id=>$list)if(isset($list[$actor]))$followers[]=(string)$id;
-    $counts=[];foreach($profiles as $id=>$profile){if(socialBlocked($s,$actor,(string)$id)){unset($profiles[$id]);continue;}
+    $counts=[];foreach($profiles as $id=>$profile){
         $n=0;foreach($s['follow'] as $list)if(isset($list[$id]))++$n;$counts[$id]=['following'=>count($s['follow'][$id]??[]),'followers'=>$n];}
     $likes=[];$favorites=[];foreach($s['likes'] as $clip=>$list){$likes[$clip]=array_sum($list);if(($list[$actor]??0)>0&&!in_array($clip,$hidden,true))$favorites[]=$clip;}
-    $notices=array_values(array_filter($s['notices'][$actor]??[],static fn($n)=>!socialBlocked($s,$actor,$n['actor'])&&!in_array($n['clip'],$hidden,true)));
-    return ['profiles'=>(object)$profiles,'counts'=>(object)$counts,'following'=>array_keys($s['follow'][$actor]??[]),'followers'=>$followers,'blocked'=>array_keys($s['blocks'][$actor]??[]),'hidden'=>array_values(array_unique($hidden)),'likes'=>(object)$likes,'favorites'=>$favorites,'notifications'=>$notices,'interests'=>(object)($s['interests'][$actor]??[]),'last'=>$s['last'][$actor]??''];
+    $notices=array_values(array_filter($s['notices'][$actor]??[],static fn($n)=>!in_array($n['clip'],$hidden,true)));
+    return ['profiles'=>(object)$profiles,'counts'=>(object)$counts,'following'=>array_keys($s['follow'][$actor]??[]),'followers'=>$followers,'hidden'=>array_values(array_unique($hidden)),'likes'=>(object)$likes,'favorites'=>$favorites,'notifications'=>$notices,'interests'=>(object)($s['interests'][$actor]??[]),'last'=>$s['last'][$actor]??''];
 }
 function socialRequest(string $token,string $action):never{
     if(!$token||!hash_equals($token,$_SERVER['HTTP_X_WATITA_TOKEN']??''))respond(403,['error'=>'Actualiza la página.']);
@@ -51,15 +50,11 @@ function socialRequest(string $token,string $action):never{
     $result=socialStore(static function(&$s)use($actor,$account,$action){
         $s['profiles'][$actor]??=['name'=>$account['name'],'username'=>$account['username'],'photo'=>''];
         $clip=$_POST['clip']??'';$target=$_POST['target']??'';
-        if(in_array($action,['social_follow','social_block','social_unblock'],true)){
+        if($action==='social_follow'){
             if(!socialId($target)||$target===$actor)respond(400,['error'=>'Usuario inválido.']);
             $available=socialSnapshot($s,$actor)['profiles'];
-            if(!isset($available->{$target})&&!isset($s['blocks'][$actor][$target]))respond(404,['error'=>'Usuario no disponible.']);
-            if($action==='social_follow'){
-                if(socialBlocked($s,$actor,$target))respond(403,['error'=>'Usuario bloqueado.']);
-                if(isset($s['follow'][$actor][$target]))unset($s['follow'][$actor][$target]);else{$s['follow'][$actor][$target]=true;socialNotify($s,$target,$actor,'follow');}
-            }elseif($action==='social_block'){$s['blocks'][$actor][$target]=true;unset($s['follow'][$actor][$target],$s['follow'][$target][$actor]);}
-            else unset($s['blocks'][$actor][$target]);
+            if(!isset($available->{$target}))respond(404,['error'=>'Usuario no disponible.']);
+            if(isset($s['follow'][$actor][$target]))unset($s['follow'][$actor][$target]);else{$s['follow'][$actor][$target]=true;socialNotify($s,$target,$actor,'follow');}
         }elseif($action==='social_profile'){
             $name=$_POST['name']??'';$username=$_POST['username']??'';$photo=$_POST['photo']??'';
             if(!is_string($name)||trim($name)===''||strlen($name)>120||!preg_match('//u',$name)||!is_string($username)||!preg_match('/\A[A-Za-z0-9._-]{1,30}\z/',$username)||!is_string($photo)||strlen($photo)>30000)respond(400,['error'=>'Perfil inválido.']);

@@ -16,7 +16,7 @@ define('WATITA_VIEW', true);
 <link rel="stylesheet" href="assets/camara.css?v=5">
 <link rel="stylesheet" href="assets/perfil.css?v=29">
 <link rel="stylesheet" href="assets/recorte.css?v=3">
-<link rel="stylesheet" href="assets/social.css?v=1">
+<link rel="stylesheet" href="assets/social.css?v=2">
 </head>
 <body>
 <?php
@@ -31,8 +31,8 @@ require __DIR__ . '/paneles/datos.php';
 ?>
 <script src="js/visualizaciones.js?v=1"></script>
 <script src="js/transiciones.js?v=3"></script>
-<script src="js/social.js?v=1"></script>
-<script src="js/perfil.js?v=34"></script>
+<script src="js/social.js?v=2"></script>
+<script src="js/perfil.js?v=35"></script>
 <script src="js/inicio.js?v=7"></script>
 </body>
 </html>

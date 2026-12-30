@@ -1076,10 +1076,9 @@ function setupProfiles(clips, feed) {
     byId('authorName').textContent = name;
     const list=clip?feed.authorClips(clip):clips.filter(item=>feed.publicDetails(item)?.authorId===authorId&&!social.state.hidden?.includes(item)),grid=byId('authorVideos');
     byId('authorHandle').textContent=details.username?'@'+details.username:'';
-    byId('authorFollow').hidden=byId('authorBlock').hidden=!authorId||authorId===current;
+    byId('authorFollow').hidden=!authorId||authorId===current;
     const refresh=()=>{const c=social.state.counts?.[authorId]||{};byId('authorSocialStats').textContent=(c.followers||0)+' seguidores · '+(c.following||0)+' siguiendo';byId('authorFollow').textContent=social.state.following?.includes(authorId)?'Dejar de seguir':'Seguir';};
     refresh();byId('authorFollow').onclick=async()=>{if(!await loginForSocial('Inicia sesión para seguir usuarios.'))return;try{await social.request('social_follow',{target:authorId});refresh();}catch(error){feed.toast(error.message);}};
-    byId('authorBlock').onclick=async()=>{if(!await loginForSocial('Inicia sesión para bloquear usuarios.')||!confirm('¿Bloquear a este usuario?'))return;try{await social.request('social_block',{target:authorId});location.reload();}catch(error){feed.toast(error.message);}};
     byId('authorCount').textContent = list.length + (list.length === 1 ? ' video' : ' videos');
     grid.replaceChildren();
     for (const [index, item] of list.entries()) {
@@ -1313,15 +1312,15 @@ function setupProfiles(clips, feed) {
   };
   function contacts(mode){
     const list=byId('contactList');list.replaceChildren();
-    const ids=mode==='Siguiendo'?social.state.following:mode==='Seguidores'?social.state.followers:mode==='Bloqueados'?social.state.blocked:Object.keys(social.state.profiles||{});
+    const ids=mode==='Siguiendo'?social.state.following:mode==='Seguidores'?social.state.followers:Object.keys(social.state.profiles||{});
     for(const id of ids||[]){if(id===current)continue;const person=social.state.profiles?.[id],following=social.state.following?.includes(id);
-      const row=node('div'),name=node('button',person?.name||'Usuario bloqueado'),action=node('button',mode==='Bloqueados'?'Desbloquear':following?'Dejar de seguir':'Seguir');
+      const row=node('div'),name=node('button',person?.name||'Usuario'),action=node('button',following?'Dejar de seguir':'Seguir');
       if(person)name.onclick=()=>{sheet.close();close();openAuthor('',id);};
-      action.onclick=async()=>{try{await social.request(mode==='Bloqueados'?'social_unblock':'social_follow',{target:id});identity();contacts(mode);}catch(error){feed.toast(error.message);}};
+      action.onclick=async()=>{try{await social.request('social_follow',{target:id});identity();contacts(mode);}catch(error){feed.toast(error.message);}};
       row.append(name,action);list.append(row);}
     if(!list.childElementCount)list.append(node('p','Aún no hay cuentas aquí.'));section('contactList',mode);
   }
-  byId('following').onclick=()=>contacts('Siguiendo');byId('followers').onclick=()=>contacts('Seguidores');byId('findPeople').onclick=()=>contacts('Buscar personas');byId('blockedPeople').onclick=()=>contacts('Bloqueados');
+  byId('following').onclick=()=>contacts('Siguiendo');byId('followers').onclick=()=>contacts('Seguidores');byId('findPeople').onclick=()=>contacts('Buscar personas');
   async function registerSocialProfile(){if(!current)return;const id=current,h=historyFor(id),v=await publicIdentity(id);if(id!==current)return;return social.request('social_profile',{name:v.name,username:h.username||people[id][1],photo:v.photo});}
   async function loginForSocial(reason){
     if(current)return true;if(dialog.open)return false;const inViewer=viewer.open,wasPlaying=inViewer&&!movie.paused;

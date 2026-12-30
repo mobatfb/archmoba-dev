@@ -467,7 +467,6 @@ function comments(string $token, bool $write): never {
         if ($reply !== '') {
             $found=false;
             foreach ($items as $i=>$parent) if (($parent['id']??'legacy-'.$i)===$reply) {
-                if(socialBlocked($social,$actor,$parent['authorId']??''))respond(403,['error'=>'Comentario no disponible.']);
                 $found=true;$replyOwner=$parent['authorId']??'';break;
             }
             if(!$found)respond(404,['error'=>'Comentario no disponible.']);
@@ -487,7 +486,7 @@ function comments(string $token, bool $write): never {
     fclose($lock);
     session_write_close();
     if($write)socialCommentNotice($clip,$actor,$replyOwner);
-    $visible=[];foreach($items as $i=>$item){if(socialBlocked($social,$actor,$item['authorId']??''))continue;$item['id']??='legacy-'.$i;$visible[]=$item;}
+    $visible=[];foreach($items as $i=>$item){$item['id']??='legacy-'.$i;$visible[]=$item;}
     respond($write ? 201 : 200, ['ok' => true, 'comments' => $visible]);
 }
 
