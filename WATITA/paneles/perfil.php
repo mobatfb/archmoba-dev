@@ -34,7 +34,7 @@
           <div><b id="postLikes">0</b>Me gusta</div>
         </div>
       </div>
-      <button id="profilePhoto" aria-label="Cambiar foto de perfil"><b class="avatar"></b><span>+</span></button>
+      <button id="profilePhoto" type="button" aria-label="Cambiar foto de perfil"><b class="avatar"></b></button>
       <input id="selectPhoto" type="file" accept="image/jpeg,image/webp,image/png" hidden>
     </div>
     <nav aria-label="Mi perfil">
@@ -54,9 +54,10 @@
       <dialog id="photoCropDialog" aria-labelledby="photoCropTitle">
         <h2 id="photoCropTitle">Ajustar foto</h2>
         <p>Arrastra la imagen y ajusta el zoom.</p>
-        <div id="photoCropFrame"><canvas id="photoCropCanvas" width="240" height="240" aria-label="Vista previa de la foto"></canvas></div>
+        <div id="photoCropFrame"><canvas id="photoCropCanvas" width="512" height="512" aria-label="Vista previa de la foto"></canvas></div>
         <label for="photoCropZoom">Zoom</label>
         <input id="photoCropZoom" type="range" min="1" max="4" step="0.01" value="1">
+        <small id="photoCropError" role="alert" hidden></small>
         <div class="cropActions"><button type="button" id="photoCropCancel">Cancelar</button><button type="button" id="photoCropApply">Usar foto</button></div>
       </dialog>
       <small id="photoError" role="status" hidden></small>

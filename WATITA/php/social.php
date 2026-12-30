@@ -125,6 +125,32 @@ function socialSnapshot(array $s, string $actor, array &$details = []): array {
     ];
 }
 
+// La foto grande se solicita al abrir un perfil, sin repetirla en cada video o comentario.
+function storeProfilePortrait(string $actor, array $file): string {
+    $tmp = $file['tmp_name'] ?? null;
+    if (!socialId($actor) || ($file['error'] ?? null) !== UPLOAD_ERR_OK || !is_string($tmp)
+        || !is_uploaded_file($tmp) || filesize($tmp) > 512 * 1024)
+        respond(400, ['error'=>'No se pudo recibir la foto de perfil.']);
+    $size = @getimagesize($tmp);
+    if (!$size || $size[2] !== IMAGETYPE_JPEG || $size[0] !== 512 || $size[1] !== 512)
+        respond(400, ['error'=>'Foto de perfil inválida.']);
+
+    if (is_link(MEDIA_DIR) || (!is_dir(MEDIA_DIR) && !@mkdir(MEDIA_DIR, 0755) && !is_dir(MEDIA_DIR))
+        || !protectMediaMetadata())
+        respond(503, ['error'=>'No se pudo preparar el almacenamiento de fotos.']);
+    $index = MEDIA_DIR . '/index.html';
+    if (is_link($index) || (!is_file($index) && !@touch($index)))
+        respond(503, ['error'=>'Almacenamiento de fotos no disponible.']);
+    $version = bin2hex(random_bytes(8));
+    $dest = MEDIA_DIR . '/avatar-' . $actor . '.jpg';
+    $part = MEDIA_DIR . '/.' . $version . '.part';
+    if (is_link($dest) || !@move_uploaded_file($tmp, $part) || !@chmod($part, 0644) || !@rename($part, $dest)) {
+        @unlink($part);
+        respond(503, ['error'=>'No se pudo guardar la foto. Inténtalo otra vez.']);
+    }
+    return $version;
+}
+
 function socialRequest(string $token,string $action):never{
     if(!$token||!hash_equals($token,$_SERVER['HTTP_X_WATITA_TOKEN']??''))respond(403,['error'=>'Actualiza la página.']);
     $account=demoAccount();$actor=$account['id']??'';
@@ -164,7 +190,14 @@ function socialRequest(string $token,string $action):never{
             $name=$_POST['name']??'';$username=$_POST['username']??'';$photo=$_POST['photo']??'';
             if(!is_string($name)||trim($name)===''||strlen($name)>120||!preg_match('//u',$name)||!is_string($username)||!preg_match('/\A[A-Za-z0-9._-]{1,30}\z/',$username)||!is_string($photo)||strlen($photo)>30000)respond(400,['error'=>'Perfil inválido.']);
             if($photo!==''){$prefix='data:image/jpeg;base64,';$bytes=str_starts_with($photo,$prefix)?base64_decode(substr($photo,strlen($prefix)),true):false;$image=$bytes!==false?@getimagesizefromstring($bytes):false;if(!$image||$image[2]!==IMAGETYPE_JPEG||$image[0]>128||$image[1]>128)respond(400,['error'=>'Foto inválida.']);}
-            $s['profiles'][$actor]=['name'=>trim($name),'username'=>$username,'photo'=>$photo];
+            $profile = ['name'=>trim($name), 'username'=>$username, 'photo'=>$photo];
+            if (isset($_FILES['portrait'])) {
+                if ($photo === '') respond(400, ['error'=>'Falta la miniatura de la foto.']);
+                $profile['portraitVersion'] = storeProfilePortrait($actor, $_FILES['portrait']);
+            } elseif (isset($s['profiles'][$actor]['portraitVersion']) && $photo === $s['profiles'][$actor]['photo']) {
+                $profile['portraitVersion'] = $s['profiles'][$actor]['portraitVersion'];
+            }
+            $s['profiles'][$actor] = $profile;
         }elseif($action==='social_read'){foreach($s['notices'][$actor]??[] as $i=>$n)$s['notices'][$actor][$i]['read']=true;}
         elseif(in_array($action,['social_like','social_report'],true)){
             if(!socialClip($clip)||!socialPermits($s,$clip,$actor))respond(404,['error'=>'Video no disponible.']);$d=detailsFor($clip);

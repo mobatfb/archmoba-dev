@@ -56,7 +56,6 @@
 #profile #profilePhoto{position:relative;flex:none;border-radius:50%;margin-right:3px}
 #profile .identity .avatar{width:clamp(74px,23vw,108px);height:auto;aspect-ratio:1;overflow:hidden;font-size:29px;letter-spacing:-.05em;box-shadow:0 0 0 3px #090c0e,0 0 0 5px #baff70}
 #profilePhoto img{width:100%;height:100%;object-fit:cover}
-#profilePhoto span{position:absolute;right:-6px;bottom:-4px;border:3px solid #090c0e;background:#baff70;color:#102218;text-align:center;width:32px;height:32px;border-radius:50%;font-size:24px;line-height:25px}
 #profile .profileStats{display:flex;gap:clamp(8px,3.5vw,30px);align-items:start;margin-top:18px}
 #profile .profileStats>*{font:400 clamp(11px,3.1vw,14px)/1.4 system-ui;color:#aab3b6}
 #profile .profileStats b{display:block;font-size:18px;color:white;font-weight:720}
@@ -133,7 +132,7 @@
 #profile #photoCropDialog .cropActions{display:flex;gap:10px}
 #profile #photoCropDialog .cropActions button{flex:1}
 #profile #photoCropDialog #photoCropApply{background:#baff70;border:0;color:#102218}
-#profile #photoError{color:#ffb6b6;margin-top:10px}
+#profile #photoError,#profile #photoCropError{color:#ffb6b6;margin-top:10px}
 
 #account.signed{overflow:hidden}
 #account.signed span{display:grid;place-items:center;width:100%;height:100%;overflow:hidden;border-radius:50%}

@@ -1004,19 +1004,46 @@ function setupProfiles(clips, feed) {
     }
     return h.publicId;
   }
+  function photoThumbnail(source) {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 128;
+    const context = canvas.getContext('2d');
+    context.imageSmoothingQuality = 'high';
+    context.drawImage(source, 0, 0, 128, 128);
+    const jpeg = canvas.toDataURL('image/jpeg', .88);
+    return jpeg.length <= 30000 ? jpeg : canvas.toDataURL('image/jpeg', .72);
+  }
+  function showPortrait(target, id, initials, thumbnail) {
+    const version = social.state.profiles?.[id]?.portraitVersion;
+    const full = accountId(id) && /^[a-f0-9]{16}$/.test(version || '')
+      ? 'uploads/avatar-' + id + '.jpg?v=' + version : '';
+    const small = thumbnail?.startsWith('data:image/jpeg;base64,') ? thumbnail : '';
+    const src = full || small;
+    if (src && target.querySelector('img')?.getAttribute('src') === src) return;
+    target.textContent = initials;
+    if (!src) return;
+    const image = node('img');
+    image.alt = '';
+    image.onerror = () => {
+      if (image.parentNode !== target) return;
+      if (small && image.getAttribute('src') !== small) image.src = small;
+      else target.textContent = initials;
+    };
+    target.replaceChildren(image);
+    image.src = src;
+  }
   async function publicIdentity(id) {
-      if (!valid(id)) return { name: 'Usuario', photo: '', authorId: '' };
-      const name = nameOf(id), source = historyFor(id).photo, authorId = ensurePublicId(id);
-      if (!source?.startsWith('data:image/jpeg;base64,')) return { name, photo: '', authorId };
-      try {
-        const image = new Image();
-        image.src = source;
-        await image.decode();
-        const canvas = document.createElement('canvas');
-        canvas.width = canvas.height = 64;
-        canvas.getContext('2d').drawImage(image, 0, 0, 64, 64);
-        return { name, photo: canvas.toDataURL('image/jpeg', .7), authorId };
-      } catch { return { name, photo: '', authorId }; }
+    if (!valid(id)) return { name: 'Usuario', photo: '', authorId: '' };
+    const name = nameOf(id), source = historyFor(id).photo, authorId = ensurePublicId(id);
+    if (!source?.startsWith('data:image/jpeg;base64,')) return { name, photo: '', authorId };
+    // Reutilizar la miniatura validada al editar el nombre o subir otro video.
+    if (source === social.state.profiles?.[id]?.photo) return {name, photo:source, authorId};
+    try {
+      const image = new Image();
+      image.src = source;
+      await image.decode();
+      return { name, photo:photoThumbnail(image), authorId };
+    } catch { return { name, photo: '', authorId }; }
   }
 
   const syncing = new Set();
@@ -1053,14 +1080,15 @@ function setupProfiles(clips, feed) {
       }
     } finally { syncing.delete(id); }
   }
-  function changedProfile(id) {
+  function changedProfile(id, alreadySaved = false) {
     const h = historyFor(id);
     h.profileRevision = (Number(h.profileRevision) || 0) + 1;
     h.profilePending = true;
     save();
     icon();
     feed.refreshPublisher();
-    syncProfile(id);registerSocialProfile().catch(error=>feed.toast(error.message));
+    syncProfile(id);
+    if (!alreadySaved) registerSocialProfile().catch(error => feed.toast(error.message));
   }
   window.addEventListener('online', () => {
     for (const id of Object.keys(data)) if (data[id]?.profilePending) syncProfile(id);
@@ -1079,14 +1107,7 @@ function setupProfiles(clips, feed) {
     }
     if (!dialog.open && !authorProfile.open && !searchView.open) feed.pause();
     const name = details.name || 'Usuario';
-    const avatar = byId('authorAvatar');
-    avatar.textContent = name.trim().charAt(0).toUpperCase() || 'U';
-    if (details.photo?.startsWith('data:image/jpeg;base64,')) {
-      const image = node('img');
-      image.alt = '';
-      image.src = details.photo;
-      avatar.replaceChildren(image);
-    }
+    showPortrait(byId('authorAvatar'), authorId, name.trim().charAt(0).toUpperCase() || 'U', details.photo);
     byId('authorName').textContent = name;
     const list=clip?feed.authorClips(clip):clips.filter(item=>feed.publicDetails(item)?.authorId===authorId&&!social.state.hidden?.includes(item)),grid=byId('authorVideos');
     byId('authorHandle').textContent=details.username?'@'+details.username:'';
@@ -1206,14 +1227,7 @@ function setupProfiles(clips, feed) {
     byId('handle').textContent = '@' + (h.username || people[current][1]);
     byId('following').firstElementChild.textContent=social.state.following?.length||0;
     byId('followers').firstElementChild.textContent=social.state.followers?.length||0;
-    const avatar = dialog.querySelector('.identity .avatar');
-    avatar.textContent = people[current][2];
-    if (h.photo?.startsWith('data:image/jpeg;base64,')) {
-      const image = node('img');
-      image.alt = '';
-      image.src = h.photo;
-      avatar.replaceChildren(image);
-    }
+    showPortrait(dialog.querySelector('.identity .avatar'), current, people[current][2], h.photo);
   }
   function showProfile() {
     identity();
@@ -1243,19 +1257,14 @@ function setupProfiles(clips, feed) {
   };
   function updateEditAvatar() {
     const target = byId('changeProfilePhoto').querySelector('.editAvatar');
-    target.textContent = people[current][2];
-    const photo = historyFor(current).photo;
-    if (photo?.startsWith('data:image/jpeg;base64,')) {
-      const image = node('img');
-      image.alt = '';
-      image.src = photo;
-      target.replaceChildren(image);
-    }
+    showPortrait(target, current, people[current][2], historyFor(current).photo);
   }
   byId('profilePhoto').onclick = () => byId('profileName').click();
   byId('changeProfilePhoto').onclick = () => byId('selectPhoto').click();
   const cropDialog = byId('photoCropDialog'), cropCanvas = byId('photoCropCanvas');
   const cropZoom = byId('photoCropZoom'), cropContext = cropCanvas.getContext('2d');
+  const cropApply = byId('photoCropApply'), cropError = byId('photoCropError');
+  cropContext.imageSmoothingQuality = 'high';
   let cropPicture = null, cropOwner = '', cropX = 0, cropY = 0, cropDrag = null, cropGeneration = 0;
   function releasePicture() {
     cropGeneration++;
@@ -1274,7 +1283,7 @@ function setupProfiles(clips, feed) {
     cropContext.drawImage(cropPicture, (size - width) / 2 + cropX, (size - height) / 2 + cropY, width, height);
   }
   cropCanvas.addEventListener('pointerdown', event => {
-    if (!cropPicture || !event.isPrimary || event.button !== 0) return;
+    if (cropApply.disabled || !cropPicture || !event.isPrimary || event.button !== 0) return;
     cropDrag = { id: event.pointerId, x: event.clientX, y: event.clientY, offsetX: cropX, offsetY: cropY };
     cropCanvas.setPointerCapture(event.pointerId);
     event.preventDefault();
@@ -1294,12 +1303,32 @@ function setupProfiles(clips, feed) {
   cropZoom.addEventListener('input', drawCrop);
   byId('photoCropCancel').onclick = () => cropDialog.close();
   cropDialog.addEventListener('close', releasePicture);
-  byId('photoCropApply').onclick = () => {
-    if (!cropPicture || !cropOwner) return;
-    historyFor(cropOwner).photo = cropCanvas.toDataURL('image/jpeg', .86);
-    changedProfile(cropOwner);
-    if (cropOwner === current) { identity(); updateEditAvatar(); }
-    cropDialog.close();
+  cropApply.onclick = async () => {
+    if (!cropPicture || !cropOwner || cropOwner !== current || cropApply.disabled) return;
+    const owner = cropOwner, generation = cropGeneration;
+    cropDrag = null;
+    cropError.hidden = true;
+    cropApply.disabled = cropZoom.disabled = true;
+    cropApply.textContent = 'Guardando…';
+    try {
+      const photo = photoThumbnail(cropCanvas);
+      const portrait = await new Promise(resolve => cropCanvas.toBlob(resolve, 'image/jpeg', .92));
+      if (!portrait) throw Error('No se pudo preparar la foto.');
+      if (generation !== cropGeneration || current !== owner || !cropDialog.open) return;
+      await registerSocialProfile({photo, portrait});
+      if (current !== owner) return;
+      historyFor(owner).photo = photo;
+      changedProfile(owner, true);
+      identity();
+      updateEditAvatar();
+      if (generation === cropGeneration) cropDialog.close();
+    } catch (error) {
+      cropError.textContent = error.message || 'No se pudo guardar la foto.';
+      cropError.hidden = false;
+    } finally {
+      cropApply.disabled = cropZoom.disabled = false;
+      cropApply.textContent = 'Usar foto';
+    }
   };
   byId('selectPhoto').onchange = async event => {
     const file = event.target.files[0], owner = current;
@@ -1314,6 +1343,7 @@ function setupProfiles(clips, feed) {
         picture.close();
         return;
       }
+      cropError.hidden = true;
       cropPicture = picture;
       cropOwner = owner;
       cropX = cropY = 0;
@@ -1336,7 +1366,15 @@ function setupProfiles(clips, feed) {
     if(!list.childElementCount)list.append(node('p','Aún no hay cuentas aquí.'));section('contactList',mode);
   }
   byId('following').onclick=()=>contacts('Siguiendo');byId('followers').onclick=()=>contacts('Seguidores');byId('findPeople').onclick=()=>contacts('Buscar personas');
-  async function registerSocialProfile(){if(!current)return;const id=current,h=historyFor(id),v=await publicIdentity(id);if(id!==current)return;return social.request('social_profile',{name:v.name,username:h.username||people[id][1],photo:v.photo});}
+  async function registerSocialProfile(picture) {
+    if (!current) return;
+    const id = current, h = historyFor(id);
+    const fields = picture || {photo:(await publicIdentity(id)).photo};
+    if (id !== current) return;
+    return social.request('social_profile', {
+      name:nameOf(id), username:h.username || people[id][1], ...fields
+    }, id);
+  }
   async function loginForSocial(reason){
     if(current)return true;if(dialog.open)return false;const inViewer=viewer.open,wasPlaying=inViewer&&!movie.paused;
     if(inViewer)movie.pause();else feed.pause();
