@@ -3,9 +3,9 @@
   "repository": "mobatfb/archmoba-dev",
   "branch": "main",
   "prefix": "WATITA/",
-  "sha": "8af04962258bcbfe9d4f211a7e915729b669b1e8",
-  "message": "WATITA: ocultar al denunciante y privatizar con dos denuncias",
-  "timestamp": "2026-12-30T07:24:50Z",
+  "sha": "c467eecf1cb5466e4c843a485084b6eee6141d12",
+  "message": "WATITA: mostrar publicación privada solo en perfil del autor",
+  "timestamp": "2026-12-30T07:25:44Z",
   "count": 39,
   "tree": [
     {
@@ -61,8 +61,8 @@
       "path": "WATITA/assets/social.css",
       "mode": "100644",
       "type": "blob",
-      "sha": "d44af2041c417061122081d40cd0181e588040f5",
-      "sha256": "ed984faf637f4e80b5bb11e216145493997f9c7e062c35409a9f5cfc3bbb8f8c"
+      "sha": "53e8ac195905475adcdd9938cd169430102ea0ac",
+      "sha256": "d89670d0ce62cfbc80c5d2bbfa12223ce07497f2ad69373073ff2872c8ea4406"
     },
     {
       "path": "WATITA/assets/taxi.mp4",
@@ -89,8 +89,8 @@
       "path": "WATITA/index.php",
       "mode": "100644",
       "type": "blob",
-      "sha": "f9a82445a7dcf27336f2c1863ce89483154a9fd3",
-      "sha256": "74ac9bf82bb930f764249405b5624245dcd990ed09c4ba8601e408b8ee0597a5"
+      "sha": "62db0aa35a2f42c73e35a5a31e40f05310470b9b",
+      "sha256": "f1d71e33be76b028c733550da1f0d88fa60e378cc70229531e258e71c56ca5fb"
     },
     {
       "path": "WATITA/js/camara.js",
@@ -110,8 +110,8 @@
       "path": "WATITA/js/inicio.js",
       "mode": "100644",
       "type": "blob",
-      "sha": "a17ce97d7642e0b7e6871b894ae452d76680cac3",
-      "sha256": "36be41420d1317706271ac2bd2fcfbcbb8a20f3ce572acc269494bbc11e76841"
+      "sha": "6ef8434607bb44cfde747b83480a0ab555007c59",
+      "sha256": "6f9b61d0113de674ca18be33001e43a77dbee922e488ac48fa23c7c8b728a0cf"
     },
     {
       "path": "WATITA/js/mediabunny-1.27.0.js",
@@ -131,8 +131,8 @@
       "path": "WATITA/js/perfil.js",
       "mode": "100644",
       "type": "blob",
-      "sha": "0b5972a1085893cef6fb9dc82c186c46af220810",
-      "sha256": "6969f0c88d63ae202e05168e4fbbb515840e8fb57d9840e32bfd4a90af85b9c0"
+      "sha": "cffcd76edabdefd92468a33cb9924fc25781316d",
+      "sha256": "cc62879058eaad6c82dd9e0b31a7295af929215e883730825f25dbec9e62ac0f"
     },
     {
       "path": "WATITA/js/recorte.js",
@@ -145,8 +145,8 @@
       "path": "WATITA/js/social.js",
       "mode": "100644",
       "type": "blob",
-      "sha": "fece93918094b993a656064195b1fc95559c3ec2",
-      "sha256": "82392011370abe0f65c4f41fd6648ae32baa3caa4b59660de74762405c238a83"
+      "sha": "5c69c3f82224990d241ea34ed2f4b7e0dff52d04",
+      "sha256": "fa5cc2baefd9e80a183fa0118e3204d9c52dc138601440f9106280eb9bb61492"
     },
     {
       "path": "WATITA/js/transiciones.js",
@@ -264,8 +264,8 @@
       "path": "WATITA/precarga.php",
       "mode": "100644",
       "type": "blob",
-      "sha": "131f9c54bba3b06e48c7fb10229046a1a44e3953",
-      "sha256": "6d07149789f82b1421c1ab872aeeaccb3528cf4644125edc8cb5bc2e33298969"
+      "sha": "709f37adc67adf7f2664215e72eca57252bb14fa",
+      "sha256": "b15a10c2a7420af789331a64b4c5af051be452bf3b283b12fbdd9df12843bbf8"
     },
     {
       "path": "WATITA/private.php",
