@@ -30,13 +30,16 @@ function listing(): array {
     return array_keys($files);
 }
 
-function descriptionFor(string $clip): string {
+function detailsFor(string $clip): array {
+    $fallback = ['description' => DEFAULT_DESCRIPTION, 'name' => 'Usuario', 'photo' => ''];
     $name = basename($clip);
-    if (!preg_match('/\\A([a-f0-9]{64})\\.(?:mp4|webm)\\z/', $name, $matches)) return '';
+    if (!preg_match('/\A([a-f0-9]{64})\.(?:mp4|webm)\z/', $name, $matches)) return $fallback;
     $path = MEDIA_DIR . '/.' . $matches[1] . '.json';
-    if (is_link($path) || !is_file($path)) return DEFAULT_DESCRIPTION;
+    if (is_link($path) || !is_file($path)) return $fallback;
     $meta = json_decode((string) @file_get_contents($path), true);
-    return is_string($meta['description'] ?? null) ? $meta['description'] : DEFAULT_DESCRIPTION;
+    if (!is_array($meta)) return $fallback;
+    foreach ($fallback as $key => $value) if (is_string($meta[$key] ?? null)) $fallback[$key] = $meta[$key];
+    return $fallback;
 }
 
 function videoFormat(string $file): string {
@@ -63,12 +66,32 @@ function publish(string $token): never {
         respond(403, ['error' => 'La sesión caducó. Guarda tu toma antes de recargar la página.']);
     }
     $description = $_POST['description'] ?? '';
-    if (!is_string($description) || strlen($description) > 1200
-        || !preg_match('//u', $description) || preg_match_all('/./us', $description) > 300) {
-        respond(400, ['error' => 'La descripción puede tener hasta 300 caracteres.']);
+    if (!is_string($description) || strlen($description) > 800
+        || !preg_match('//u', $description) || preg_match_all('/./us', $description) > 200) {
+        respond(400, ['error' => 'La descripción puede tener hasta 200 caracteres.']);
+    }
+    if (preg_match_all('/#[\\p{L}\\p{N}_]+/u', $description) > 5) {
+        respond(400, ['error' => 'Puedes añadir hasta 5 hashtags.']);
     }
     $description = trim($description);
     if ($description === '') $description = DEFAULT_DESCRIPTION;
+    $author = $_POST['author_name'] ?? '';
+    if (!is_string($author) || strlen($author) > 240 || !preg_match('//u', $author)) {
+        respond(400, ['error' => 'No se pudo guardar el nombre del perfil.']);
+    }
+    $author = trim($author) ?: 'Usuario';
+    $photo = $_POST['author_photo'] ?? '';
+    if (!is_string($photo) || strlen($photo) > 30000) {
+        respond(400, ['error' => 'No se pudo guardar la foto del perfil.']);
+    }
+    if ($photo !== '') {
+        $prefix = 'data:image/jpeg;base64,';
+        $decoded = str_starts_with($photo, $prefix) ? base64_decode(substr($photo, strlen($prefix)), true) : false;
+        $image = $decoded !== false ? @getimagesizefromstring($decoded) : false;
+        if (!$image || $image[2] !== IMAGETYPE_JPEG || $image[0] > 128 || $image[1] > 128) {
+            respond(400, ['error' => 'No se pudo guardar la foto del perfil.']);
+        }
+    }
     $video = $_FILES['video'] ?? null;
     if (!is_array($video) || !isset($video['error'])) {
         respond(413, ['error' => 'El hosting no recibió el video. Revisa el límite de subida de PHP.']);
@@ -103,7 +126,7 @@ function publish(string $token): never {
     if (!$lock || !flock($lock, LOCK_EX)) respond(503, ['error' => 'El almacenamiento está ocupado. Reintenta.']);
     // Repetir una petición tras perder la conexión no duplica el clip.
     if (is_link($dest)) respond(409, ['error' => 'No se pudo guardar la toma.']);
-    if (is_file($dest)) respond(200, ['clip' => $url, 'description' => descriptionFor($url)]);
+    if (is_file($dest)) respond(200, ['clip' => $url, 'details' => detailsFor($url)]);
     $used = 0;
     $files = listing();
     foreach ($files as $relative) $used += (int) @filesize(MEDIA_DIR . '/' . basename($relative));
@@ -112,7 +135,7 @@ function publish(string $token): never {
     }
     $meta = MEDIA_DIR . '/.' . $digest . '.json';
     $metaPart = MEDIA_DIR . '/.' . bin2hex(random_bytes(16)) . '.part';
-    $json = json_encode(['description' => $description], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    $json = json_encode(['description' => $description, 'name' => $author, 'photo' => $photo], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     if (is_link($meta) || $json === false || @file_put_contents($metaPart, $json, LOCK_EX) === false
         || !@chmod($metaPart, 0644) || !@rename($metaPart, $meta)) {
         @unlink($metaPart);
@@ -130,7 +153,7 @@ function publish(string $token): never {
     $recent[] = $now;
     $_SESSION['posts'] = $recent;
     session_write_close();
-    respond(201, ['clip' => $url, 'description' => $description]);
+    respond(201, ['clip' => $url, 'details' => detailsFor($url)]);
 }
 
 function prepareFeed(): array {
@@ -152,6 +175,6 @@ function prepareFeed(): array {
     if ($token) session_write_close();
     $clips = listing();
     $descriptions = [];
-    foreach ($clips as $clip) $descriptions[$clip] = descriptionFor($clip);
+    foreach ($clips as $clip) $descriptions[$clip] = detailsFor($clip);
     return [$token, $clips, $descriptions];
 }

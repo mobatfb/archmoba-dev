@@ -136,11 +136,15 @@ html,body{overscroll-behavior:none}
 }
 </style>
 <style>
-#feedDescription{position:absolute;z-index:2;bottom:calc(var(--shutter-bottom) + var(--shutter-size) + 16px);left:16px;right:16px;margin:0;color:white;text-shadow:0 1px 4px #000;font:500 14px/1.35 system-ui;white-space:pre-wrap;overflow-wrap:anywhere;max-height:4.2em;overflow:auto;pointer-events:none}
-.camera-open #feedDescription{display:none}
+#feedInfo{position:absolute;z-index:2;bottom:calc(var(--shutter-bottom) + var(--shutter-size) + 16px);left:16px;right:16px;display:flex;align-items:flex-start;gap:10px;color:white;text-shadow:0 1px 4px #000;font:500 14px/1.35 system-ui;pointer-events:none}
+.publisherAvatar{display:grid;place-items:center;flex:none;width:40px;height:40px;border-radius:50%;overflow:hidden;background:#a7ed85;color:#102218;text-shadow:none;font-weight:800}
+.publisherAvatar img{width:100%;height:100%;object-fit:cover}
+.publisherText{min-width:0}.publisherText strong{display:block}
+.publisherText span{display:block;white-space:pre-wrap;overflow-wrap:anywhere;max-height:10em;overflow:hidden}
+.camera-open #feedInfo{display:none}
 </style>
 <link rel="stylesheet" href="assets/camara.css?v=4">
-<link rel="stylesheet" href="assets/perfil.css?v=8">
+<link rel="stylesheet" href="assets/perfil.css?v=9">
 <link rel="stylesheet" href="assets/recorte.css?v=2">
 </head>
 <body>
@@ -152,7 +156,7 @@ html,body{overscroll-behavior:none}
 <canvas id="vortex" aria-hidden="true" hidden></canvas>
 <div class="shade"></div>
 <div id="hearts" aria-hidden="true"></div>
-<p id="feedDescription" hidden></p>
+<div id="feedInfo" hidden><div class="publisherAvatar"></div><div class="publisherText"><strong></strong><span></span></div></div>
 <div id="swipeCue" aria-hidden="true" hidden></div>
 <div class="top">
   <span class="brand"><img src="assets/watita.webp" alt="WATITA" width="288" height="288" fetchpriority="high" draggable="false"></span>
@@ -195,7 +199,7 @@ html,body{overscroll-behavior:none}
   <span id="lastSeconds" aria-hidden="true" hidden></span>
   <div id="cameraNotice" role="status" hidden></div>
   <button id="cameraRetry" type="button" hidden>Reintentar</button>
-  <textarea id="takeDescription" maxlength="300" rows="2" aria-label="Descripción opcional" placeholder="Añade una descripción..."></textarea>
+  <textarea id="takeDescription" maxlength="200" rows="2" aria-label="Descripción opcional" placeholder="Añade una descripción (máx. 200 caracteres)"></textarea>
   <div id="takeActions" hidden>
     <button id="newTake" type="button">Repetir</button>
     <a id="saveTake" download>Guardar</a>
@@ -211,7 +215,7 @@ html,body{overscroll-behavior:none}
     <button id="backToProfile" aria-label="Volver al perfil" autofocus><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m11 5-7 7 7 7M4 12h16"/></svg></button>
     <strong id="clipTitle"></strong>
   </header>
-  <p id="previewDescription" hidden></p>
+  <div id="previewInfo" hidden><div class="publisherAvatar"></div><div class="publisherText"><strong></strong><span></span></div></div>
   <p role="status"></p>
 </dialog>
 <dialog id="profile" aria-labelledby="profileTitle">
@@ -252,7 +256,7 @@ html,body{overscroll-behavior:none}
   </section>
   <small id="storageWarning" hidden>Sin almacenamiento disponible. Este perfil solo durará hasta que recargues.</small>
 </dialog>
-<script src="js/perfil.js?v=8"></script>
+<script src="js/perfil.js?v=9"></script>
 <script>
 (() => {
   const logo = document.querySelector('.brand img');
@@ -442,10 +446,27 @@ html,body{overscroll-behavior:none}
     'assets/velero.mp4', 'assets/cielo.mp4', 'assets/jaguar.mp4', 'assets/taxi.mp4'
   ];
   const descriptions = <?= json_encode((object) $descriptions, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
-  const feedDescription = document.getElementById('feedDescription');
+  descriptions['assets/velero.mp4'] = {
+    name: 'WATITA',
+    photo: '',
+    description: "Navegamos al horizonte y guardamos este instante para recordarlo por siempre. Cada viaje tiene una historia que merece compartirse contigo. ¿A dónde irías tú? #WATITA #Viajes #Mar #Momentos #Aventura!"
+  };
+  function renderPublisher(container, details) {
+    container.hidden = !details;
+    if (!details) return;
+    const name = details.name || 'Usuario', avatar = container.querySelector('.publisherAvatar');
+    avatar.textContent = name.trim().charAt(0).toUpperCase() || 'U';
+    if (typeof details.photo === 'string' && details.photo.startsWith('data:image/jpeg;base64,')) {
+      const img = document.createElement('img');
+      img.alt = '';
+      img.src = details.photo;
+      avatar.replaceChildren(img);
+    }
+    container.querySelector('strong').textContent = name;
+    container.querySelector('.publisherText span').textContent = details.description || '';
+  }
   function showDescription(clip) {
-    feedDescription.textContent = descriptions[clip] || '';
-    feedDescription.hidden = !feedDescription.textContent;
+    renderPublisher(document.getElementById('feedInfo'), descriptions[clip]);
   }
   const players = [...document.querySelectorAll('.feedClip')];
   let [video, standby] = players;
@@ -469,7 +490,7 @@ html,body{overscroll-behavior:none}
       clearWave();
     },
     isMuted: () => muted,
-    description: clip => descriptions[clip] || '',
+    showPublisher: (container, clip) => renderPublisher(container, descriptions[clip]),
     resume() {
       profileOpen = false;
       if (resumeFeed && (pendingClip || (!video.ended && !video.error))) play();
@@ -1035,7 +1056,7 @@ html,body{overscroll-behavior:none}
   load(0);
 
   // La cámara mantiene el mismo video y la posición de lectura del reproductor.
-  const cameraReady = import('./js/camara.js?v=8').then(({ setupCamera }) => {
+  const cameraReady = import('./js/camara.js?v=9').then(({ setupCamera }) => {
     const status = document.getElementById('publishStatus');
     let wasPlaying = false, toastTimer;
     return setupCamera({
@@ -1050,10 +1071,10 @@ html,body{overscroll-behavior:none}
         clearWave();
         pauseFeed();
       },
-      onClose(publishedClip, description) {
+      onClose(publishedClip, details) {
         cameraActive = false;
         if (publishedClip) {
-          descriptions[publishedClip] = description;
+          descriptions[publishedClip] = details;
           const previous = clips.indexOf(publishedClip);
           if (previous !== -1) clips.splice(previous, 1);
           clips.unshift(publishedClip);

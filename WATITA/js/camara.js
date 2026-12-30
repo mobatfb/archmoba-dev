@@ -16,6 +16,19 @@ export function setupCamera({ profiles, onOpen, onClose, token: publishToken }) 
   let handsFree = false, editor = null, choosingFile = false;
   const pickerButton = get('pickVideo'), picker = get('localVideo');
 
+  description.addEventListener('input', () => {
+    let count = 0, limited = false;
+    const value = description.value.replace(/#[\p{L}\p{N}_]+/gu, tag => {
+      if (++count <= 5) return tag;
+      limited = true;
+      return tag.slice(1);
+    });
+    if (limited) {
+      description.value = value;
+      say('Puedes añadir hasta 5 hashtags.');
+    }
+  });
+
   function say(text) {
     notice.textContent = text;
     notice.hidden = !text;
@@ -91,11 +104,11 @@ export function setupCamera({ profiles, onOpen, onClose, token: publishToken }) 
     clearPreview();
     description.value = '';
   }
-  function closeCamera(publishedClip = null, publishedDescription = '') {
+  function closeCamera(publishedClip = null, publishedDetails = null) {
     if (phase === 'feed' || sending) return;
     reset();
     setPhase('feed');
-    onClose(publishedClip, publishedDescription);
+    onClose(publishedClip, publishedDetails);
   }
   function fail(text) {
     reset();
@@ -198,14 +211,18 @@ export function setupCamera({ profiles, onOpen, onClose, token: publishToken }) 
     }
     const author = await profiles.author(preview);
     if (!author || phase !== 'review' || sending || !take) return;
+    const identity = await profiles.publicIdentity(author);
+    if (phase !== 'review' || sending || !take) return;
     const body = new FormData();
     body.append('video', take, save.download);
     body.append('description', description.value.trim() || 'Mira mi nuevo video! #wtt');
+    body.append('author_name', identity.name);
+    body.append('author_photo', identity.photo);
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 60000);
     busy(true);
     say('');
-    let published = null, publishedDescription = '';
+    let published = null, publishedDetails = null;
     try {
       const response = await fetch('index.php', {
         method: 'POST', credentials: 'same-origin', cache: 'no-store',
@@ -216,7 +233,7 @@ export function setupCamera({ profiles, onOpen, onClose, token: publishToken }) 
       if (response.ok && typeof result?.clip === 'string' &&
           /^uploads\/[a-f0-9]{64}\.(mp4|webm)$/.test(result.clip)) {
         published = result.clip;
-        publishedDescription = typeof result.description === 'string' ? result.description : 'Mira mi nuevo video! #wtt';
+        publishedDetails = result.details || { description: 'Mira mi nuevo video! #wtt', name: identity.name, photo: identity.photo };
       } else if (typeof result?.error === 'string') {
         say(result.error);
       } else {
@@ -231,7 +248,7 @@ export function setupCamera({ profiles, onOpen, onClose, token: publishToken }) 
     }
     if (published) {
       profiles.publish(author, published);
-      closeCamera(published, publishedDescription);
+      closeCamera(published, publishedDetails);
     }
   }
 

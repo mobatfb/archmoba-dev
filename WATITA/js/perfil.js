@@ -238,9 +238,7 @@ function setupProfiles(clips, feed) {
   function showClip(clip, tab) {
     byId('clipTitle').textContent = ['Videos de ', 'Favoritos de ', 'Actividad de '][tab] + nameOf(current);
     notice.textContent = 'Cargando…';
-    const caption = byId('previewDescription');
-    caption.textContent = feed.description(clip);
-    caption.hidden = !caption.textContent;
+    feed.showPublisher(byId('previewInfo'), clip);
     soundOff(feed.isMuted());
     movie.src = clip;
     viewer.showModal();
@@ -381,6 +379,20 @@ function setupProfiles(clips, feed) {
     },
     like(clip) { if (current) record(current, clip, 'like'); },
     publish(id, clip) { record(id, clip, 'post'); },
+    async publicIdentity(id) {
+      if (!valid(id)) return { name: 'Usuario', photo: '' };
+      const name = nameOf(id), source = historyFor(id).photo;
+      if (!source?.startsWith('data:image/jpeg;base64,')) return { name, photo: '' };
+      try {
+        const image = new Image();
+        image.src = source;
+        await image.decode();
+        const canvas = document.createElement('canvas');
+        canvas.width = canvas.height = 64;
+        canvas.getContext('2d').drawImage(image, 0, 0, 64, 64);
+        return { name, photo: canvas.toDataURL('image/jpeg', .7) };
+      } catch { return { name, photo: '' }; }
+    },
     author(take) {
       if (current) return current;
       if (dialog.open) return '';
