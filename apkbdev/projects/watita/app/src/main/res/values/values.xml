@@ -2,10 +2,11 @@
 <resources>
     <string name="app_name" translatable="false">WATITA</string>
     <color name="fondo">#080D0B</color>
-    <style name="Theme.Watita" parent="android:style/Theme.Material.NoActionBar">
+    <style name="Theme.Watita.Base" parent="android:style/Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/fondo</item>
         <item name="android:statusBarColor">@color/fondo</item>
         <item name="android:navigationBarColor">@color/fondo</item>
         <item name="android:colorAccent">#C9F950</item>
     </style>
+    <style name="Theme.Watita" parent="Theme.Watita.Base" />
 </resources>
